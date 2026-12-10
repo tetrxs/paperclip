@@ -119,6 +119,7 @@ import {
   notifyOtherAgentsQueuedOnSettledIssue,
   unsavedWakeAdmissionCount,
 } from "./heartbeat/queue.js";
+import { rewakeNextOwnerAfterHandoffCleanup as rewakeHandoffOwner } from "./heartbeat/handoff-owner-rewake.js";
 export {
   shouldDeferFollowupWakeForSameIssue,
   shouldQueueFollowupForRunningIssueWake,
@@ -1812,6 +1813,11 @@ export function heartbeatService(
     now = new Date(),
   ) {
     return recovery.buildRunOutputSilences(runs, now);
+  }
+
+  /** Re-admit the next owner's wake that a legacy self-handoff lost to its own lease cleanup. */
+  function rewakeNextOwnerAfterHandoffCleanup(runId: string) {
+    return rewakeHandoffOwner(db, runId, trackWakeup);
   }
 
   async function reconcileResolvedDependencyWakes(opts?: Parameters<typeof recovery.reconcileResolvedDependencyWakeBackstop>[0]) {
@@ -4490,6 +4496,11 @@ export function heartbeatService(
           await notifyOtherAgentsQueuedOnSettledIssue(db, latestRun).catch(err => {
             logger.warn({ err, runId: run.id }, "failed to wake the task's next owner after execution cleanup");
           });
+          if (latestRun.runtimeMode === "legacy") {
+            await rewakeNextOwnerAfterHandoffCleanup(run.id).catch(err => {
+              logger.warn({ err, runId: run.id }, "failed to wake the task's next owner after handoff cleanup");
+            });
+          }
         }
       }
     }
@@ -4854,6 +4865,7 @@ export function heartbeatService(
     sweepStaleIssueLocks,
 
     reconcileResolvedDependencyWakes,
+    rewakeNextOwnerAfterHandoffCleanup,
 
     scanSilentActiveRuns,
 
