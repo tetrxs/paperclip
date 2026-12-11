@@ -148,6 +148,7 @@ import {
   workspaceOperationService,
 } from "../services/index.js";
 import { badRequest, conflict, forbidden, HttpError, notFound, unprocessable } from "../errors.js";
+import { canAgentFreezeAgent, canAgentResumeFrozenAgent, leaderFreezeHold } from "../services/agent-freeze-authority.js";
 import { ONBOARDING_FIRST_TASK_SKILL_KEY, PAPERCLIP_CORE_SKILL_KEYS } from "../services/company-skills.js";
 import { createRunSecretRedactionRegistry } from "../services/run-secret-redaction.js";
 import { agentBudgetPage, assertAuthenticated, assertBoard, assertCompanyAccess, COMPANY_BUDGETS_PAGE, assertInstanceAdmin, buildActorSecretContext, getAccessibleResource, getActorInfo, hasCompanyAccess } from "./authz.js";
@@ -2670,6 +2671,19 @@ export function agentRoutes(
       targetAgent,
       [agentProfileChangeTargetKey(targetAgent.id)],
     );
+  }
+
+  /** An agent with the change grant may resume; a leader may also resume an agent it froze itself. */
+  async function assertCanResumeAgentOrOwnFreeze(req: Request, targetAgent: { id: string; companyId: string }) {
+    if (req.actor.type !== "agent") return;
+    const context = await leaderFreezeContext(req, targetAgent).catch(() => null);
+    if (context) {
+      const lastPause = await lastPauseOf(targetAgent);
+      if (canAgentResumeFrozenAgent({ ...context, lastPause }).allowed) return;
+      const hold = leaderFreezeHold({ actor: context.actor, agents: context.agents, lastPause });
+      if (hold.held) throw forbidden(hold.reason);
+    }
+    await assertCanResumeAgent(req, targetAgent);
   }
 
   async function assertCanResumeAgent(
@@ -6048,11 +6062,55 @@ export function agentRoutes(
     res.json(redactAgentRowForResponse(agent));
   });
 
+  // A leader agent may freeze (pause) agents in its reporting line (G1 stage C).
+  async function leaderFreezeContext(req: Request, target: { id: string; companyId: string }) {
+    if (req.actor.type !== "agent" || !req.actor.agentId) return null;
+    const roster = await db
+      .select({ id: agentsTable.id, companyId: agentsTable.companyId, reportsTo: agentsTable.reportsTo,
+        status: agentsTable.status, permissions: agentsTable.permissions })
+      .from(agentsTable)
+      .where(eq(agentsTable.companyId, target.companyId));
+    const actor = roster.find((row) => row.id === req.actor.agentId);
+    const targetRow = roster.find((row) => row.id === target.id);
+    if (!actor || !targetRow) throw forbidden("Only a leader can freeze agents that report to it");
+    return { actor, target: targetRow, agents: roster };
+  }
+
+  async function lastPauseOf(target: { id: string; companyId: string }) {
+    const [row] = await db
+      .select({ action: activityLog.action, actorType: activityLog.actorType, actorId: activityLog.actorId })
+      .from(activityLog)
+      .where(and(eq(activityLog.companyId, target.companyId), eq(activityLog.entityType, "agent"),
+        eq(activityLog.entityId, target.id), inArray(activityLog.action, ["agent.paused", "agent.resumed"])))
+      .orderBy(desc(activityLog.createdAt))
+      .limit(1);
+    // A pause that was already resumed no longer binds anyone.
+    return row?.action === "agent.paused" ? { actorType: row.actorType, actorId: row.actorId } : null;
+  }
+
+  function readFreezeReason(body: unknown) {
+    const raw = body && typeof body === "object" ? (body as Record<string, unknown>).reason : undefined;
+    if (raw === undefined || raw === null) return null;
+    if (typeof raw !== "string") throw badRequest("reason must be a string");
+    const reason = raw.trim();
+    if (reason.length > 500) throw badRequest("reason must be at most 500 characters");
+    return reason || null;
+  }
+
   router.post("/agents/:id/pause", async (req, res) => {
-    assertBoard(req);
     const id = req.params.id as string;
-    if (!(await getAccessibleAgent(req, res, id))) {
-      return;
+    const reason = readFreezeReason(req.body);
+    // Everyone else keeps Paperclip's board-only pause and its denial.
+    const leaderTarget = req.actor.type === "agent" ? await svc.getById(id) : null;
+    const leaderContext = leaderTarget && leaderTarget.companyId === req.actor.companyId
+      ? await leaderFreezeContext(req, leaderTarget).catch(() => null) : null;
+    if (leaderContext && canAgentFreezeAgent(leaderContext).allowed) {
+      if (!reason) throw badRequest("A leader must give a reason when it freezes an agent");
+    } else {
+      assertBoard(req);
+      if (!(await getAccessibleAgent(req, res, id))) {
+        return;
+      }
     }
     const agent = await svcLifecycle.pauseAgent(id);
     if (!agent) {
@@ -6064,11 +6122,15 @@ export function agentRoutes(
     // agent is resumed; nothing is thrown away.
     const frozen = await heartbeat.freezeActiveForAgent(id);
 
+    const pauseActor = getActorInfo(req);
     await logActivity(db, {
       companyId: agent.companyId,
-      actorType: "user",
-      actorId: req.actor.userId ?? "board",
-      details: { frozenRunIds: frozen.frozenRunIds, resumeIssueIds: frozen.resumeIssueIds },
+      actorType: pauseActor.actorType,
+      actorId: pauseActor.actorId,
+      agentId: pauseActor.agentId,
+      runId: pauseActor.runId,
+      agentApiKeyId: pauseActor.agentApiKeyId,
+      details: { frozenRunIds: frozen.frozenRunIds, resumeIssueIds: frozen.resumeIssueIds, ...(reason ? { reason } : {}) },
       action: "agent.paused",
       entityType: "agent",
       entityId: agent.id,
@@ -6083,7 +6145,7 @@ export function agentRoutes(
     if (!existing) {
       return;
     }
-    await assertCanResumeAgent(req, existing);
+    await assertCanResumeAgentOrOwnFreeze(req, existing);
     if (existing.orgChainHealth?.status === "invalid_org_chain") {
       res.status(409).json({
         error: existing.orgChainHealth?.repairGuidance ?? "Repair this agent's reporting chain before resuming it",
