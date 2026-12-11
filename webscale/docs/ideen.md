@@ -11,7 +11,7 @@ Plan: `plan/2026-12-11-kleine-mods/`. K1 ist erledigt.
 | Nr | Idee | Was man sieht | Wo | Basis in Paperclip |
 |---|---|---|---|---|
 | K1 | Wartungsmodus | Knopf "Nach laufenden Läufen anhalten": laufende Arbeit endet sauber, neue startet nicht. Banner zeigt, wie viele noch laufen. Für Updates, Patches, Feierabend | Patch | Agenten pausieren gibt es, bricht aber laufende Läufe ab |
-| K2 | Live-Status auf Karten | Punkt in der Agentenfarbe pulsiert, eine Zeile "Emil: pnpm test", "Mia: Entwurf für Instagram", "Ruft Notion auf" | Patch | Laufprotokoll, Werkzeug-Taxonomie |
+| K2 | ✅ erledigt 2026-12-11: Live-Status auf Karten | Punkt in der Agentenfarbe pulsiert, eine Zeile "Emil: pnpm test", "Mia: Entwurf für Instagram", "Ruft Notion auf" | Patch | Laufprotokoll, Werkzeug-Taxonomie |
 | K3 | ✅ erledigt 2026-12-11: Agentenfarben und Avatare | Jeder Agent hat feste Farbe und Bild, gleich in Chat, Board, Läufen, Kopfzeilen | Patch | Feld `icon` am Agenten |
 | K4 | Ergebnis-Bilanz auf Karten | Unten auf der Karte, was rauskam: "3 Entwürfe, 1 Link", "4 Dateien +120 −30", "2 Freigaben offen", Kosten | Patch | Arbeitsergebnisse (`issue_work_products`), Diffs aus Patch 0003, Kosten |
 | K5 | Ergebnis-Chips im Chat | Grün oder rot pro Werkzeugaufruf mit Ergebnis: "Post geplant", "Mail gesendet", "HTTP 404", "212 Tests bestanden" | Patch | Werkzeugzeilen mit Status |
