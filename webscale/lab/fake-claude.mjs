@@ -62,7 +62,27 @@ const runId = env.PAPERCLIP_RUN_ID || "";
 const agentId = env.PAPERCLIP_AGENT_ID || "";
 const companyId = env.PAPERCLIP_COMPANY_ID || "";
 const taskId = env.PAPERCLIP_TASK_ID || "";
-const sessionId = "lab00000-0000-4000-8000-" + (runId.replace(/-/g, "").slice(0, 12) || "000000000000");
+// `--resume <id>` continues a session like the real CLI: steps that finished in an
+// earlier run of the same session are part of its history and are not repeated.
+const resumeArg = (() => { const i = process.argv.indexOf("--resume"); return i >= 0 ? process.argv[i + 1] : null; })();
+const sessionId = resumeArg || ("1ab00000-0000-4000-8000-" + (runId.replace(/-/g, "").slice(0, 12) || "000000000000"));
+const labHomeDir = process.env.LAB_HOME || (process.env.LAB_TRACE_FILE ? process.env.LAB_TRACE_FILE.replace(/\/[^/]*$/, "") : null);
+const sessionFile = labHomeDir ? `${labHomeDir}/fake-sessions/${sessionId}.json` : null;
+const stepLog = labHomeDir ? `${labHomeDir}/fake-steps.jsonl` : null;
+let sessionDone = new Set();
+try { if (resumeArg && sessionFile) sessionDone = new Set(JSON.parse(fs.readFileSync(sessionFile, "utf8")).done ?? []); } catch { /* new session */ }
+function markStepDone(key) {
+  sessionDone.add(key);
+  if (!sessionFile) return;
+  try {
+    fs.mkdirSync(sessionFile.replace(/\/[^/]*$/, ""), { recursive: true });
+    fs.writeFileSync(sessionFile, JSON.stringify({ done: [...sessionDone] }));
+  } catch { /* best effort */ }
+}
+function logStep(key, phase) {
+  if (!stepLog) return;
+  try { fs.appendFileSync(stepLog, JSON.stringify({ at: new Date().toISOString(), runId, sessionId, key, phase }) + "\n"); } catch { /* best effort */ }
+}
 const model = env.LAB_FAKE_MODEL || "claude-sonnet-4-5";
 
 let toolSeq = 0;
@@ -146,8 +166,11 @@ async function linkedApprovals(issue) {
   return Array.isArray(res.json) ? res.json : [];
 }
 
-async function runSteps(steps, issue) {
-  for (const step of steps) {
+async function runSteps(steps, issue, scope = "main") {
+  for (const [index, step] of steps.entries()) {
+    const stepKey = `${issue?.id ?? "none"}:${scope}:${index}`;
+    if (sessionDone.has(stepKey)) continue;
+    logStep(stepKey, "start");
     if (step.sleepMs) await sleep(Number(step.sleepMs));
     if (step.fail) {
       process.stderr.write(`${step.fail}\n`);
@@ -219,6 +242,8 @@ async function runSteps(steps, issue) {
     }
     if (step.ifNoApproval && (await linkedApprovals(issue)).length === 0) await runSteps(step.ifNoApproval, issue);
     if (step.ifApproved && (await linkedApprovals(issue)).some((a) => a.status === "approved")) await runSteps(step.ifApproved, issue);
+    logStep(stepKey, "done");
+    markStepDone(stepKey);
   }
 }
 
