@@ -1,4 +1,4 @@
-# Übergabe 2026-12-11: Labor, kleine Mods K2 bis K8, mittlere Mods M1 bis M5, G1 und G2 (Konzepte und erste Stufen)
+# Übergabe 2026-12-11: Labor, kleine Mods K2 bis K8, mittlere Mods M1 bis M5, G1 und G2
 
 ## Was gemacht wurde
 
@@ -41,8 +41,9 @@ Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `-m1-leitsta
 |---|---|---|
 | A Agenten schreiben von sich aus | `125737f60` | Ergebnis, Problem, Lagebericht (`messageKind` am Kommentar) und Fragekarten mit Optionen kommen als DM an (vorher: Frage gar nicht, Texte gar nicht), 0,04 bis 0,25 s, Lageberichte einmal pro 10 Minuten plus Bündel, Flut auf 6 pro Stunde gedeckelt, kein zusätzlicher Lauf, Links in allen DMs |
 | B Antworten zurück in die Aufgabe | `41883c906` | Antwort auf eine DM landet als Kommentar des Menschen in der ursprünglichen Aufgabe und weckt den Agenten (vorher: keine Verbindung zur Aufgabe), Auswahlfragen haben Knöpfe und sind mit einem Klick beantwortet, gleiche Prüfung wie in der Weboberfläche, jede DM steht in `board_notify_messages` |
+| D Agenten untereinander | `e3027e1a8` | Fragekarte an einen anderen Agenten wird beantwortet (vorher: dessen Lauf abgebrochen, Frage blieb offen), fertig nach 3,6 s; Antwort auf eine Erwähnung weckt sofort, fertig nach 3,2 s statt 17 bis 32 s; Unteraufgabe 3,2 s; Erwähnungsschleife wird weiter gestoppt |
 
-Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-leiter-einfrieren.md`, `-g2a-nachrichten.md`, `-g2b-antworten.md`.
+Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-leiter-einfrieren.md`, `-g2a-nachrichten.md`, `-g2b-antworten.md`, `-g2d-agenten-untereinander.md`.
 
 ## Entscheidungen, die ich getroffen habe
 
@@ -58,6 +59,7 @@ Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-lei
 - G2 B: Den Rückweg kann das Labor nicht fahren, weil Paperclip die Gateway-Adresse von Discord fest eingebaut hat. Gemessen wird er mit Paperclips eigenem Testaufbau für Chat-Kanäle (echte Datenbank, echter Chat-Eingang).
 - Links in DMs: Das Labor setzt `PAPERCLIP_PUBLIC_URL`. Für Vincents Server steht in `webscale/ops/README.md`, wie man es prüft.
 - Echte Claude-Agenten habe ich noch nicht eingesetzt. Alle Mods bisher betreffen Anzeige und Abläufe, keine Qualität der Agentenarbeit, und die geskripteten Agenten messen das reproduzierbar und ohne Kosten.
+- G2 D: Neu gebaut ist nichts; Erwähnung, Unteraufgabe mit Blocker und Fragekarte an einen Agenten gibt es in Paperclip schon. Behoben sind zwei Fehler, die zwei dieser Wege kaputt oder langsam machten. Ob ein Fragen-Adressat auf fremder Aufgabe laufen darf, prüft die Laufvergabe in der Datenbank, nicht am Text des Weckgrunds.
 
 ## Was aufgefallen ist (Paperclip, nicht behoben)
 
@@ -80,7 +82,7 @@ Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-lei
 
 ## Kandidaten für Paperclip
 
-In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation auf blockiert ohne Domain-Ereignis (K7), Wartungsmodus über Neustart (G1 A), Sitzung eines gestoppten Laufs geht verloren, Claude-Adapter gibt bei Abbruch keine Sitzung zurück, Wiederherstellung blockiert die Aufgabe eines gerade pausierten Agenten (G1 B).
+In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation auf blockiert ohne Domain-Ereignis (K7), Wartungsmodus über Neustart (G1 A), Sitzung eines gestoppten Laufs geht verloren, Claude-Adapter gibt bei Abbruch keine Sitzung zurück, Wiederherstellung blockiert die Aufgabe eines gerade pausierten Agenten (G1 B), Fragekarte an einen Agenten wird nie beantwortet, vor dem Start abgebrochene Reparatur sperrt die Aufgabe (G2 D).
 
 ## Was offen bleibt
 
@@ -88,7 +90,8 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 - M4: Paarung von Bildfassungen liest nur Dateinamen, weil Anhänge kein Metadatenfeld haben (eine Schemaänderung wäre deine Entscheidung). Die Screenshot-Vorschau am Werkzeugaufruf ist bewusst nicht gebaut, siehe Messung.
 - M3: Laborszenarien für Budget und Monitor fehlen.
 - G1: sichere Stelle für laufende Werkzeuge (120 s) braucht einen Adapter-Haken.
-- G2 Stufe C (als Nächstes): bevorzugter Kanal und Ruhezeiten (freigegebene Spalte), Chat in Paperclip, Mail über AgentMail. Stufe D: Nachrichten zwischen Agenten. Takt und Bündel leben bisher nur im Speicher.
+- G2: Stufe C (bevorzugter Kanal, Ruhezeiten) ist zurückgestellt. Mail und Chat in Paperclip sind gestrichen, Vincent hatte sie nie verlangt. Takt und Bündel leben bisher nur im Speicher.
+- Reihenfolge laut Vincent ("joo passt so"): als Nächstes M6 bis M8, dann das Konzept für G3 mit Laborversuchen, dann auf sein Ok warten.
 - Vincents Nachricht vom 2026-12-11 abends: M6 Navigation (drei feste Punkte, kein "New task", Projekte statt Recents), M7 ein Eingang, M8 globales Dashboard mit Voreinstellungen und geparkten Agenten-Dashboards, G3 Verbund zwischen Paperclip-Servern (erst Konzept und Laborversuche). Alles in `webscale/docs/ideen.md`. Erst die laufenden Sachen fertig machen.
 - K7: Wiederholung bei gescheiterter DM, Entprellung übersteht keinen Neustart.
 
@@ -101,6 +104,7 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 - G1 C prüfen: `leaderfreeze.mjs` (legt API-Schlüssel an und widerruft sie wieder).
 - G2 prüfen: nachgebautes Discord starten (`fake-discord.mjs`, läuft nicht von selbst), `discord-link.mjs`, dann `messagecheck.mjs [--bundle-wait 630] [--only frage,ergebnis]`. Knöpfe und Nachrichten-IDs stehen im DM-Protokoll, gespeicherte DMs mit `PGPASSWORD=paperclip psql -h 127.0.0.1 -p 54329 -U paperclip -d paperclip -c 'select * from board_notify_messages'`.
 - G2 B Rückweg prüfen: `server/src/__tests__/chat-channels/board-notify-answers.integration.test.ts`.
+- G2 D prüfen: `agentchat.mjs [--only zuarbeit,unteraufgabe,frage,pingpong]` (siehe Labor-README).
 - Das M3-Szenario `waiting.mjs` pausiert Paul. Für M2 habe ich ihn wieder aufgenommen. Wer `waiting.mjs` neu laufen lässt, muss ihn danach wieder aufnehmen (`POST /api/agents/<id>/resume`).
 - „Vorher“ messen: `git checkout <commit> -- ui/src` (UI lädt live) oder Server auf altem Stand neu starten. Achtung: neue Dateien bleiben dabei liegen.
 - M5 prüfen: `measure.mjs aktionen`, dann `resultcardcheck.mjs --task LAB-… --act merge`. Eine Aktion verbraucht die Aufgabe (danach kein Knopf mehr), also für jede Messung frische Aufgaben anlegen.
