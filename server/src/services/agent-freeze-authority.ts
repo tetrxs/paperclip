@@ -4,7 +4,8 @@
 // superior or itself, and never across companies. A leader whose permissions
 // set `canFreezeReports: false` may not. It may resume only an agent it froze
 // itself or that one of its reports froze; everything else stays with people.
-// Once a leader froze an agent, no other agent can lift that freeze.
+// Once a leader froze an agent, no other agent can lift that freeze; an agent
+// never resumes itself, and a pause by a person stays with people.
 
 export type FreezeAuthorityAgent = {
   id: string;
@@ -77,15 +78,22 @@ export function canAgentResumeFrozenAgent(input: {
   return { allowed: true, reason: "This leader or one of its reports froze the agent" };
 }
 
-// A freeze by a leader binds every other agent: the frozen agent, its peers and
-// anyone with general agent-config grants must leave it to that leader, the
-// leaders above it, or people.
+// Who may not resume a paused agent, whatever general agent-config grants it
+// holds: the agent itself never; a pause by a person stays with people; a
+// freeze by a leader stays with that leader, the leaders above it, or people.
 export function leaderFreezeHold(input: {
   actor: FreezeAuthorityAgent;
   agents: FreezeAuthorityAgent[];
   lastPause: LastPause;
+  targetId?: string;
 }): { held: boolean; reason: string } {
-  if (input.lastPause?.actorType !== "agent") return { held: false, reason: "No leader froze this agent" };
+  if (input.targetId && input.actor.id === input.targetId) {
+    return { held: true, reason: "An agent cannot resume itself" };
+  }
+  if (input.lastPause?.actorType === "user") {
+    return { held: true, reason: "A person paused this agent; only a person can resume it" };
+  }
+  if (input.lastPause?.actorType !== "agent") return { held: false, reason: "No person or leader paused this agent" };
   if (liftsLeaderFreeze(input.actor.id, input.agents, input.lastPause)) {
     return { held: false, reason: "This agent froze it or leads the agent that did" };
   }
