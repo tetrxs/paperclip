@@ -7,8 +7,11 @@ describe("coordinator navigation", () => {
       .toEqual([["Dashboard", "/dashboard"], ["Tasks", "/issues"], ["Inbox", "/decisions"]]);
   });
 
-  it("points Dashboard at Responsibilities while that is the home page", () => {
-    expect(coordinatorPrimaryDestinations({ responsibilitiesHome: true })[0]).toMatchObject({ label: "Dashboard", to: "/responsibilities" });
+  it("keeps Dashboard on the fixed dashboard and parks agent dashboards under More", () => {
+    expect(coordinatorPrimaryDestinations({ responsibilitiesHome: true })[0]).toMatchObject({ label: "Dashboard", to: "/dashboard" });
+    const more = (on: boolean) => coordinatorMoreDestinations({ responsibilitiesHome: on, cases: false }).flat();
+    expect(more(true)).toContainEqual(expect.objectContaining({ label: "Agent dashboards", to: "/responsibilities" }));
+    expect(more(false).map((item) => item.label)).not.toContain("Agent dashboards");
   });
 
   it("keeps Chat, agents and the control room under More, without the top entries", () => {

@@ -2,9 +2,9 @@
  * The company home: where the app lands when no other page was asked for
  * (company root, company switch, a gated page whose flag is off).
  *
- * Dashboard is home by default. With the experimental Responsibilities flag
- * on, the Responsibilities overview is home and Dashboard moves to a
- * secondary position. This is the only place that decision is made.
+ * Dashboard is always home. Webscale M8 parks the agent-built dashboards
+ * (Responsibilities) under More: the flag still turns them on, but they no
+ * longer take over the home page. This is the only place that decision is made.
  */
 export const DASHBOARD_HOME_PATH = "/dashboard";
 export const RESPONSIBILITIES_HOME_PATH = "/responsibilities";
@@ -17,5 +17,5 @@ export type CompanyHomePath = typeof DASHBOARD_HOME_PATH | typeof RESPONSIBILITI
  */
 export function resolveCompanyHomePath(flag: { enabled: boolean; loaded: boolean }): CompanyHomePath | null {
   if (!flag.loaded) return null;
-  return flag.enabled ? RESPONSIBILITIES_HOME_PATH : DASHBOARD_HOME_PATH;
+  return DASHBOARD_HOME_PATH;
 }

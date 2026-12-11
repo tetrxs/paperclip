@@ -65,7 +65,7 @@ export function MobileBottomNav({ visible }: MobileBottomNavProps) {
   const items = useMemo<MobileNavItem[]>(
     () => coordinatorWorkspaceEnabled ? [
       // Same three fixed entries as the coordinator sidebar; Chat lives under More there.
-      { type: "link", to: responsibilitiesHome ? homePath : "/dashboard", label: "Dashboard", icon: responsibilitiesHome ? House : LayoutDashboard },
+      { type: "link", to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { type: "link", to: "/issues", label: "Tasks", icon: CircleCheck },
       { type: "link", to: "/decisions", label: "Inbox", icon: Inbox, badge: attentionCount },
       { type: "action", label: "New task", icon: SquarePen, onClick: () => openNewIssue() },
