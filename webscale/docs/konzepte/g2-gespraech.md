@@ -4,7 +4,7 @@ Stand 2026-12-11. Entwurf zur Freigabe durch Vincent, noch kein Code.
 
 ## Ziel
 
-Agenten schreiben von sich aus, wenn es angebracht ist: an Menschen über deren Kanal (Discord, Mail, Chat in Paperclip) und an andere Agenten, während einer Aufgabe. Ergebnisse, Fragen mit Antwortmöglichkeiten, Probleme, kurze Lageberichte. Das läuft über Ereignisse (fertig, blockiert, Frage offen, Meilenstein), nicht über Abfragen im Sekundentakt. Antworten fließen zurück in die Aufgabe und wecken den Agenten. Das ist eine allgemeine Fähigkeit, ohne Sonderregeln für einen Agenten oder eine Sparte.
+Agenten schreiben von sich aus, wenn es angebracht ist: an Menschen über Discord und an andere Agenten, während einer Aufgabe. Ergebnisse, Fragen mit Antwortmöglichkeiten, Probleme, kurze Lageberichte. Das läuft über Ereignisse (fertig, blockiert, Frage offen, Meilenstein), nicht über Abfragen im Sekundentakt. Antworten fließen zurück in die Aufgabe und wecken den Agenten. Das ist eine allgemeine Fähigkeit, ohne Sonderregeln für einen Agenten oder eine Sparte.
 
 ## Was Paperclip schon kann (geprüft im Code)
 
@@ -33,12 +33,11 @@ Paperclip legt dafür nichts Neues an, sondern nutzt, was es gibt: Eine Frage wi
 
 ### 2. Zustellung über den Kanal des Menschen
 - `board-notify` wird zur allgemeinen Zustellung: neue Anlässe `agent_message` und `question_open`, ausgelöst durch die Ereignisse oben. Neues Ereignis `issue.interaction.created` in der Liste der Ereignisse (eine Zeile in `ACTIVITY_ACTION_TO_PLUGIN_EVENT`).
-- Kanäle in dieser Reihenfolge: Discord-DM (gibt es), Chat in Paperclip (gibt es), Mail (über die vorhandene AgentMail-Anbindung, wenn eingerichtet). Der bevorzugte Kanal und Ruhezeiten stehen in `user_notification_preferences` als JSON. Dafür braucht es eine neue Spalte, die sich mit einer Migration zurückdrehen lässt. Das frage ich vor dem Bau.
+- Kanal ist die Discord-DM (gibt es). Mail und Chat in Paperclip sind gestrichen (siehe Entscheidung unten). Ruhezeiten und ein bevorzugter Kanal sind zurückgestellt.
 - Bündeln statt fluten: Höchstens eine Nachricht pro Aufgabe und Mensch in 10 Minuten, außer Fragen und Problemen. Lageberichte werden zu einer Nachricht zusammengefasst.
 
 ### 3. Antworten fließen zurück
 - Discord: Eine Antwort auf die DM (Reply) oder ein Klick auf eine Option geht als Kommentar oder Antwort der Fragekarte in die Aufgabe. Das weckt den Agenten über den vorhandenen Weg (`issue_commented`, Antwort auf Interaction). Grundlage ist die vorhandene Discord-Anbindung, die schon Formulare kann. Echte DMs erst nach Vincents Go (Plan 08), im Labor gegen das nachgebaute Discord.
-- Chat in Paperclip: Eine Antwort im Agenten-Chat auf eine Nachricht mit Aufgabenbezug wird zusätzlich als Kommentar in der Aufgabe abgelegt und weckt den Agenten.
 
 ### 4. Zwischen Agenten
 - `to: agent` wird eine Erwähnung mit Nachricht (`paperclipAgentMessage`), mit den Grenzen aus mention-wake (Abkühlzeit, Obergrenze) und den vorhandenen Rechten (`agent-interaction-policy.ts`). Fragen an Agenten sind schon heute Fragekarten mit `addresseeAgentId`.
@@ -70,9 +69,10 @@ Zahlen, vorher und nachher:
 - Zu viele Nachrichten sind schlimmer als keine. Deshalb Bündeln und eine harte Obergrenze von Anfang an, und Lageberichte standardmäßig aus.
 - Echte DMs erst nach deinem Go (wie Plan 08). Alles andere läuft im Labor gegen das nachgebaute Discord.
 - Frage 1: Neue Spalte für bevorzugten Kanal und Ruhezeiten in `user_notification_preferences` (zurückdrehbar per Migration). Einverstanden?
-- Frage 2: Mail als Kanal nur über AgentMail (vorhanden) oder brauchst du einfaches SMTP?
 - Frage 3: Sollen Antworten aus Discord als Kommentar unter deinem Namen in der Aufgabe stehen (Vorschlag) oder unter "Discord"?
 
 ## Entscheidung (2026-12-11)
 
-Vincent: "Ok für G1 & G2." Für die offenen Fragen gelten die Vorschläge: Antworten aus Discord stehen unter dem Namen des Menschen, Mail nur über AgentMail. Die Spalte für bevorzugten Kanal und Ruhezeiten ist mit dem Ok freigegeben; sie kommt als eigene, rückbaubare Migration. Echte DMs weiterhin erst nach Vincents Go (Plan 08).
+Vincent: "Ok für G1 & G2." Für die offenen Fragen gelten die Vorschläge: Antworten aus Discord stehen unter dem Namen des Menschen. Echte DMs weiterhin erst nach Vincents Go (Plan 08).
+
+Nachtrag (2026-12-11): Mail über AgentMail und Chat in Paperclip hatte Vincent nie verlangt. Mail war mein eigener Vorschlag, den ich zu Unrecht als freigegeben behandelt habe; Chat in Paperclip stand nur im ersten Ideentext. Beides ist gestrichen. Stufe C (bevorzugter Kanal, Ruhezeiten) ist zurückgestellt. Reihenfolge laut Vincent ("joo passt so"): Stufe D (Agenten untereinander), dann M6 bis M8, dann das Konzept für G3.

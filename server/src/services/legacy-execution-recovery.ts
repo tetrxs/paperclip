@@ -39,6 +39,7 @@ type Run = typeof heartbeatRuns.$inferSelect;
 export const UNRESTORED_FILES_NEXT_ACTION = "The task's saved files could not be put back after the run stopped. "
   + "They are kept where they were and are not applied. Press Retry to continue from the last saved version in a new workspace.";
 export const LEGACY_RECOVERY_CAUSE = "legacy_execution_requires_reconciliation";
+export const LEGACY_DISPOSITION_REPAIR_SUPPRESSED_CODE = "legacy_disposition_repair_suppressed";
 
 const unusedReconciliationContextKeys = [
   "executionContinuation", "paperclipWake", "paperclipWakeComment",
@@ -98,6 +99,10 @@ export function legacyExecutionNeedsReconciliation(
   // provider action happened, so there is nothing to reconcile. Its
   // continuation is bounded by the server-restart lane, not the failure count.
   if (isReplacedPreparation({ ...run, controllerBootId: run.controllerBootId ?? null })) return false;
+  // The dispatcher cancels a disposition repair with this code before the
+  // adapter starts, because another execution path already owns the task.
+  // No provider action happened; a hold here would only delay that path.
+  if (run.status === "cancelled" && run.errorCode === LEGACY_DISPOSITION_REPAIR_SUPPRESSED_CODE) return false;
   if (executionFailureRetryCount(run) >= 2) return true;
   return !(
     evidence?.kind === "bootstrap" && evidence.providerWorkStarted === false

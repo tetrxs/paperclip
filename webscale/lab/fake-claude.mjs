@@ -16,6 +16,8 @@
 //   {"sleepMs": 500}
 //   {"comment": "markdown"}
 //   {"comment": "markdown", "messageKind": "result" | "problem" | "status"}   a message for the responsible person (G2)
+//   {"comment": "markdown", "mention": "AgentName"}   mentions another agent, which wakes it (G2 stage D)
+//   {"ifCommentFrom": "AgentName", "then": [steps]}, {"ifNoCommentFrom": "AgentName", "then": [steps]}
 //   {"status": "done" | "in_review" | "blocked" | "in_progress"}
 //   {"status": "blocked", "unblock": "what the board must do"}   (Paperclip needs a reason; agents may only name themselves as owner)
 //   {"handoff": "AgentName", "status": "todo", "comment": "..."}   (in_review needs a real review path)
@@ -23,6 +25,8 @@
 //   {"approval": {"title": "...", "summary": "..."}}
 //   {"ask": "question"}   asks the person to confirm (a pending thread interaction)
 //   {"question": "prompt", "options": ["A", "B"]}   a question card with options for the person (ask_user_questions)
+//   {"question": "prompt", "options": [...], "to": "AgentName"}   the same card addressed to another agent
+//   {"subtasks": [...], "blockOnSubtasks": true}   creates the subtasks and blocks this task on them
 //   {"document": {"key": "draft", "title": "...", "body": "markdown"}}
 //   {"attachment": {"name": "post.png", "contentType": "image/png", "text": "file body"}}
 //   {"attachment": {"file": "bericht.pdf", "contentType": "application/pdf"}}   (real bytes from fixtures/)
@@ -33,6 +37,11 @@
 //   {"fail": "message"}   ends the run with exit code 1, so Paperclip records a failed run
 // Result actions (M5): `lab: {"Emil": [...], "onAction": {"Emil": {"merge": [steps]}}}` runs the
 // steps when Paperclip wakes the agent with a "[work-product-action]" prompt, instead of the task steps.
+// Mentions (G2 stage D): `lab: {..., "onMention": {"Paul": [steps]}}` runs the steps when a
+// mention wakes the agent for that task ("[mention] issue=..." prompt), without a checkout.
+// Questions to agents: `"onQuestion": {"Paul": [{"answer": "o1"}]}` runs when the agent is woken on a
+// task that is not its own but holds a pending question card addressed to it. Conditions:
+// {"ifNoInteractions": [steps]}, {"ifInteractionAnswered": [steps]}.
 // Without a directive the agent does a small generic piece of work and closes the task.
 
 import fs from "node:fs";
@@ -163,6 +172,18 @@ async function children(issue) {
   return list.filter((c) => c.parentId === issue.id);
 }
 
+async function commentsFrom(issue, name) {
+  const id = await agentIdByName(name);
+  const res = await call("GET", `/issues/${issue.id}/comments`);
+  const list = Array.isArray(res.json) ? res.json : res.json?.items ?? res.json?.comments ?? [];
+  return list.filter((c) => id && c.authorAgentId === id);
+}
+
+async function interactionsOf(issue) {
+  const res = await call("GET", `/issues/${issue.id}/interactions`);
+  return Array.isArray(res.json) ? res.json : res.json?.items ?? [];
+}
+
 async function linkedApprovals(issue) {
   const res = await call("GET", `/issues/${issue.id}/approvals`);
   return Array.isArray(res.json) ? res.json : [];
@@ -184,18 +205,25 @@ async function runSteps(steps, issue, scope = "main") {
       toolUse(step.tool, step.input ?? {}, step.output ?? "ok", step.isError);
     }
     if (step.comment && !step.status && !step.handoff) {
-      await apiTool("POST", `/issues/${issue.id}/comments`, { body: step.comment, ...(step.messageKind ? { messageKind: step.messageKind } : {}) });
+      const mentioned = step.mention ? await agentIdByName(step.mention) : null;
+      const body = mentioned ? `[@${step.mention}](agent://${mentioned}) ${step.comment}` : step.comment;
+      await apiTool("POST", `/issues/${issue.id}/comments`, { body, ...(step.messageKind ? { messageKind: step.messageKind } : {}) });
     }
     if (step.subtasks) {
+      const created = [];
       for (const sub of step.subtasks) {
         const assigneeAgentId = sub.assignee ? await agentIdByName(sub.assignee) : null;
-        await apiTool("POST", `/companies/${companyId}/issues`, {
+        const res = await apiTool("POST", `/companies/${companyId}/issues`, {
           title: sub.title,
           description: sub.description ?? "",
           parentId: issue.id,
           status: "todo",
           assigneeAgentId,
         });
+        if (res.json?.id) created.push(res.json.id);
+      }
+      if (step.blockOnSubtasks && created.length > 0) {
+        await apiTool("PATCH", `/issues/${issue.id}`, { status: "blocked", blockedByIssueIds: created, comment: step.blockComment ?? "Waiting for the subtasks." });
       }
     }
     if (step.ask) {
@@ -205,8 +233,10 @@ async function runSteps(steps, issue, scope = "main") {
       });
     }
     if (step.question) {
+      const addresseeAgentId = step.to ? await agentIdByName(step.to) : null;
       await apiTool("POST", `/issues/${issue.id}/interactions`, {
         kind: "ask_user_questions",
+        ...(addresseeAgentId ? { addresseeAgentId, continuationPolicy: "wake_assignee" } : {}),
         payload: {
           version: 1,
           questions: [{
@@ -249,13 +279,26 @@ async function runSteps(steps, issue, scope = "main") {
       });
     }
     if (step.reportAction && actionContext) await reportAction(step.reportAction);
-    if (step.ifNoChildren && (await children(issue)).length === 0) await runSteps(step.ifNoChildren, issue);
+    if (step.ifNoChildren && (await children(issue)).length === 0) await runSteps(step.ifNoChildren, issue, `${scope}:nokids${index}`);
     if (step.ifChildrenDone) {
       const kids = await children(issue);
-      if (kids.length > 0 && kids.every((k) => k.status === "done" || k.status === "cancelled")) await runSteps(step.ifChildrenDone, issue);
+      if (kids.length > 0 && kids.every((k) => k.status === "done" || k.status === "cancelled")) await runSteps(step.ifChildrenDone, issue, `${scope}:kidsdone${index}`);
     }
-    if (step.ifNoApproval && (await linkedApprovals(issue)).length === 0) await runSteps(step.ifNoApproval, issue);
-    if (step.ifApproved && (await linkedApprovals(issue)).some((a) => a.status === "approved")) await runSteps(step.ifApproved, issue);
+    if (step.ifCommentFrom && (await commentsFrom(issue, step.ifCommentFrom)).length > 0) await runSteps(step.then ?? [], issue, `${scope}:if${index}`);
+    if (step.ifNoCommentFrom && (await commentsFrom(issue, step.ifNoCommentFrom)).length === 0) await runSteps(step.then ?? [], issue, `${scope}:ifno${index}`);
+    if (step.ifNoInteractions && (await interactionsOf(issue)).length === 0) await runSteps(step.ifNoInteractions, issue, `${scope}:noix${index}`);
+    if (step.ifInteractionAnswered && (await interactionsOf(issue)).some((i) => i.status === "answered")) await runSteps(step.ifInteractionAnswered, issue, `${scope}:ixdone${index}`);
+    if (step.answer) {
+      const open = (await interactionsOf(issue)).find((i) => i.status === "pending" && i.addresseeAgentId === agentId);
+      const questionId = open?.payload?.questions?.[0]?.id;
+      if (open && questionId) await apiTool("POST", `/issues/${issue.id}/interactions/${open.id}/respond`, { answers: [{ questionId, optionIds: [step.answer] }] });
+    }
+    if (step.ifNoApproval && (await linkedApprovals(issue)).length === 0) await runSteps(step.ifNoApproval, issue, `${scope}:noappr${index}`);
+    if (step.ifApproved && (await linkedApprovals(issue)).some((a) => a.status === "approved")) await runSteps(step.ifApproved, issue, `${scope}:appr${index}`);
+    // A step that only holds conditions stays open: its condition may hold on a
+    // later wake of the same session. Its nested steps keep their own scopes.
+    const conditionOnly = Object.keys(step).every((key) => key.startsWith("if") || key === "then");
+    if (conditionOnly) continue;
     logStep(stepKey, "done");
     markStepDone(stepKey);
   }
@@ -325,6 +368,17 @@ async function main() {
     await runSteps(steps, target);
     return finish(false);
   }
+  const mentionMatch = /^\[mention\] issue=(\S+)/m.exec(prompt);
+  if (mentionMatch && !taskId) {
+    const target = (await call("GET", `/issues/${mentionMatch[1]}`)).json;
+    const steps = parseSpec(target?.description)?.onMention?.[myName];
+    if (!steps) {
+      text(`I was mentioned in ${target?.identifier ?? mentionMatch[1]}, but have nothing to add.`);
+      return finish(false);
+    }
+    await runSteps(steps, target, "mention");
+    return finish(false);
+  }
   let issueId = taskId;
   if (!issueId) {
     const inbox = await call("GET", "/agents/me/inbox-lite");
@@ -340,6 +394,14 @@ async function main() {
   if (!issueRes.ok || !issue) {
     text(`Could not read task ${issueId} (HTTP ${issueRes.status}).`);
     return finish(true);
+  }
+  if (issue.assigneeAgentId !== me.json?.id) {
+    const addressed = (await interactionsOf(issue)).some((i) => i.status === "pending" && i.addresseeAgentId === me.json?.id);
+    const steps = addressed ? parseSpec(issue.description)?.onQuestion?.[myName] : null;
+    if (steps) {
+      await runSteps(steps, issue, "question");
+      return finish(false);
+    }
   }
   if (["done", "cancelled"].includes(issue.status) || issue.assigneeAgentId !== me.json?.id) {
     text(`Task ${issue.identifier ?? issueId} is not mine to work on right now.`);
