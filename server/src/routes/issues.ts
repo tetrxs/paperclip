@@ -24,6 +24,7 @@ import { activityService } from "../services/activity.js";
 import { listIssueNavigationState, listIssueSummaries } from "../services/issue-summaries.js";
 import { listIssueOutcomes } from "../services/issue-outcomes.js";
 import { listWaitingReasons } from "../services/waiting-reason.js";
+import { requestWorkProductAction, workProductActionBodySchema } from "../services/work-product-actions.js";
 import { listIssueStatusBlockerAttention } from "../services/issue-status-presentation.js";
 import { assertNoCaseHandoffMutation } from "../services/heartbeat/case-handoff-lifecycle.js";
 import { assertHandedOffRunTaskOwnership } from "../run-task-ownership.js";
@@ -3725,6 +3726,10 @@ export function issueRoutes(
     searchRateLimiter?: CompanySearchRateLimiter;
     pluginWorkerManager?: PluginWorkerManager;
     taskWatchdogEnqueueWakeup?: TaskWatchdogServiceDeps["enqueueWakeup"] | null;
+    workProductActionEnqueueWakeup?: (
+      agentId: string,
+      options: Parameters<ReturnType<typeof heartbeatService>["wakeup"]>[1],
+    ) => ReturnType<ReturnType<typeof heartbeatService>["wakeup"]>;
     recoveryActionEnqueueWakeup?: (
       agentId: string,
       options: Parameters<ReturnType<typeof heartbeatService>["wakeup"]>[1],
@@ -13031,6 +13036,69 @@ export function issueRoutes(
       res.json(product);
     },
   );
+
+  // M5 result cards: a board user asks the responsible agent to act on a result
+  // (merge a pull request, publish a scheduled post now, ...).
+  router.post("/work-products/:id/actions/:action", async (req, res) => {
+    const id = req.params.id as string;
+    const existing = await getAccessibleResource(
+      req,
+      res,
+      workProductsSvc.getById(id),
+      "Work product not found",
+    );
+    if (!existing) return;
+    if (req.actor.type !== "board") {
+      res.status(403).json({ error: "Only board users can act on results" });
+      return;
+    }
+    const body = workProductActionBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      res.status(400).json({ error: "note must be a string of at most 500 characters" });
+      return;
+    }
+    const issue = await svc.getById(existing.issueId);
+    if (!issue) {
+      res.status(404).json({ error: "Issue not found" });
+      return;
+    }
+    if (!(await assertIssueReadAllowed(req, res, issue))) return;
+    const actor = getActorInfo(req);
+    const wake = opts.workProductActionEnqueueWakeup ?? heartbeat.wakeup;
+    const result = await requestWorkProductAction(db, {
+      wake: (agentId, options) => wake(agentId, options) as never,
+      updateMetadata: (productId, metadata) => workProductsSvc.update(productId, { metadata }, null),
+    }, {
+      product: existing,
+      issue: { id: issue.id, identifier: issue.identifier ?? null, assigneeAgentId: issue.assigneeAgentId ?? null },
+      actionKey: req.params.action as string,
+      note: body.data.note?.trim() || null,
+      userId: actor.actorId,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    await logActivity(db, {
+      companyId: existing.companyId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      agentId: actor.agentId,
+      runId: actor.runId,
+      agentApiKeyId: actor.agentApiKeyId,
+      action: "issue.work_product_action_requested",
+      entityType: "issue",
+      entityId: existing.issueId,
+      details: {
+        workProductId: existing.id,
+        action: req.params.action,
+        actionLabel: result.actionLabel,
+        agentId: result.agentId,
+        runId: result.runId,
+      },
+    });
+    res.json({ workProduct: result.workProduct, runId: result.runId });
+  });
 
   router.delete("/work-products/:id", async (req, res) => {
     const id = req.params.id as string;

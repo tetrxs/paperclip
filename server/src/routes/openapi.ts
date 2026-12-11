@@ -5005,6 +5005,19 @@ registry.registerPath({
 });
 
 registry.registerPath({
+  method: "post",
+  path: "/api/work-products/{id}/actions/{action}",
+  tags: ["issues"],
+  summary: "Ask the responsible agent to act on a result",
+  description: "Board users only. The action must be offered by the result: Merge on an open, non-draft pull request, or an action the agent listed in metadata.actions. Paperclip marks metadata.pendingAction and wakes the agent whose run produced the result (else the task's assignee). The agent reports back by setting metadata.pendingAction to null and metadata.lastAction to {key, outcome: done|failed, message, at}. 409 when the action is not offered, a request is already pending, or no agent can carry it out.",
+  request: {
+    params: z.object({ id: z.string(), action: z.string() }),
+    body: jsonBody(z.object({ note: z.string().max(500).optional().nullable() })),
+  },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 409: { description: "Action not available, already requested, or no agent can carry it out" } },
+});
+
+registry.registerPath({
   method: "delete",
   path: "/api/work-products/{id}",
   tags: ["issues"],

@@ -27,7 +27,10 @@
 //   {"workProduct": {"type": "pull_request", "provider": "github", "title": "...", "url": "...", "metadata": {...}}}
 //   {"ifNoChildren": [steps]}, {"ifChildrenDone": [steps]}, {"ifApproved": [steps]},
 //   {"ifNoApproval": [steps]}
+//   {"reportAction": {"outcome": "done"|"failed", "message": "...", "metadata": {...}}}   answers a result action (see onAction)
 //   {"fail": "message"}   ends the run with exit code 1, so Paperclip records a failed run
+// Result actions (M5): `lab: {"Emil": [...], "onAction": {"Emil": {"merge": [steps]}}}` runs the
+// steps when Paperclip wakes the agent with a "[work-product-action]" prompt, instead of the task steps.
 // Without a directive the agent does a small generic piece of work and closes the task.
 
 import fs from "node:fs";
@@ -208,6 +211,7 @@ async function runSteps(steps, issue) {
         ...(step.unblock ? { unblockDescriptor: { owner: { agentId }, action: step.unblock } } : {}),
       });
     }
+    if (step.reportAction && actionContext) await reportAction(step.reportAction);
     if (step.ifNoChildren && (await children(issue)).length === 0) await runSteps(step.ifNoChildren, issue);
     if (step.ifChildrenDone) {
       const kids = await children(issue);
@@ -224,6 +228,26 @@ const DEFAULT_STEPS = [
   { tool: "Bash", input: { command: "pnpm test" }, output: "Test Files  3 passed (3)\n     Tests  12 passed (12)" },
   { status: "done", comment: "Done. Summary written and checked." },
 ];
+
+function parseSpec(description) {
+  const line = String(description ?? "").split("\n").find((l) => l.trim().startsWith("lab:"));
+  if (!line) return null;
+  try { return JSON.parse(line.trim().slice(4)); } catch { return null; }
+}
+
+let actionContext = null;
+
+async function reportAction(r) {
+  const current = await call("GET", `/issues/${actionContext.issueId}/work-products`);
+  const product = (Array.isArray(current.json) ? current.json : []).find((p) => p.id === actionContext.workProductId);
+  const metadata = {
+    ...(product?.metadata ?? {}),
+    ...(r.metadata ?? {}),
+    pendingAction: null,
+    lastAction: { key: actionContext.action, outcome: r.outcome ?? "done", message: r.message ?? null, at: new Date().toISOString() },
+  };
+  await apiTool("PATCH", `/work-products/${actionContext.workProductId}`, { metadata });
+}
 
 function parseDirective(description, myName) {
   const line = String(description ?? "").split("\n").find((l) => l.trim().startsWith("lab:"));
@@ -249,6 +273,19 @@ async function main() {
   }
   const me = await call("GET", "/agents/me");
   const myName = me.json?.name ?? "";
+  const actionMatch = /\[work-product-action\] issue=(\S+) workProduct=(\S+) action=(\S+)/.exec(prompt);
+  if (actionMatch) {
+    actionContext = { issueId: actionMatch[1], workProductId: actionMatch[2], action: actionMatch[3] };
+    const target = (await call("GET", `/issues/${actionContext.issueId}`)).json;
+    const steps = parseSpec(target?.description)?.onAction?.[myName]?.[actionContext.action];
+    if (!steps) {
+      text(`I was asked to ${actionContext.action}, but I do not know how.`);
+      await reportAction({ outcome: "failed", message: `${myName} does not know how to ${actionContext.action}.` });
+      return finish(false);
+    }
+    await runSteps(steps, target);
+    return finish(false);
+  }
   let issueId = taskId;
   if (!issueId) {
     const inbox = await call("GET", "/agents/me/inbox-lite");
