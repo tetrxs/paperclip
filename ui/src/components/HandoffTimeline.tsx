@@ -117,7 +117,7 @@ export function HandoffTimelineView({
             <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-sm bg-muted-foreground/40" aria-hidden="true" />Waiting</span>
             <span>{timeline.summary.handoffs} handoff{timeline.summary.handoffs === 1 ? "" : "s"} · {formatSpan(total)} in total{timeline.open ? " so far" : ""}</span>
           </div>
-          <ol className="space-y-1 text-sm">
+          <ol className="max-h-40 space-y-1 overflow-y-auto text-sm">
             {timeline.segments.map((segment) => (
               <li key={`${segment.from}-${segment.kind}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
                 <span className="font-mono text-xs text-muted-foreground">{clock(segment.from)}</span>
@@ -168,13 +168,14 @@ export function HandoffTimelineSection({
   const timeline = useMemo(() => {
     if (!activity.data || !runs.data) return null;
     return buildHandoffTimeline({
+      issueId,
       activity: activity.data,
       runs: runs.data,
       current,
       now,
       currentReason: reason ? waitingReasonView(reason).text : null,
     });
-  }, [activity.data, runs.data, current.status, current.assigneeAgentId, current.assigneeUserId, now, reason]);
+  }, [issueId, activity.data, runs.data, current.status, current.assigneeAgentId, current.assigneeUserId, now, reason]);
   if (!timeline || timeline.segments.length === 0) return null;
   return (
     <HandoffTimelineView

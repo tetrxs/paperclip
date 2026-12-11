@@ -20,6 +20,8 @@ export interface HandoffRun {
   status: string;
   startedAt: string | null;
   finishedAt: string | null;
+  /** The task the run was started for; a run for another task only touched this one. */
+  contextIssueId?: string | null;
 }
 
 export interface HandoffTimeline {
@@ -40,6 +42,8 @@ export interface HandoffTimeline {
 }
 
 export interface HandoffTimelineInput {
+  /** This task's id: runs started for another task are not counted as work on it. */
+  issueId?: string;
   activity: readonly ActivityEvent[] | null | undefined;
   runs: readonly HandoffRun[] | null | undefined;
   current: { status: string; assigneeAgentId: string | null; assigneeUserId: string | null; createdAt?: string | Date | null };
@@ -108,7 +112,8 @@ function changesFromActivity(activity: readonly ActivityEvent[]): { created: Cha
 export function buildHandoffTimeline(input: HandoffTimelineInput): HandoffTimeline {
   const activity = [...(input.activity ?? [])].sort((a, b) => ms(a.createdAt) - ms(b.createdAt));
   const { created, changes } = changesFromActivity(activity);
-  const runs = (input.runs ?? []).filter((run) => run.startedAt);
+  const runs = (input.runs ?? []).filter((run) =>
+    run.startedAt && (!input.issueId || !run.contextIssueId || run.contextIssueId === input.issueId));
   const nowMs = input.now.getTime();
 
   const firstPrevious = activity.map((e) => record(record(e.details)?._previous)).find((p) => p && has(p, "status"));

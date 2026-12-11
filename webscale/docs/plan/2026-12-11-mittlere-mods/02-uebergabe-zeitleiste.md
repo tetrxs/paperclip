@@ -18,3 +18,9 @@ Ein Balken pro Aufgabe, oben im Aufgaben-Chat aufklappbar: Abschnitte in Agenten
 - Szenarien `pruefung` (Mia an Paul), `leitung` (Lena mit drei Teilaufgaben), `freigabe` (Wartezeit auf Menschen), `blockiert`.
 - Zahlen: Übereinstimmung der Abschnitte mit der Ground Truth (Zuständige und Zeiten laut Aktivität, Toleranz 1 s), Anteil der Wartezeit, der einen Grund hat, Klicks bis zur Antwort "wer hatte sie am längsten, wo hat sie gewartet" (vorher: Verlauf lesen), Anfragen, Renderzeit bei 200 Ereignissen.
 - Prüfskript `webscale/lab/timelinecheck.mjs`, Screenshots hell und dunkel, schmal.
+
+## Nachtrag nach der Umsetzung (2026-12-11)
+- Die Zeitleiste lädt den ganzen Verlauf selbst (Schlüssel wie „ganzer Verlauf“ der Seite), weil die Seite sonst nur das jüngste Fenster hat. Zwei Anfragen mehr.
+- Kein Sprung vom Abschnitt in den Chat, stattdessen Tooltip und aufklappbare Liste mit Uhrzeiten.
+- Läufe für eine andere Aufgabe (`contextIssueId`) zählen nicht als Arbeit, gefunden bei der Messung.
+- Messung: `webscale/docs/messungen/2026-12-11-m2-uebergabe-zeitleiste.md`.

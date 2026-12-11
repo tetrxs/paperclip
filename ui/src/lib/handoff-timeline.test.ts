@@ -113,6 +113,21 @@ describe("buildHandoffTimeline", () => {
     expect(timeline.summary.handoffs).toBe(0);
   });
 
+  it("ignores runs of another task that only touched this one, like the lead run that created it", () => {
+    const timeline = buildHandoffTimeline({
+      issueId: "i1",
+      activity: [event("issue.created", 0, { status: "todo", assigneeAgentId: MIA }, "agent")],
+      runs: [
+        { ...run(PAUL, 0, 1), contextIssueId: "parent" },
+        { ...run(MIA, 2, 6), contextIssueId: "i1" },
+      ],
+      current: { status: "done", assigneeAgentId: MIA, assigneeUserId: null },
+      now: at(99),
+    });
+    expect(timeline.summary.workingMsByAgent).toEqual({ [MIA]: 4_000 });
+    expect(timeline.runs.map((r) => r.agentId)).toEqual([MIA]);
+  });
+
   it("falls back to the current state when the creation event is missing", () => {
     const timeline = buildHandoffTimeline({
       activity: [],
@@ -124,5 +139,22 @@ describe("buildHandoffTimeline", () => {
       ["queued", iso(0), iso(5)],
       ["working", iso(5), iso(10)],
     ]);
+  });
+
+  it("stays quick with 200 events and 100 runs", () => {
+    const activity = [event("issue.created", 0, { status: "todo", assigneeAgentId: MIA }, "user")];
+    const runs: HandoffRun[] = [];
+    for (let i = 0; i < 100; i += 1) {
+      const agent = i % 2 ? PAUL : MIA;
+      activity.push(event("issue.updated", i * 10 + 1, { assigneeAgentId: agent, _previous: { assigneeAgentId: i % 2 ? MIA : PAUL } }));
+      activity.push(event("issue.checked_out", i * 10 + 2, { status: "in_progress", agentId: agent }));
+      runs.push(run(agent, i * 10 + 3, i * 10 + 8));
+    }
+    const started = performance.now();
+    const timeline = buildHandoffTimeline({ activity, runs, current: { status: "in_progress", assigneeAgentId: PAUL, assigneeUserId: null }, now: at(1000) });
+    const elapsed = performance.now() - started;
+    expect(timeline.summary.handoffs).toBe(99);
+    expect(timeline.runs).toHaveLength(100);
+    expect(elapsed).toBeLessThan(50);
   });
 });
