@@ -1,0 +1,41 @@
+--- services/heartbeat.js
++++ services/heartbeat.js
+@@ -82,6 +82,7 @@
+ import { isHeartbeatRunTerminalStatus, decorateHeartbeatRunRuntimeStatus, createHeartbeatLifecycle, persistHeartbeatRunProcessMetadata, retryTransientRunWrite, } from "./heartbeat/run-lifecycle.js";
+ export { redactDetectedSuccessfulRunProgressSummaryForBoard, redactSuccessfulRunHandoffEvidence, persistHeartbeatRunProcessMetadata, resolveSkillTestRunCompletionForHeartbeatOutcome, } from "./heartbeat/run-lifecycle.js";
+ import { shouldDeferFollowupWakeForSameIssue, shouldQueueFollowupForRunningIssueWake, DEFERRED_WAKE_CONTEXT_KEY, createHeartbeatQueue, notifyOtherAgentsQueuedOnSettledIssue, unsavedWakeAdmissionCount, } from "./heartbeat/queue.js";
++import { rewakeNextOwnerAfterHandoffCleanup as rewakeHandoffOwner } from "./heartbeat/handoff-owner-rewake.js";
+ export { shouldDeferFollowupWakeForSameIssue, shouldQueueFollowupForRunningIssueWake, } from "./heartbeat/queue.js";
+ import { isProcessAlive, createHeartbeatRecovery, } from "./heartbeat/recovery.js";
+ import { failedPreparationOwnsBoundedRetry, failedRunRetryBudgetSpent, isWorkspaceBusyDeferral, createHeartbeatRetries, } from "./heartbeat/retries.js";
+@@ -1054,6 +1055,10 @@
+     async function buildRunOutputSilences(runs, now = new Date()) {
+         return recovery.buildRunOutputSilences(runs, now);
+     }
++    /** Re-admit the next owner's wake that a legacy self-handoff lost to its own lease cleanup. */
++    function rewakeNextOwnerAfterHandoffCleanup(runId) {
++        return rewakeHandoffOwner(db, runId, trackWakeup);
++    }
+     async function reconcileResolvedDependencyWakes(opts) {
+         return recovery.reconcileResolvedDependencyWakeBackstop(opts);
+     }
+@@ -3421,6 +3426,11 @@
+                     await notifyOtherAgentsQueuedOnSettledIssue(db, latestRun).catch(err => {
+                         logger.warn({ err, runId: run.id }, "failed to wake the task's next owner after execution cleanup");
+                     });
++                    if (latestRun.runtimeMode === "legacy") {
++                        await rewakeNextOwnerAfterHandoffCleanup(run.id).catch(err => {
++                            logger.warn({ err, runId: run.id }, "failed to wake the task's next owner after handoff cleanup");
++                        });
++                    }
+                 }
+             }
+         }
+@@ -3657,6 +3667,7 @@
+         resumeExecutionWaitComments,
+         sweepStaleIssueLocks,
+         reconcileResolvedDependencyWakes,
++        rewakeNextOwnerAfterHandoffCleanup,
+         scanSilentActiveRuns,
+         reconcileTaskWatchdogs,
+         reconcileCostAccounting,
