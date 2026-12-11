@@ -30,7 +30,10 @@ describeEmbeddedPostgres("work product action route", () => {
     return { ...company, actor: { ...company.actor, source: "session" as const }, emil: emil!, lena: lena!, issue: issue!, product: product! };
   }
 
-  function app(actor: BoardActor | Express.Request["actor"], wake = vi.fn(async () => ({ id: "run-1" }))) {
+  function app(
+    actor: BoardActor | Express.Request["actor"],
+    wake = vi.fn(async (..._args: unknown[]): Promise<{ id: string } | null> => ({ id: "run-1" })),
+  ) {
     const result = express();
     result.use(express.json());
     result.use((req, _res, next) => { req.actor = actor as Express.Request["actor"]; next(); });
