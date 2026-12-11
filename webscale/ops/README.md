@@ -36,3 +36,7 @@ Für eine Paperclip-Installation per npm (`~/.paperclip/cli/installs/npm/<versio
 ## Hilfen
 
 - `node active-runs.mjs` zählt laufende Läufe, `--list` zeigt sie (nur lesend).
+
+## Links in Benachrichtigungen
+
+Discord-DMs (K7, G2) enthalten nur dann einen Link zur Aufgabe, wenn Paperclip seine öffentliche Adresse kennt: `auth.publicBaseUrl` in der Instanz-Konfiguration oder die Umgebungsvariable `PAPERCLIP_PUBLIC_URL`. Mit Anmeldung über das Netz ist sie meist schon gesetzt, weil der Login sie braucht. Prüfen beim nächsten gemeinsamen Einspielen: eine Benachrichtigung auslösen und schauen, ob die letzte Zeile ein Link ist. Fehlt er, die Adresse setzen und neu starten.

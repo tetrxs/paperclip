@@ -72,7 +72,17 @@ Screenshots: `webscale/docs/screenshots/g1c-aufgabe-*.png`. Die Oberfläche änd
 - Fortsetzen nach einem Leitungsstopp dürfen nur die einfrierende Leitung, die Leitungen über ihr und das Board.
 - Agenten lernen das über einen neuen Abschnitt in `skills/paperclip/SKILL.md` und die API-Referenz.
 
+## Nachtrag: Fortsetzen enger gefasst (Entscheidung 2026-12-11)
+
+Vincent hat die Entscheidung mir überlassen. Seitdem gilt für Agenten, egal welche Rechte sie sonst haben:
+
+- Ein Agent setzt sich nie selbst fort.
+- Was ein Mensch pausiert hat, setzt nur ein Mensch fort.
+- Ein Leitungsstopp bleibt bei der Leitung, ihren Leitungen und dem Board.
+- Pausen durch das System (etwa das Budget) dürfen Agenten mit Änderungsrecht weiter aufheben.
+
+Messung LAB-264 mit drei zusätzlichen Prüfungen: Das Board pausiert Paul. Paul setzt sich selbst fort: 403. Lena setzt Paul fort: 403. Das Board setzt fort: 200. Alle zehn Prüfungen wie erwartet; die Aufgabe ist in einer Sitzung fertig, 14,4 s nach dem Fortsetzen. Tests: `agent-freeze-authority` 13/13, Routentests 183/183.
+
 ## Offen
 
-- Paperclip erlaubt jedem Agenten mit `canCreateAgents`, einen vom Board pausierten Agenten fortzusetzen, auch sich selbst. Das betrifft nicht nur den Leitungsstopp und bleibt hier unverändert. Vincent sollte entscheiden, ob wir das enger fassen.
 - Die sichere Stelle für laufende Werkzeuge (120 s) aus Stufe B ist weiter offen.

@@ -5,6 +5,7 @@ import { createHandleNotifyEvent } from "./use-cases.js";
 
 function setup(overrides: Partial<BoardNotifyPorts> = {}) {
   const sent: { target: DeliveryTarget; text: string }[] = [];
+  const timers: { at: number; run: () => void }[] = [];
   const logs: { level: string; message: string }[] = [];
   let clock = 1_000_000;
   const prefs: Record<string, Partial<Record<NotifyKind, boolean>>> = {};
@@ -16,10 +17,16 @@ function setup(overrides: Partial<BoardNotifyPorts> = {}) {
     send: async (target, text) => { sent.push({ target, text }); },
     log: (level, message) => { logs.push({ level, message }); },
     now: () => clock,
+    later: (ms, run) => { timers.push({ at: clock + ms, run }); },
     baseUrl: "https://pc.example.com",
     ...overrides,
   };
-  return { handle: createHandleNotifyEvent(ports), sent, logs, prefs, tick: (ms: number) => { clock += ms; } };
+  const tick = async (ms: number) => {
+    clock += ms;
+    for (const timer of timers.filter((t) => t.at <= clock)) { timers.splice(timers.indexOf(timer), 1); timer.run(); }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  return { handle: createHandleNotifyEvent(ports), sent, logs, prefs, tick };
 }
 
 const done = (overrides: Record<string, unknown> = {}) => ({
@@ -43,7 +50,7 @@ describe("board notify", () => {
     await handle(done());
     await Promise.all([handle(done({ fromStatus: "todo" })), handle(done())]);
     expect(sent).toHaveLength(1);
-    tick(11 * 60_000);
+    await tick(11 * 60_000);
     await handle(done());
     expect(sent).toHaveLength(2);
   });
@@ -79,5 +86,44 @@ describe("board notify", () => {
     await handle({ eventType: "issue.comment.created", companyId: "c1", entityId: "i1", payload: {} });
     expect(sent).toHaveLength(0);
     expect(reads).toBe(0);
+  });
+});
+
+const message = (kind: string, commentId: string, body = `Update ${commentId}`) => ({
+  eventType: "issue.comment.created", companyId: "c1", entityId: "i1", entityType: "issue", actorType: "agent", actorId: "a1",
+  payload: { commentId, messageKind: kind, responsibleUserId: "u1", body },
+});
+
+describe("board notify for agent messages", () => {
+  it("delivers a result and a problem right away, each once", async () => {
+    const { handle, sent } = setup();
+    await handle(message("result", "cm-1"));
+    await handle(message("result", "cm-1"));
+    await handle(message("problem", "cm-2"));
+    expect(sent).toHaveLength(2);
+  });
+
+  it("sends one status update per task and person in ten minutes and bundles the rest", async () => {
+    const { handle, sent, tick } = setup({
+      readContext: async (event) => ({
+        issue: { identifier: "LAB-1", title: "Write the post", issuePrefix: "LAB" }, approvalTitle: null, agentName: "Sara",
+        messageText: `text of ${event.entityId}`,
+      }),
+    });
+    await handle(message("status", "cm-1"));
+    await handle(message("status", "cm-2"));
+    await handle(message("status", "cm-3"));
+    expect(sent).toHaveLength(1);
+    await tick(10 * 60_000);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.text).toContain("2 updates");
+    expect(sent[1]?.text).toContain("text of cm-3");
+  });
+
+  it("holds back a flood: at most six messages per task and person in an hour", async () => {
+    const { handle, sent, logs } = setup();
+    for (let i = 0; i < 20; i++) await handle(message("problem", `cm-${i}`));
+    expect(sent).toHaveLength(6);
+    expect(logs.some((log) => log.message.includes("held back"))).toBe(true);
   });
 });

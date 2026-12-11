@@ -20885,6 +20885,7 @@ export function issueRoutes(
           identifier: currentIssue.identifier,
           issueTitle: currentIssue.title,
           authorizationReason: commentAuthorizationReason,
+          ...(req.actor.type === "agent" && req.body.messageKind ? { messageKind: req.body.messageKind } : {}),
           ...(isDirectParentReportDecision(commentAccessDecision)
             ? { directParentReportGrant: true }
             : {}),

@@ -70,8 +70,22 @@ describe("leaderFreezeHold", () => {
     expect(canAgentResumeFrozenAgent({ actor: lena, target: intern, agents: roster, lastPause: frozenByPaul }).allowed).toBe(true);
   });
 
-  it("holds nothing back when people paused the agent or nobody did", () => {
-    expect(leaderFreezeHold({ actor: paul, agents: roster, lastPause: { actorType: "user", actorId: "board" } }).held).toBe(false);
-    expect(leaderFreezeHold({ actor: paul, agents: roster, lastPause: null }).held).toBe(false);
+  it("holds nothing back when nobody paused the agent", () => {
+    expect(leaderFreezeHold({ actor: paul, agents: roster, lastPause: null, targetId: "mia" }).held).toBe(false);
+  });
+});
+
+describe("leaderFreezeHold for pauses by people and the system", () => {
+  it("never lets an agent resume itself, whoever paused it", () => {
+    expect(leaderFreezeHold({ actor: paul, agents: roster, lastPause: null, targetId: "paul" }).held).toBe(true);
+    expect(leaderFreezeHold({ actor: paul, agents: roster, lastPause: { actorType: "system", actorId: "budget" }, targetId: "paul" }).held).toBe(true);
+  });
+
+  it("leaves a pause by a person to people", () => {
+    expect(leaderFreezeHold({ actor: lena, agents: roster, lastPause: { actorType: "user", actorId: "board" }, targetId: "paul" }).held).toBe(true);
+  });
+
+  it("lets agents with grants resume a pause by the system", () => {
+    expect(leaderFreezeHold({ actor: lena, agents: roster, lastPause: { actorType: "system", actorId: "budget" }, targetId: "paul" }).held).toBe(false);
   });
 });

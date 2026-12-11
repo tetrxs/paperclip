@@ -15,12 +15,14 @@
 //   {"text": "assistant prose"}
 //   {"sleepMs": 500}
 //   {"comment": "markdown"}
+//   {"comment": "markdown", "messageKind": "result" | "problem" | "status"}   a message for the responsible person (G2)
 //   {"status": "done" | "in_review" | "blocked" | "in_progress"}
 //   {"status": "blocked", "unblock": "what the board must do"}   (Paperclip needs a reason; agents may only name themselves as owner)
 //   {"handoff": "AgentName", "status": "todo", "comment": "..."}   (in_review needs a real review path)
 //   {"subtasks": [{"title": "...", "assignee": "Name", "description": "..."}]}
 //   {"approval": {"title": "...", "summary": "..."}}
 //   {"ask": "question"}   asks the person to confirm (a pending thread interaction)
+//   {"question": "prompt", "options": ["A", "B"]}   a question card with options for the person (ask_user_questions)
 //   {"document": {"key": "draft", "title": "...", "body": "markdown"}}
 //   {"attachment": {"name": "post.png", "contentType": "image/png", "text": "file body"}}
 //   {"attachment": {"file": "bericht.pdf", "contentType": "application/pdf"}}   (real bytes from fixtures/)
@@ -182,7 +184,7 @@ async function runSteps(steps, issue, scope = "main") {
       toolUse(step.tool, step.input ?? {}, step.output ?? "ok", step.isError);
     }
     if (step.comment && !step.status && !step.handoff) {
-      await apiTool("POST", `/issues/${issue.id}/comments`, { body: step.comment });
+      await apiTool("POST", `/issues/${issue.id}/comments`, { body: step.comment, ...(step.messageKind ? { messageKind: step.messageKind } : {}) });
     }
     if (step.subtasks) {
       for (const sub of step.subtasks) {
@@ -200,6 +202,18 @@ async function runSteps(steps, issue, scope = "main") {
       await apiTool("POST", `/issues/${issue.id}/interactions`, {
         kind: "request_confirmation",
         payload: { version: 1, prompt: step.ask },
+      });
+    }
+    if (step.question) {
+      await apiTool("POST", `/issues/${issue.id}/interactions`, {
+        kind: "ask_user_questions",
+        payload: {
+          version: 1,
+          questions: [{
+            id: "q1", prompt: step.question, selectionMode: "single", required: true,
+            options: (step.options ?? ["Yes", "No"]).map((label, i) => ({ id: `o${i + 1}`, label })),
+          }],
+        },
       });
     }
     if (step.approval) {

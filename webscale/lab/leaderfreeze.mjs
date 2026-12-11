@@ -8,6 +8,7 @@
 //   4. leader pauses report mid-task with a reason -> 200, task freezes
 //   5. report resumes itself         -> must be refused
 //   6. leader resumes report         -> 200, task finishes in its session
+//   7. board pauses report; report and leader resume -> 403 each; board resumes -> 200
 // Revokes the keys at the end. Prints one JSON line.
 
 import fs from "node:fs";
@@ -101,12 +102,17 @@ try {
   const activity = await api("GET", `/companies/${lab.companyId}/activity?entityType=agent&entityId=${byRole.report.id}`).catch(() => []);
   const list = Array.isArray(activity) ? activity : (activity?.items ?? []);
   const paused = list.find((a) => a.action === "agent.paused");
+  // A pause by the board stays with people.
+  await api("POST", `/agents/${byRole.report.id}/pause`, {});
+  result.checks.reportResumesBoardPause = (await call("POST", `/agents/${byRole.report.id}/resume`, {}, tokenOf("report"))).status;
+  result.checks.leaderResumesBoardPause = (await call("POST", `/agents/${byRole.report.id}/resume`, {}, tokenOf("leader"))).status;
+  result.checks.boardResumes = (await call("POST", `/agents/${byRole.report.id}/resume`, {})).status;
   result.pauseActivity = paused ? { actorType: paused.actorType, actorIsLeader: paused.actorId === byRole.leader.id, reason: paused.details?.reason ?? null } : null;
 } finally {
   for (const [role, agent] of Object.entries(byRole)) {
     if (keys[role]?.id) await call("DELETE", `/agents/${agent.id}/keys/${keys[role].id}`).catch(() => null);
   }
 }
-const expect = { reportPausesPeer: 403, reportPausesLeader: 403, leaderPausesWithoutReason: 400, leaderPausesReport: 200, reportResumesItself: 403, peerResumesReport: 403, leaderResumesReport: 200 };
+const expect = { reportPausesPeer: 403, reportPausesLeader: 403, leaderPausesWithoutReason: 400, leaderPausesReport: 200, reportResumesItself: 403, peerResumesReport: 403, leaderResumesReport: 200, reportResumesBoardPause: 403, leaderResumesBoardPause: 403, boardResumes: 200 };
 result.allChecksAsExpected = Object.entries(expect).every(([k, v]) => result.checks[k] === v) && result.done === true;
 console.log(JSON.stringify(result));

@@ -7,7 +7,9 @@ import {
   chatIdentityLinks,
   companies,
   heartbeatRuns,
+  issueComments,
   issues,
+  issueThreadInteractions,
   toolConnections,
   userNotificationPreferences,
   type Db,
@@ -23,6 +25,24 @@ function fromRow(row: typeof userNotificationPreferences.$inferSelect | undefine
   return { approval_needed: row.approvalNeeded, issue_blocked: row.issueBlocked, issue_done: row.issueDone, run_failed: row.runFailed };
 }
 
+/** The first question of a question card, or the request of a confirmation, with its options. */
+export function questionOf(payload: unknown): { prompt: string; options: string[] } | null {
+  const record = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
+  if (!record) return null;
+  const questions = Array.isArray(record.questions) ? record.questions : [];
+  const first = questions[0] as Record<string, unknown> | undefined;
+  if (first && typeof first.prompt === "string") {
+    const options = (Array.isArray(first.options) ? first.options : [])
+      .map((option) => (option && typeof option === "object" ? (option as Record<string, unknown>).label : null))
+      .filter((label): label is string => typeof label === "string" && label.trim().length > 0);
+    const more = questions.length > 1 ? `\n(+${questions.length - 1} more questions in the task)` : "";
+    return { prompt: `${first.prompt}${more}`, options };
+  }
+  if (typeof record.prompt !== "string") return null;
+  const label = (value: unknown, fallback: string) => (typeof value === "string" && value.trim() ? value.trim() : fallback);
+  return { prompt: record.prompt, options: [label(record.acceptLabel, "Confirm"), label(record.rejectLabel, "Reject")] };
+}
+
 /** The notifier's reads and the preference writes, against Paperclip's tables. */
 export function createBoardNotifyStore(db: Db) {
   async function readPreferences(companyId: string, userId: string): Promise<NotifyPreferences> {
@@ -34,10 +54,10 @@ export function createBoardNotifyStore(db: Db) {
   async function writePreferences(companyId: string, userId: string, patch: Partial<NotifyPreferences>): Promise<NotifyPreferences> {
     const next = { ...(await readPreferences(companyId, userId)), ...patch };
     const values = {
-      approvalNeeded: next.approval_needed,
-      issueBlocked: next.issue_blocked,
-      issueDone: next.issue_done,
-      runFailed: next.run_failed,
+      approvalNeeded: next.approval_needed !== false,
+      issueBlocked: next.issue_blocked !== false,
+      issueDone: next.issue_done !== false,
+      runFailed: next.run_failed !== false,
       updatedAt: new Date(),
     };
     await db.insert(userNotificationPreferences).values({ companyId, userId, ...values })
@@ -88,6 +108,11 @@ export function createBoardNotifyStore(db: Db) {
     });
   }
 
+  async function nameOf(agentId: string) {
+    const [agent] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId));
+    return agent?.name ?? null;
+  }
+
   async function readContext(event: NotifyEvent) {
     const issue = event.issueId
       ? (await db.select({ identifier: issues.identifier, title: issues.title, assigneeAgentId: issues.assigneeAgentId, issuePrefix: companies.issuePrefix })
@@ -100,7 +125,7 @@ export function createBoardNotifyStore(db: Db) {
         .where(and(eq(heartbeatRuns.id, event.entityId), eq(heartbeatRuns.companyId, event.companyId)));
       agentId = run?.agentId ?? agentId;
     }
-    const [agent] = agentId ? await db.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId)) : [];
+    let agentName = agentId ? await nameOf(agentId) : null;
     let approvalTitle: string | null = null;
     if (event.kind === "approval_needed") {
       const [approval] = await db.select({ payload: approvals.payload }).from(approvals)
@@ -108,10 +133,25 @@ export function createBoardNotifyStore(db: Db) {
       const title = (approval?.payload as Record<string, unknown> | undefined)?.title;
       approvalTitle = typeof title === "string" && title.trim() ? title.trim().slice(0, 160) : null;
     }
+    let messageText: string | null = null;
+    if (event.kind === "agent_message") {
+      const [comment] = await db.select({ body: issueComments.body, authorAgentId: issueComments.authorAgentId }).from(issueComments)
+        .where(and(eq(issueComments.id, event.entityId), eq(issueComments.companyId, event.companyId)));
+      messageText = comment?.body ?? null;
+      agentName = comment?.authorAgentId ? await nameOf(comment.authorAgentId) ?? agentName : agentName;
+    }
+    let question: { prompt: string; options: string[] } | null = null;
+    if (event.kind === "question_open") {
+      const [interaction] = await db.select({ payload: issueThreadInteractions.payload }).from(issueThreadInteractions)
+        .where(and(eq(issueThreadInteractions.id, event.entityId), eq(issueThreadInteractions.companyId, event.companyId)));
+      question = questionOf(interaction?.payload);
+    }
     return {
       issue: issue ? { identifier: issue.identifier, title: issue.title, issuePrefix: issue.issuePrefix } : null,
       approvalTitle,
-      agentName: agent?.name ?? null,
+      agentName,
+      messageText,
+      question,
     };
   }
 

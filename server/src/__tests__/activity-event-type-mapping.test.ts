@@ -12,4 +12,8 @@ describe("eventTypeForActivityAction", () => {
     // Recovery sets the task to blocked here; listeners must see that status change.
     expect(eventTypeForActivityAction("issue.disposition_repair_escalated")).toBe("issue.updated");
   });
+
+  it("publishes a new question card or other interaction on a task", () => {
+    expect(eventTypeForActivityAction("issue.thread_interaction_created")).toBe("issue.interaction.created");
+  });
 });

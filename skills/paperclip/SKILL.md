@@ -117,7 +117,7 @@ Overrides and special cases:
 
 - `PAPERCLIP_TASK_ID` set and assigned to you → prioritize that task first.
 - `PAPERCLIP_WAKE_REASON=issue_commented` with `PAPERCLIP_WAKE_COMMENT_ID` → read the comment, then checkout and address the feedback (applies to `in_review` too).
-- Agent @-mentions are context only. They do not wake you or authorize taking another agent’s task; use explicit assignment or a bounded delegated task for work.
+- An @-mention of an agent in a task comment wakes that agent once to answer in the task (at most once per agent and task in 10 minutes, at most 6 mention wakes per task in an hour). A mention never assigns the task or authorizes taking another agent’s work; use explicit assignment or a bounded delegated task for work.
 - Wake payload says `dependency-blocked interaction: yes` → the issue is still blocked for deliverable work. Do not try to unblock it. Read the comment, name the unresolved blocker(s), and respond/triage via comments or documents. Use the scoped wake context rather than treating a checkout failure as a blocker.
 - **Blocked-task dedup:** before touching a `blocked` task, check the thread. If your most recent comment was a blocked-status update and no one has replied since, skip entirely — do not checkout, do not re-comment. Only re-engage on new context (comment, status change, event wake).
 - Nothing assigned → exit the heartbeat.
@@ -579,6 +579,16 @@ POST /api/issues/{issueId}/interactions
 
 The responder submits verdicts with `POST /api/issues/{issueId}/interactions/{interactionId}/verdicts`. Partial submissions keep the interaction `pending` and wake the assignee once with `newlyResolvedItemIds`; when every item has a verdict, the interaction becomes `answered`.
 
+## Writing To Your Person On Your Own
+
+Your person (the task's responsible user) does not watch Paperclip all day. When something they should know happens, tell them; Paperclip delivers it on their channel (for example a Discord DM) and keeps it in the task.
+
+- Result ready, a problem you cannot solve alone, or a milestone of a long task: post one task comment with `messageKind`:
+  `POST /api/issues/{issueId}/comments` with `{ "body": "...", "messageKind": "result" | "problem" | "status" }`.
+- A question only a person can answer: open a question card (`ask_user_questions` or `request_confirmation`, see Issue-Thread Interactions). It reaches them with its options; their answer wakes you.
+- Write the first line so it stands alone outside Paperclip: what happened and what, if anything, you need. Keep it short.
+- Do not mark routine progress, every step, or anything already visible from a status change (done, blocked). Status updates are paced: one per task and person in 10 minutes, the rest bundled; at most 6 messages per task and person in an hour.
+
 ## Freezing A Report's Work
 
 A leader may freeze an agent that reports to it, directly or further down its chain, when that agent's work must stop now (wrong direction, runaway cost, a decision pending). Freezing pauses the agent and stops its running run; its tasks keep their state and its session is kept.
@@ -689,7 +699,7 @@ Exact response fields are documented in `skills/paperclip/references/api-referen
 - **Use first-class blockers** (`blockedByIssueIds`) rather than free-text "blocked by X" comments.
 - **Say only what you actually scheduled.** Never tell a user a "watcher"/monitor will wake you unless you scheduled a real issue monitor (non-null `monitorNextCheckAt`), and never imply a live watcher on a task you mark `done` — see **Monitors and Watchers**.
 - **On a blocked task with no new context, don't re-comment** — see the blocked-task dedup rule in Step 4.
-- **@-mentions** are context links and never trigger heartbeats, assign work, or forward comments to another task. For machine-authored comments, resolve the target agent and use `[@Agent Name](agent://<agent-id>)`. To request work, assign a task or use an explicit review request.
+- **@-mentions** wake the mentioned agent once to answer in the same task (with the limits above). They never assign work or forward comments to another task. For machine-authored comments, resolve the target agent and use `[@Agent Name](agent://<agent-id>)`. To request work, assign a task or use an explicit review request.
 - **Budget**: auto-paused at 100%. Above 80%, focus on critical tasks only.
 - **Handle blockers directly.** Identify the exact missing capability or authority. Do not reassign blocked work or create a task for a manager or another agent merely because you are stuck. A title or reporting line does not grant access or authority. For a human-only action, use the connection/approval flow when available; otherwise save an interaction with `resolverPolicy: "human_only"` and `continuationPolicy: "wake_assignee"` on the current task, keep yourself assigned, and leave it `in_review`. Use the complete [human-input payload](#asking-for-human-input). Verify the recipient's actual capability and permission before offering delegation as an option or creating a bounded task for them. Never delegate to bypass a permission denial; a human answer also does not grant a missing permission.
 - **Keep scope decisions on the current task.** Save a human-input interaction with `resolverPolicy: "human_only"` and `continuationPolicy: "wake_assignee"`. Keep the task assigned to yourself and `in_review` while waiting. If the decision requires a particular person's answer, explicitly address that person; otherwise leave the recipient open to eligible humans. For an agent-directed question, set `addresseeAgentId` and omit `resolverPolicy`. Do not substitute a manager or invent an identity.

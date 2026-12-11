@@ -31,6 +31,8 @@ export PATH="$REPO/webscale/lab/bin:$PATH"
 unset DATABASE_URL PAPERCLIP_DATABASE_URL
 # Discord REST calls (board notifications) go to the lab fake, never to discord.com.
 export PAPERCLIP_DISCORD_API_URL="${PAPERCLIP_DISCORD_API_URL:-http://127.0.0.1:3299/api/v10}"
+# Links in notifications need a public URL; in the lab that is the lab itself.
+export PAPERCLIP_PUBLIC_URL="${PAPERCLIP_PUBLIC_URL:-http://127.0.0.1:$LAB_PORT}"
 LOG="$LAB_HOME/server.log"
 PIDFILE="$LAB_HOME/server.pid"
 URL="http://127.0.0.1:$LAB_PORT"

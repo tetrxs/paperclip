@@ -2680,7 +2680,7 @@ export function agentRoutes(
     if (context) {
       const lastPause = await lastPauseOf(targetAgent);
       if (canAgentResumeFrozenAgent({ ...context, lastPause }).allowed) return;
-      const hold = leaderFreezeHold({ actor: context.actor, agents: context.agents, lastPause });
+      const hold = leaderFreezeHold({ actor: context.actor, agents: context.agents, lastPause, targetId: context.target.id });
       if (hold.held) throw forbidden(hold.reason);
     }
     await assertCanResumeAgent(req, targetAgent);
