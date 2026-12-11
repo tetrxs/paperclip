@@ -1,0 +1,54 @@
+# Übergabe 2026-12-11: Labor und kleine Mods K2 bis K8
+
+## Was gemacht wurde
+
+- Labor unter `webscale/lab/`: eigene Instanz (Benutzer `lab`, `~/.paperclip-lab`, Port 3199, eingebettete Datenbank, local_trusted), Testfirma „Labor GmbH“ (LAB) mit Lena als Leitung und Mia, Paul, Emil, Sara. Geskriptete Agenten (`fake-claude.mjs`), Messskript `measure.mjs` mit Szenarien, Prüfskripte pro Mod, Screenshots mit `shoot.mjs`, nachgebautes Discord. Ein Befehl zum Neuaufsetzen, siehe `webscale/lab/README.md`.
+- Alle kleinen Mods gebaut, gemessen und nach `webscale/2026.1207` gemergt:
+
+| Mod | Merge | Ergebnis in Kürze |
+|---|---|---|
+| K3 Agentenfarben | `ae7c1ae0b` | Karte und Chat-Name in der Farbe des Agenten, keine Mehranfragen |
+| K2 Live-Status auf Karten | `586787ec9` | Punkt und aktueller Schritt auf der Karte; dabei Paperclip-Fehler behoben (Board bekam laufende Aufgaben nie) |
+| K6 Kosten | `2b9468bf5` | Betrag pro Antwort und pro Karte, stimmt mit dem Server, 1 Anfrage mehr pro Board |
+| K4 Ergebnis-Bilanz | `5c29127bd` | „3 docs · 2 images · 1 PR“ auf der Karte, 1 Anfrage pro Board |
+| K5 Ergebnis-Chips | `15ae4ec1e` | Testzahlen, HTTP-Status, Verbindungsaufrufe als Chips im Chat |
+| K8 Freigaben sichtbar | `0b2991e4a` | 3 von 3 wartenden Karten markiert (vorher 0), Seitenleiste „Approvals 3“, Banner, 1 Klick zur Freigabe (vorher kein Weg), Banner weg 0,7 s nach Freigabe |
+| K7 Benachrichtigungen | `c4477bdbb` | Discord-DM bei Freigabe, blockiert, fertig, Absturz; 19 bis 134 ms; keine Dubletten; abschaltbar pro Art |
+
+Messungen mit Tabellen und Screenshots: `webscale/docs/messungen/2026-12-11-k*.md`.
+
+## Entscheidungen, die ich getroffen habe
+
+- K7 speichert die Schalter in einer neuen Tabelle `user_notification_preferences` (Migration 0514). Sie ist rein additiv und mit `DROP TABLE` rückbaubar, deshalb nicht vorher gefragt.
+- K7 nutzt Paperclips vorhandenen Discord-Bot und schickt per REST. Ein Webhook kann keine DMs an Personen schicken.
+- Echte DMs an Vincent gibt es noch nicht. Dafür braucht es sein Bot-Token in Paperclip und sein Go (Plan 08).
+- Echte Claude-Agenten habe ich noch nicht eingesetzt. Alle Mods bisher betreffen Anzeige und Abläufe, keine Qualität der Agentenarbeit, und die geskripteten Agenten messen das reproduzierbar und ohne Kosten.
+
+## Was aufgefallen ist (Paperclip, nicht behoben)
+
+- Konsolenfehler 404 auf jeder Aufgabenseite (bekannt seit K2).
+- Board unter Tasks: Spalten rechts liegen bei 1440 px außerhalb des Bildes.
+- Die Chat-Ansicht der Aufgabe hat keinen Reiter „Activity“. Freigaben waren von dort nicht erreichbar (K8 löst das mit Banner).
+- `claude_local` liefert keinen aktuellen Werkzeugnamen (`currentToolName` leer).
+- Die Listenansicht (IssuesList) zeigt nichts von K2 bis K8.
+- Mobile Leiste unten zeigt nur Inbox, keine Freigaben.
+- Ein Agent kann eine Aufgabe nur mit sich selbst als Verantwortlichem blockieren, nie mit „board“. Wer Hilfe vom Menschen braucht, muss eine Freigabe anfragen.
+- Abgestürzte Läufe wiederholt Paperclip ohne Ende (LAB-110 lief über 15 Minuten weiter).
+- curl gegen die Laborinstanz wird von local_trusted mit 401 abgewiesen, Node-fetch nicht.
+
+## Kandidaten für Paperclip
+
+In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation auf blockiert ohne Domain-Ereignis (K7).
+
+## Was offen bleibt
+
+- M1 bis M5: Pläne unter `webscale/docs/plan/`, dann bauen.
+- G1 und G2: Konzepte unter `webscale/docs/konzepte/`, dann auf Vincents Ok warten.
+- K7: Wiederholung bei gescheiterter DM, Entprellung übersteht keinen Neustart.
+
+## Für die nächste Sitzung
+
+- Labor starten: `runuser -u lab -- bash -c "cd /home/user/paperclip && HOME=/home/lab bash webscale/lab/lab.sh start"`. Servercode lädt nicht neu, UI schon.
+- Skripte als `lab` ausführen (`labrun`, `labsql`). Läuft etwas als root, `chown -R lab` auf dist und .cache.
+- Server-Typecheck: `cd server && runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab PAPERCLIP_TYPECHECK_LOW_MEMORY=1 node scripts/typecheck-layers.mjs`. Die Gesamtprüfung bricht am fehlenden cargo ab.
+- „Vorher“ messen: `git checkout <commit> -- ui/src` (UI lädt live) oder Server auf altem Stand neu starten. Achtung: neue Dateien bleiben dabei liegen.
