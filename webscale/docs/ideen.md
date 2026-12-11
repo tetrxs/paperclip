@@ -17,7 +17,7 @@ Plan: `plan/2026-12-11-kleine-mods/`. K1 ist erledigt.
 | K5 | ✅ erledigt 2026-12-11: Ergebnis-Chips im Chat | Grün oder rot pro Werkzeugaufruf mit Ergebnis: "Post geplant", "Mail gesendet", "HTTP 404", "212 Tests bestanden" | Patch | Werkzeugzeilen mit Status |
 | K6 | ✅ erledigt 2026-12-11: Kosten pro Lauf | Im Chat an jedem Lauf "0,42 €", auf der Karte Summe der Aufgabe | Patch | Kostensumme auf der Aufgabenseite (`issueTreeCostSummary`), `cost_events` |
 | K7 | Benachrichtigungen | Nachricht an dich (Discord-DM) bei: Freigabe nötig, blockiert, fehlgeschlagen, fertig. Pro Ereignis an- und abschaltbar | Plugin, falls Paperclip es nicht schon kann | Discord-Anbindung in Paperclip (`chat-discord`), Freigaben |
-| K8 | Freigaben sichtbar machen (neu) | Offene Freigaben als Zähler in der Seitenleiste und als Banner auf der Karte. Wichtig bei Social Media: nichts geht raus ohne dein Ok | Patch | Freigaben (`approvals`, `issue_approvals`) |
+| K8 | ✅ erledigt 2026-12-11: Freigaben sichtbar machen (neu) | Offene Freigaben als Zähler in der Seitenleiste und als Banner auf der Karte. Wichtig bei Social Media: nichts geht raus ohne dein Ok | Patch | Freigaben (`approvals`, `issue_approvals`) |
 
 ## Mittel (1 bis 3 Tage), Freigabe Vincent 2026-12-11: M1 bis M5 bauen
 

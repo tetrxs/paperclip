@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Runs a lab scenario and reports Paperclip's own numbers.
-// Usage: node webscale/lab/measure.mjs <scenario> [--count N] [--timeout 300] [--label text]
+// Usage: node webscale/lab/measure.mjs <scenario> [--count N] [--timeout 300] [--label text] [--hold-approvals]
+// --hold-approvals leaves approvals pending (nobody answers) and stops once every task waits or is done.
 // Scenarios: einfach, pruefung, leitung, freigabe, social, code, chips, mix, ergebnisse (social and code)
 // Writes a JSON result to $LAB_HOME/results/<label>-<scenario>-<time>.json and prints a summary.
 
@@ -24,6 +25,7 @@ const opt = (name, dflt) => {
 const count = Number(opt("count", 5));
 const timeoutSec = Number(opt("timeout", 300));
 const label = opt("label", "run");
+const holdApprovals = args.includes("--hold-approvals");
 
 async function api(method, p, body) {
   const res = await fetch(lab.url + "/api" + p, {
@@ -162,7 +164,7 @@ const sql = postgres(dbUrl(), { max: 2, onnotice: () => {} });
 const ids = created.map((c) => c.id);
 let finished = [];
 while (Date.now() < deadline) {
-  const approvals = await api("GET", `/companies/${lab.companyId}/approvals?status=pending`).catch(() => []);
+  const approvals = holdApprovals ? [] : await api("GET", `/companies/${lab.companyId}/approvals?status=pending`).catch(() => []);
   for (const a of Array.isArray(approvals) ? approvals : []) {
     if (approved.has(a.id)) continue;
     approved.add(a.id);
@@ -171,6 +173,7 @@ while (Date.now() < deadline) {
   const rows = await sql`select id, status from issues where id = any(${ids})`;
   finished = rows.filter((r) => r.status === "done");
   if (finished.length === ids.length) break;
+  if (holdApprovals && rows.every((r) => r.status === "done" || r.status === "in_review")) break;
   await new Promise((r) => setTimeout(r, 1000));
 }
 

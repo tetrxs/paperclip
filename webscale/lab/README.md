@@ -102,6 +102,10 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 
 `labrun /home/lab/chipcheck.mjs --task LAB-102 [--theme dark] [--width 420] [--shot pfad.png]` (Kopie nach /home/lab): öffnet die Aufgabe und zählt Ergebnis-Chips beim Laden, nach einem Klick („More run output“) und nach zwei Klicks („Activity“), dazu Anfragen und Konsolenfehler. Daten dafür: `measure.mjs chips`.
 
+## approvalcheck.mjs
+
+`labrun /home/lab/approvalcheck.mjs --task LAB-104 [--approve] [--theme dark] [--width 420] [--shot prefix]` (Kopie nach /home/lab): prüft jede Karte unter Tasks gegen die offenen Freigaben der API, liest die Seitenleiste, öffnet die Aufgabe und zählt die Klicks bis zur Freigabe. Mit `--approve` gibt es die Freigabe der Aufgabe frei und misst, wann das Banner verschwindet. Daten dafür: `measure.mjs freigabe --hold-approvals` (niemand gibt frei, das Skript endet, sobald alle Aufgaben warten).
+
 ## Neue Schritte der geskripteten Agenten
 
 `{"document": {...}}`, `{"attachment": {...}}`, `{"workProduct": {...}}`, siehe Kopf von `fake-claude.mjs`.

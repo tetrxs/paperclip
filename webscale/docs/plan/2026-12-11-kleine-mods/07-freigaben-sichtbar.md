@@ -13,3 +13,10 @@ Offene Freigaben fallen sofort auf: Zähler in der Seitenleiste, Banner "Wartet 
 
 ## Wie prüfen
 - Labor: Freigabe anlegen, Zähler, Banner und Link prüfen, nach Freigabe verschwindet beides.
+
+## Anpassung beim Bauen (2026-12-11)
+- Bestand: Zähler gab es im Server schon (`sidebar-badges`), Freigabekarten nur im Activity-Reiter, den die Chat-Ansicht nicht zeigt.
+- Offene Freigaben je Aufgabe kommen mit der Ergebnis-Bilanz aus K4 (`pendingApprovalIds`), keine neue Route. Nur für Menschen, mit derselben Leseprüfung wie die Freigabeliste.
+- Seitenleiste: eigene Zeile „Approvals“, nur solange etwas wartet, in allen drei Seitenleisten.
+- Live: Freigabe-Ereignisse laden jetzt auch Karten und Aufgaben-Freigaben neu.
+- Messung: `webscale/docs/messungen/2026-12-11-k8-freigaben-sichtbar.md`.
