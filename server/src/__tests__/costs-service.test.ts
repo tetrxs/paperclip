@@ -86,6 +86,7 @@ const mockCostService = vi.hoisted(() => ({
   }),
   windowSpend: vi.fn().mockResolvedValue([]),
   byProject: vi.fn().mockResolvedValue([]),
+  byIssues: vi.fn().mockResolvedValue([]),
 }));
 const mockFinanceService = vi.hoisted(() => ({
   createEvent: vi.fn(),
@@ -281,6 +282,37 @@ describe("cost routes", () => {
       runCount: 0,
       runtimeMs: 0,
     });
+  });
+
+  it("returns cost per issue for a bounded list of issue ids", async () => {
+    mockCostService.byIssues.mockResolvedValueOnce([{ issueId: "11111111-1111-4111-8111-111111111111", costCents: 42 }]);
+    const app = createApp();
+    const res = await request(app)
+      .get("/api/companies/company-1/costs/by-issue")
+      .query({ issueIds: "11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222" });
+
+    expect(res.status).toBe(200);
+    expect(mockCostService.byIssues).toHaveBeenCalledWith("company-1", [
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222",
+    ]);
+    expect(res.body).toEqual([{ issueId: "11111111-1111-4111-8111-111111111111", costCents: 42 }]);
+  });
+
+  it("rejects cost per issue requests over 200 ids", async () => {
+    const app = createApp();
+    const ids = Array.from({ length: 201 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const res = await request(app).get("/api/companies/company-1/costs/by-issue").query({ issueIds: ids.join(",") });
+    expect(res.status).toBe(400);
+    expect(mockCostService.byIssues).not.toHaveBeenCalled();
+  });
+
+  it("denies cost per issue to actors without cost read access", async () => {
+    mockAccessService.decide.mockResolvedValue({ allowed: false, action: "company_scope:read", reason: "deny_test", explanation: "Denied by test mock." });
+    const app = createApp();
+    const res = await request(app).get("/api/companies/company-1/costs/by-issue").query({ issueIds: "11111111-1111-4111-8111-111111111111" });
+    expect(res.status).toBe(403);
+    expect(mockCostService.byIssues).not.toHaveBeenCalled();
   });
 
   it("returns 400 for invalid finance event list limits", async () => {

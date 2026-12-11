@@ -297,11 +297,18 @@ function TaskChatBubbleContent({
         </span>
       ) : null}
       {!isHuman && item.authorName && !hideAgentIdentity ? (
-        <TaskChatAgentIdentity
-          agentName={item.authorName}
-          agentIcon={item.agentIcon}
-          agent={item.agent}
-        />
+        <span className="flex min-w-0 items-center gap-2">
+          <TaskChatAgentIdentity
+            agentName={item.authorName}
+            agentIcon={item.agentIcon}
+            agent={item.agent}
+          />
+          {item.costLabel ? (
+            <span className="text-xs tabular-nums text-muted-foreground" title="Cost of the run that wrote this reply">
+              {item.costLabel}
+            </span>
+          ) : null}
+        </span>
       ) : null}
       {bodyText.length > 0 ? (
         <div

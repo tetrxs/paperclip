@@ -153,6 +153,8 @@ export interface TaskChatMessageItem {
   queueTargetRunId?: string | null;
   /** Run that wrote this agent reply; its MCP Apps views show with the reply. */
   sourceRunId?: string;
+  /** Reported cost of the run that wrote this reply, e.g. "$0.02". */
+  costLabel?: string;
   /** Non-blocking verification limitations attached to the run's durable reply. */
   verificationCaveats?: Array<{
     commandOrCheck: string;
@@ -665,6 +667,8 @@ export interface TaskChatTurnItem {
     removed: number;
     /** e.g. "12.3k tokens" — omitted when unknown. */
     tokensLabel?: string;
+    /** e.g. "$0.42" — omitted when the run reported no cost. */
+    costLabel?: string;
     /** Failed/interrupted turns get a ✗ affordance instead of ✓. */
     failed?: boolean;
   };

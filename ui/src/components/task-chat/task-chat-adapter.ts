@@ -26,6 +26,8 @@ export interface TaskChatAdapterContext {
    */
   issueAssigneeAgentId?: string | null;
   verificationCaveatsByRunId?: ReadonlyMap<string, TaskChatMessageItem["verificationCaveats"]>;
+  /** Reported cost of each run, shown on the reply that run wrote. */
+  costLabelByRunId?: ReadonlyMap<string, string>;
 }
 
 function effectiveAgentId(comment: IssueChatComment): string | null {
@@ -161,6 +163,9 @@ export function commentsToTaskChatItems(
       agentIcon,
       onBehalfOfUserName,
       ...(kind === "agent" && sourceRunId ? { sourceRunId } : {}),
+      ...(kind === "agent" && sourceRunId && ctx.costLabelByRunId?.get(sourceRunId)
+        ? { costLabel: ctx.costLabelByRunId.get(sourceRunId) }
+        : {}),
       // System notices carry their structured hints through to the render
       // layer (PAP-443); other authors keep the item lean.
       presentation: kind === "system" ? comment.presentation ?? null : undefined,

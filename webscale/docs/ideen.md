@@ -15,7 +15,7 @@ Plan: `plan/2026-12-11-kleine-mods/`. K1 ist erledigt.
 | K3 | ✅ erledigt 2026-12-11: Agentenfarben und Avatare | Jeder Agent hat feste Farbe und Bild, gleich in Chat, Board, Läufen, Kopfzeilen | Patch | Feld `icon` am Agenten |
 | K4 | Ergebnis-Bilanz auf Karten | Unten auf der Karte, was rauskam: "3 Entwürfe, 1 Link", "4 Dateien +120 −30", "2 Freigaben offen", Kosten | Patch | Arbeitsergebnisse (`issue_work_products`), Diffs aus Patch 0003, Kosten |
 | K5 | Ergebnis-Chips im Chat | Grün oder rot pro Werkzeugaufruf mit Ergebnis: "Post geplant", "Mail gesendet", "HTTP 404", "212 Tests bestanden" | Patch | Werkzeugzeilen mit Status |
-| K6 | Kosten pro Lauf | Im Chat an jedem Lauf "0,42 €", auf der Karte Summe der Aufgabe | Patch | Kostensumme auf der Aufgabenseite (`issueTreeCostSummary`), `cost_events` |
+| K6 | ✅ erledigt 2026-12-11: Kosten pro Lauf | Im Chat an jedem Lauf "0,42 €", auf der Karte Summe der Aufgabe | Patch | Kostensumme auf der Aufgabenseite (`issueTreeCostSummary`), `cost_events` |
 | K7 | Benachrichtigungen | Nachricht an dich (Discord-DM) bei: Freigabe nötig, blockiert, fehlgeschlagen, fertig. Pro Ereignis an- und abschaltbar | Plugin, falls Paperclip es nicht schon kann | Discord-Anbindung in Paperclip (`chat-discord`), Freigaben |
 | K8 | Freigaben sichtbar machen (neu) | Offene Freigaben als Zähler in der Seitenleiste und als Banner auf der Karte. Wichtig bei Social Media: nichts geht raus ohne dein Ok | Patch | Freigaben (`approvals`, `issue_approvals`) |
 

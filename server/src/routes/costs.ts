@@ -67,6 +67,8 @@ export function parseCostLimit(query: Record<string, unknown>) {
   return limit;
 }
 
+const MAX_COST_BY_ISSUE_IDS = 200;
+
 export function costRoutes(
   db: Db,
   options: { pluginWorkerManager?: PluginWorkerManager } = {},
@@ -386,6 +388,20 @@ export function costRoutes(
       res.json(incident);
     },
   );
+
+  // Cost per issue (with descendants) for many issues at once, e.g. board cards.
+  router.get("/companies/:companyId/costs/by-issue", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    const raw = typeof req.query.issueIds === "string" ? req.query.issueIds : "";
+    const issueIds = [...new Set(raw.split(",").map((id) => id.trim()).filter(Boolean))];
+    if (issueIds.length > MAX_COST_BY_ISSUE_IDS) {
+      res.status(400).json({ error: `At most ${MAX_COST_BY_ISSUE_IDS} issue ids per request` });
+      return;
+    }
+    if (!(await assertCompanyCostReadAllowed(req, res, companyId))) return;
+    res.json(await costs.byIssues(companyId, issueIds));
+  });
 
   router.get("/companies/:companyId/costs/by-project", async (req, res) => {
     const companyId = req.params.companyId as string;

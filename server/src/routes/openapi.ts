@@ -6441,6 +6441,16 @@ for (const segment of costSummaryPaths) {
   });
 }
 
+registry.registerPath({ method: "get", path: "/api/companies/{companyId}/costs/by-issue", tags: ["costs"],
+  summary: "Cost per issue, including descendants",
+  description: "Requires company cost-read access. Returns one row per requested issue that has recorded cost (priced usage only); issues without cost are omitted, not reported as $0.00.",
+  request: {
+    params: z.object({ companyId: z.string() }),
+    query: z.object({ issueIds: z.string().describe("Comma-separated issue ids, at most 200.") }),
+  },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
 registry.registerPath({ method: "post", path: "/api/companies/{companyId}/costs/retry-accounting", tags: ["costs"],
   summary: "Retry recording a run's saved cost data",
   description: "Requires company cost-read and board write access. Viewers and agents cannot retry. Replays accounting evidence only; never starts provider work or invents missing usage. A board user retries with Retry cost recording on the run's row on the [Costs page](/<prefix>/activity/costs).",
