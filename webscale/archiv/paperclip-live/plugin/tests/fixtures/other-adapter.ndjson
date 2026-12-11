@@ -1,0 +1,3 @@
+{"ts":"2026-12-10T17:00:01.500Z","attemptId":"00000000-0000-4000-8000-0000000a7001","stream":"stdout","chunk":"codex> thinking...\n","seq":1}
+{"ts":"2026-12-10T17:00:03.000Z","attemptId":"00000000-0000-4000-8000-0000000a7001","stream":"stdout","chunk":"codex> running tests\n","seq":2}
+{"ts":"2026-12-10T17:00:04.500Z","attemptId":"00000000-0000-4000-8000-0000000a7001","stream":"stderr","chunk":"warning: something\n","seq":3}

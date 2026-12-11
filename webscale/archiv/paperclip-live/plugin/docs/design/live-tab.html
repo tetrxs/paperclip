@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live: UI-Entwurf V1</title>
+<!--
+  Prototyp für den Reiter "Live" (WEB-49). Nur statisch, keine Animationen.
+  Aufruf: live-tab.html?state=<zustand>&theme=<light|dark>
+  Zustände: verlauf, laufend, leer, laedt, fehler, langer-output, befehl-fehler
+  Die Variablen unten sind 1:1 aus dem Host-CSS (Paperclip 2026.1207.0) übernommen.
+  In der Implementierung entfällt der Block :root/.dark, der Host liefert sie.
+-->
+<style>
+:root{--radius:.5rem;--background:oklch(100% 0 0);--foreground:oklch(14.5% 0 0);--card:oklch(100% 0 0);--primary:oklch(20.5% 0 0);--primary-foreground:oklch(98.5% 0 0);--secondary:oklch(97% 0 0);--muted:oklch(97% 0 0);--muted-foreground:oklch(55.6% 0 0);--accent:oklch(97% 0 0);--destructive:oklch(57.7% .245 27.325);--border:oklch(92.2% 0 0);--input:oklch(92.2% 0 0);--ring:oklch(70.8% 0 0);
+--patch-add-fg:#116329;--patch-remove-fg:#9a1c1c;--status-done:#16a34a;--status-progress:oklch(54.6% .245 262.881);--status-review:#7c5ad6;--status-todo:#cc7a00;--status-backlog:#52585d;
+--font-sans:"InterVariable","Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--font-mono:"Paper Mono",ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;--spacing:.25rem;color-scheme:light}
+/* Plugin-lokal: Textfarben mit ausreichendem Kontrast (>= 4.5:1) auch auf getönten Flächen. Das Host-Token --muted-foreground erreicht auf --muted nur 4,34:1. */
+:root{--text-soft:color-mix(in oklab,var(--foreground) 68%,var(--background));--ok-text:var(--patch-add-fg);--bad-text:var(--patch-remove-fg);--kw:color-mix(in oklab,var(--status-review) 70%,var(--foreground))}
+.dark{--background:oklch(20.5% 0 0);--foreground:oklch(98.5% 0 0);--card:oklch(20.5% 0 0);--primary:oklch(92.2% 0 0);--primary-foreground:oklch(20.5% 0 0);--secondary:oklch(26.9% 0 0);--muted:oklch(26.9% 0 0);--muted-foreground:oklch(70.8% 0 0);--accent:oklch(26.9% 0 0);--destructive:oklch(63.7% .237 25.331);--border:oklch(100% 0 0/.1);--input:oklch(100% 0 0/.15);--ring:oklch(55.6% 0 0);
+--patch-add-fg:#7ee787;--patch-remove-fg:#ffa198;--status-done:#34d06f;--status-progress:oklch(70.7% .165 254.624);--status-review:#9474f0;--status-todo:#fbbf24;--status-backlog:#9a958a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--background);color:var(--foreground);font:14px/1.5 var(--font-sans)}
+.mono{font-family:var(--font-mono)}
+.tab{max-width:60rem;margin:0 auto;padding:calc(var(--spacing)*4)}
+/* Zustandsumschalter nur für den Prototyp */
+.proto{display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px;border-bottom:1px solid var(--border);background:var(--muted);font-size:12px}
+.proto a{color:var(--text-soft);padding:2px 8px;border:1px solid var(--border);border-radius:var(--radius);text-decoration:none;background:var(--background)}
+.proto a[aria-current=true]{color:var(--primary-foreground);background:var(--primary)}
+.proto b{margin-right:4px;font-weight:500}
+[data-s]{display:none}
+body[data-state=verlauf] [data-s~=verlauf],body[data-state=laufend] [data-s~=laufend],body[data-state=leer] [data-s~=leer],body[data-state=laedt] [data-s~=laedt],body[data-state=fehler] [data-s~=fehler],body[data-state=langer-output] [data-s~=langer-output],body[data-state=befehl-fehler] [data-s~=befehl-fehler]{display:block}
+/* Bausteine */
+:focus-visible{outline:1px solid var(--ring);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 40%,transparent);outline-offset:0}
+.btn{font:inherit;font-size:12px;color:var(--foreground);background:var(--background);border:1px solid var(--input);border-radius:calc(var(--radius)*.8);min-height:28px;padding:0 10px;cursor:pointer}
+.btn:hover{background:var(--accent)}
+.btn-primary{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:1;padding:3px 8px;border:1px solid var(--border);border-radius:9999px;color:var(--foreground);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--status-backlog);flex:none}
+.dot.done{background:var(--status-done)}.dot.err{background:var(--destructive)}.dot.live{background:var(--status-progress)}
+.muted{color:var(--text-soft)}
+.add{color:var(--patch-add-fg)}.rem{color:var(--patch-remove-fg)}
+/* Toolbar */
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.bar h2{font-size:14px;font-weight:600;margin:0}
+/* Lauf */
+.run{border:1px solid var(--border);border-radius:var(--radius);background:var(--card);margin-bottom:16px}
+.run>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 12px;border-radius:var(--radius)}
+.run>summary::-webkit-details-marker{display:none}
+.run[open]>summary{border-bottom:1px solid var(--border);border-bottom-left-radius:0;border-bottom-right-radius:0}
+.caret{width:12px;color:var(--text-soft);font-size:10px}
+.run[open] .caret::before{content:"▼"}.run:not([open]) .caret::before{content:"▶"}
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--muted);display:grid;place-items:center;font-size:12px;font-weight:600;flex:none}
+.agent{font-weight:600}
+.stats{display:flex;flex-wrap:wrap;gap:4px 16px;margin-left:auto;font-size:12px;color:var(--text-soft)}
+.stats span{white-space:nowrap}.stats b{color:var(--foreground);font-weight:500}
+.run-body{padding:12px;display:flex;flex-direction:column;gap:12px}
+/* Zwischentext */
+.say{margin:0;padding-left:12px;border-left:2px solid var(--border);color:var(--foreground);max-width:70ch}
+/* Karte */
+.card{overflow:clip;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);min-width:0}
+.card-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px;background:var(--muted);border-radius:var(--radius) var(--radius) 0 0;border-bottom:1px solid var(--border)}
+.card-h .path{font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere;min-width:0}
+.card-h .tool{font-size:12px;color:var(--text-soft)}
+.card-h .meta{margin-left:auto;font-family:var(--font-mono);font-size:12px;display:flex;gap:12px;flex-wrap:wrap}
+.card.err{border-color:color-mix(in oklab,var(--destructive) 50%,var(--border))}
+.card.err .card-h{background:color-mix(in oklab,var(--destructive) 6%,var(--background))}
+/* Diff-Editor */
+.code{font-family:var(--font-mono);font-size:12px;line-height:20px;overflow-x:auto;margin:0}
+.code .l{display:grid;grid-template-columns:3.5ch 3.5ch 2ch 1fr;min-width:max-content}
+.code .n{color:var(--text-soft);text-align:right;padding-right:6px;user-select:none}
+.code .s{text-align:center;user-select:none}
+.code .t{white-space:pre;padding-right:12px}
+.code .l.a{background:color-mix(in oklab,var(--patch-add-fg) 9%,transparent)}.code .l.a .s{color:var(--patch-add-fg)}
+.code .l.r{background:color-mix(in oklab,var(--patch-remove-fg) 9%,transparent)}.code .l.r .s{color:var(--patch-remove-fg)}
+.code .hunk{padding:2px 12px;color:var(--text-soft);background:var(--muted);border-block:1px solid var(--border);min-width:max-content}
+.tk{color:var(--kw)}.ts{color:var(--ok-text)}.tn{color:var(--ok-text)}.tc{color:var(--text-soft);font-style:italic}
+.card-f{display:flex;gap:8px;align-items:center;padding:6px 12px;border-top:1px solid var(--border);font-size:12px;color:var(--text-soft)}
+/* Befehl */
+.cmd{display:flex;gap:8px;align-items:flex-start;padding:8px 12px;font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere}
+.cmd .p{color:var(--text-soft);user-select:none}
+.tests{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 12px;border-top:1px solid var(--border);font-size:13px}
+.tests .ok{color:var(--ok-text);font-weight:500}.tests .bad{color:var(--bad-text);font-weight:500}
+.tests .ok::before{content:"✓ "}.tests .bad::before{content:"✗ "}
+.out{margin:0;border-top:1px solid var(--border)}
+.out>summary{cursor:pointer;padding:6px 12px;font-size:12px;color:var(--text-soft);list-style:none;display:flex;gap:8px;align-items:center}
+.out>summary::-webkit-details-marker{display:none}
+.out>summary::before{content:"▶";font-size:10px}.out[open]>summary::before{content:"▼"}
+.out pre{margin:0;padding:8px 12px;font:12px/18px var(--font-mono);max-height:20rem;overflow:auto;white-space:pre;border-top:1px solid var(--border);background:var(--background)}
+.out pre .e{color:var(--bad-text)}
+.running-note{padding:8px 12px;font-size:12px;color:var(--text-soft);border-top:1px solid var(--border)}
+/* Hinweise, Zustände */
+.note{border:1px solid var(--border);border-radius:var(--radius);padding:8px 12px;font-size:13px;color:var(--text-soft);background:var(--muted)}
+.state{border:1px dashed var(--border);border-radius:var(--radius);padding:48px 16px;text-align:center}
+.state h3{margin:0 0 4px;font-size:14px;font-weight:600}
+.state p{margin:0 auto 12px;max-width:50ch;color:var(--text-soft)}
+.alert{border:1px solid color-mix(in oklab,var(--destructive) 50%,var(--border));background:color-mix(in oklab,var(--destructive) 5%,var(--background));border-radius:var(--radius);padding:12px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.alert strong{color:var(--bad-text)}
+.sk{background:var(--muted);border-radius:var(--radius);height:14px}
+.sk-card{border:1px solid var(--border);border-radius:var(--radius);padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}
+.live-bar{position:sticky;bottom:12px;display:flex;justify-content:center;margin-top:8px}
+.live-bar .btn{box-shadow:0 1px 3px oklch(0% 0 0/.2);background:var(--background)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (max-width:640px){.stats{margin-left:0;width:100%}.card-h .meta{margin-left:0}}
+</style>
+</head>
+<body>
+<nav class="proto" aria-label="Prototyp: Zustand und Modus"></nav>
+<main class="tab">
+
+<!-- ===== Lauf-Bausteine werden mehrfach genutzt, hier ausgeschrieben ===== -->
+
+<!-- ZUSTAND: verlauf (abgeschlossene Läufe) -->
+<section data-s="verlauf" aria-label="Verlauf der Läufe">
+  <div class="bar"><h2>Läufe dieser Aufgabe <span class="muted">(3)</span></h2><span class="muted" style="font-size:12px">Neueste zuerst</span></div>
+
+  <details class="run" open>
+    <summary>
+      <span class="caret" aria-hidden="true"></span>
+      <span class="avatar" aria-hidden="true">E</span><span class="agent">Emil</span>
+      <span class="badge"><span class="dot done"></span>Abgeschlossen</span>
+      <span class="muted" style="font-size:12px">Heute, 14:02 · Dauer 6 Min. 12 Sek.</span>
+      <span class="stats">
+        <span><b>3</b> Dateien</span>
+        <span><b class="add">+58</b> <b class="rem">−12</b> Zeilen</span>
+        <span class="add"><b>24</b> Tests bestanden</span>
+        <span><b>0</b> fehlgeschlagen</span>
+      </span>
+    </summary>
+    <div class="run-body">
+      <p class="say">Ich lese zuerst den Parser und ergänze dann den Test für abgeschnittene Zeilen.</p>
+
+      <article class="card">
+        <header class="card-h"><span class="tool">Bearbeitet</span><span class="path">src/ui/data/ndjson.ts</span>
+          <span class="meta"><span class="add">+9 Zeilen · +214 Zeichen</span><span class="rem">−2 Zeilen · −31 Zeichen</span></span></header>
+        <div class="code" role="region" aria-label="Änderung an src/ui/data/ndjson.ts" tabindex="0">
+          <div class="hunk">@@ -12,7 +12,14 @@ createNdjsonBuffer</div>
+          <div class="l"><span class="n">12</span><span class="n">12</span><span class="s"></span><span class="t">  <span class="tk">push</span>(content: <span class="tk">string</span>): LogRecord[] {</span></div>
+          <div class="l r"><span class="n">13</span><span class="n"></span><span class="s">−</span><span class="t">    <span class="tk">const</span> lines = content.<span class="tk">split</span>(<span class="ts">"\n"</span>);</span></div>
+          <div class="l a"><span class="n"></span><span class="n">13</span><span class="s">+</span><span class="t">    rest += content;</span></div>
+          <div class="l a"><span class="n"></span><span class="n">14</span><span class="s">+</span><span class="t">    <span class="tk">const</span> lines = rest.<span class="tk">split</span>(<span class="ts">"\n"</span>);</span></div>
+          <div class="l a"><span class="n"></span><span class="n">15</span><span class="s">+</span><span class="t">    rest = lines.<span class="tk">pop</span>() ?? <span class="ts">""</span>; <span class="tc">// keep partial last line</span></span></div>
+          <div class="l"><span class="n">14</span><span class="n">16</span><span class="s"></span><span class="t">    <span class="tk">return</span> parse(lines);</span></div>
+        </div>
+      </article>
+
+      <article class="card">
+        <header class="card-h"><span class="tool">Neu angelegt</span><span class="path">.env</span></header>
+        <div class="note" style="border:0;border-radius:0 0 var(--radius) var(--radius)">Inhalt verborgen: sensible Datei. Nur der Pfad wird angezeigt.</div>
+      </article>
+
+      <article class="card">
+        <header class="card-h"><span class="tool">Befehl</span><span class="badge"><span class="dot done"></span>Exit 0</span><span class="meta muted">3,8 Sek.</span></header>
+        <div class="cmd"><span class="p">$</span><span>pnpm vitest run tests/data</span></div>
+        <div class="tests"><span class="ok">24 bestanden</span><span class="muted">0 fehlgeschlagen</span><span class="muted">1 übersprungen</span><span class="muted">vitest</span></div>
+        <details class="out"><summary>Ausgabe anzeigen (14 Zeilen)</summary>
+<pre tabindex="0" role="region" aria-label="Befehlsausgabe, scrollbar"> RUN  v2.1.4
+ ✓ tests/data/api.spec.ts (8)
+ ✓ tests/data/ndjson.spec.ts (16)
+
+ Test Files  2 passed (2)
+      Tests  24 passed | 1 skipped (25)
+   Duration  3.81s</pre></details>
+      </article>
+
+      <p class="say">Alle Tests für den Zeilenpuffer sind grün. Als Nächstes der Parser.</p>
+    </div>
+  </details>
+
+  <details class="run">
+    <summary>
+      <span class="caret" aria-hidden="true"></span>
+      <span class="avatar" aria-hidden="true">P</span><span class="agent">Paula</span>
+      <span class="badge"><span class="dot err"></span>Fehlgeschlagen</span>
+      <span class="muted" style="font-size:12px">Heute, 13:20 · Dauer 11 Min. 4 Sek.</span>
+      <span class="stats"><span><b>0</b> Dateien</span><span><b>0</b> Zeilen</span><span class="rem"><b>3</b> Tests fehlgeschlagen</span><span><b>21</b> bestanden</span></span>
+    </summary>
+    <div class="run-body"><p class="say">Zusammengeklappt. Aufklappen lädt das Protokoll dieses Laufs.</p></div>
+  </details>
+
+  <details class="run">
+    <summary>
+      <span class="caret" aria-hidden="true"></span>
+      <span class="avatar" aria-hidden="true">E</span><span class="agent">Emil</span>
+      <span class="badge"><span class="dot done"></span>Abgeschlossen</span>
+      <span class="muted" style="font-size:12px">Gestern, 16:40 · Dauer 2 Min. 51 Sek.</span>
+      <span class="stats"><span><b>1</b> Datei</span><span><b class="add">+4</b> <b class="rem">−0</b> Zeilen</span><span class="muted">keine Tests</span></span>
+    </summary>
+    <div class="run-body"></div>
+  </details>
+</section>
+
+<!-- ZUSTAND: laufend -->
+<section data-s="laufend" aria-label="Laufender Lauf">
+  <div class="bar"><h2>Läufe dieser Aufgabe <span class="muted">(2)</span></h2><span class="badge" role="status"><span class="dot live"></span>Aktualisiert vor 2 Sek.</span></div>
+  <details class="run" open>
+    <summary>
+      <span class="caret" aria-hidden="true"></span>
+      <span class="avatar" aria-hidden="true">E</span><span class="agent">Emil</span>
+      <span class="badge"><span class="dot live"></span>Läuft seit 2:14 Min.</span>
+      <span class="stats"><span><b>1</b> Datei bisher</span><span><b class="add">+9</b> <b class="rem">−2</b> Zeilen</span><span class="muted">Tests: noch keine</span></span>
+    </summary>
+    <div class="run-body">
+      <p class="say">Ich ergänze den Test für abgeschnittene Zeilen und führe ihn aus.</p>
+      <article class="card">
+        <header class="card-h"><span class="tool">Bearbeitet</span><span class="path">src/ui/data/ndjson.ts</span><span class="meta"><span class="add">+9 Zeilen</span><span class="rem">−2 Zeilen</span></span></header>
+        <div class="code" role="region" aria-label="Änderung an src/ui/data/ndjson.ts" tabindex="0">
+          <div class="l r"><span class="n">13</span><span class="n"></span><span class="s">−</span><span class="t">    <span class="tk">const</span> lines = content.<span class="tk">split</span>(<span class="ts">"\n"</span>);</span></div>
+          <div class="l a"><span class="n"></span><span class="n">13</span><span class="s">+</span><span class="t">    <span class="tk">const</span> lines = (rest + content).<span class="tk">split</span>(<span class="ts">"\n"</span>);</span></div>
+        </div>
+      </article>
+      <article class="card">
+        <header class="card-h"><span class="tool">Befehl</span><span class="badge"><span class="dot live"></span>Läuft</span></header>
+        <div class="cmd"><span class="p">$</span><span>pnpm vitest run tests/data</span></div>
+        <details class="out" open><summary>Ausgabe (bisher 3 Zeilen)</summary>
+<pre tabindex="0" role="region" aria-label="Befehlsausgabe, scrollbar"> RUN  v2.1.4
+ ✓ tests/data/api.spec.ts (8)
+ …</pre></details>
+        <div class="running-note">Warte auf Ergebnis. Exit-Status und Testergebnis erscheinen, sobald der Befehl endet.</div>
+      </article>
+    </div>
+  </details>
+  <div class="live-bar"><button class="btn">↓ Zum Ende springen</button></div>
+  <details class="run"><summary><span class="caret" aria-hidden="true"></span><span class="avatar" aria-hidden="true">E</span><span class="agent">Emil</span><span class="badge"><span class="dot done"></span>Abgeschlossen</span><span class="muted" style="font-size:12px">Gestern, 16:40 · Dauer 2 Min. 51 Sek.</span></summary><div class="run-body"></div></details>
+</section>
+
+<!-- ZUSTAND: leer -->
+<section data-s="leer" class="state" aria-label="Keine Läufe">
+  <h3>Noch keine Läufe</h3>
+  <p>Sobald ein Agent an dieser Aufgabe arbeitet, siehst du hier seine Dateiänderungen, Befehle und Zwischentexte.</p>
+</section>
+
+<!-- ZUSTAND: lädt (statische Platzhalter, keine Animation) -->
+<section data-s="laedt" aria-busy="true" aria-label="Läufe werden geladen">
+  <p role="status" class="muted" style="margin:0 0 12px">Läufe werden geladen …</p>
+  <div class="sk-card"><div class="sk" style="width:40%"></div><div class="sk" style="width:70%"></div></div>
+  <div class="sk-card"><div class="sk" style="width:30%"></div><div class="sk" style="width:90%;height:80px"></div></div>
+  <div class="sk-card"><div class="sk" style="width:50%"></div><div class="sk" style="width:60%"></div></div>
+</section>
+
+<!-- ZUSTAND: fehler -->
+<section data-s="fehler" aria-label="Fehler beim Laden">
+  <div class="alert" role="alert">
+    <div style="flex:1;min-width:16rem"><strong>Die Läufe konnten nicht geladen werden.</strong>
+      <div class="muted">Der Server hat mit 503 geantwortet. Deine Aufgabe ist nicht betroffen. Nächster Versuch automatisch in 10 Sek.</div></div>
+    <button class="btn btn-primary">Erneut laden</button>
+  </div>
+  <p class="muted" style="font-size:12px">Variante 403: „Du darfst die Läufe dieser Aufgabe nicht sehen.“ ohne Schaltfläche.</p>
+</section>
+
+<!-- ZUSTAND: langer Output -->
+<section data-s="langer-output" aria-label="Sehr langer Output">
+  <details class="run" open>
+    <summary><span class="caret" aria-hidden="true"></span><span class="avatar" aria-hidden="true">E</span><span class="agent">Emil</span><span class="badge"><span class="dot done"></span>Abgeschlossen</span><span class="muted" style="font-size:12px">Heute, 14:02 · Dauer 9 Min. 40 Sek.</span>
+      <span class="stats"><span><b>0</b> Dateien</span><span class="add"><b>312</b> Tests bestanden</span><span><b>0</b> fehlgeschlagen</span></span></summary>
+    <div class="run-body">
+      <article class="card">
+        <header class="card-h"><span class="tool">Befehl</span><span class="badge"><span class="dot done"></span>Exit 0</span><span class="meta muted">94 Sek.</span></header>
+        <div class="cmd"><span class="p">$</span><span>pnpm turbo run test --filter=...[HEAD]</span></div>
+        <div class="tests"><span class="ok">312 bestanden</span><span class="muted">0 fehlgeschlagen</span><span class="muted">vitest</span></div>
+        <details class="out" open><summary>Ausgabe (letzte 200 von 12.480 Zeilen)</summary>
+<pre id="long" tabindex="0" role="region" aria-label="Befehlsausgabe, scrollbar"></pre>
+          <div class="card-f"><span>Der Anfang ist ausgeblendet, damit die Seite bedienbar bleibt.</span>
+            <button class="btn" style="margin-left:auto">Weitere 1.000 Zeilen laden</button><button class="btn">Kopieren</button></div>
+        </details>
+      </article>
+    </div>
+  </details>
+</section>
+
+<!-- ZUSTAND: fehlgeschlagener Befehl -->
+<section data-s="befehl-fehler" aria-label="Fehlgeschlagener Befehl">
+  <details class="run" open>
+    <summary><span class="caret" aria-hidden="true"></span><span class="avatar" aria-hidden="true">E</span><span class="agent">Emil</span><span class="badge"><span class="dot err"></span>Fehlgeschlagen</span><span class="muted" style="font-size:12px">Heute, 14:02 · Dauer 4 Min. 3 Sek.</span>
+      <span class="stats"><span><b>1</b> Datei</span><span><b class="add">+9</b> <b class="rem">−2</b> Zeilen</span><span class="rem"><b>2</b> Tests fehlgeschlagen</span><span><b>22</b> bestanden</span></span></summary>
+    <div class="run-body">
+      <article class="card err">
+        <header class="card-h"><span class="tool">Befehl</span><span class="badge"><span class="dot err"></span>Exit 1</span><span class="meta muted">3,9 Sek.</span></header>
+        <div class="cmd"><span class="p">$</span><span>pnpm vitest run tests/data</span></div>
+        <div class="tests"><span class="bad">2 fehlgeschlagen</span><span class="ok">22 bestanden</span><span class="muted">vitest</span></div>
+        <div class="tests" style="flex-direction:column;gap:4px">
+          <div><b>tests/data/ndjson.spec.ts</b> › keeps partial last line</div>
+          <div class="mono" style="color:var(--bad-text);font-size:12px">AssertionError: expected [] to have a length of 1 but got 0</div>
+          <div class="mono muted" style="font-size:12px">ndjson.spec.ts:31:22</div>
+        </div>
+        <details class="out" open><summary>Ausgabe anzeigen (38 Zeilen)</summary>
+<pre tabindex="0" role="region" aria-label="Befehlsausgabe, scrollbar"> RUN  v2.1.4
+ ❯ tests/data/ndjson.spec.ts (16 | <span class="e">2 failed</span>)
+   × keeps partial last line
+<span class="e">   AssertionError: expected [] to have a length of 1 but got 0</span>
+
+ Test Files  <span class="e">1 failed</span> | 1 passed (2)
+      Tests  <span class="e">2 failed</span> | 22 passed (24)</pre></details>
+      </article>
+      <p class="say">Zwei Tests schlagen fehl. Ich prüfe den Puffer.</p>
+    </div>
+  </details>
+</section>
+
+</main>
+<script>
+const q=new URLSearchParams(location.search);
+const states={verlauf:"Verlauf",laufend:"Laufend",leer:"Leer",laedt:"Lädt",fehler:"Fehler","langer-output":"Langer Output","befehl-fehler":"Befehl fehlgeschlagen"};
+const st=states[q.get("state")]?q.get("state"):"verlauf", th=q.get("theme")==="dark"?"dark":"light";
+document.body.dataset.state=st; document.documentElement.classList.toggle("dark",th==="dark");
+const nav=document.querySelector(".proto");
+nav.innerHTML="<b>Zustand:</b>"+Object.entries(states).map(([k,v])=>`<a href="?state=${k}&theme=${th}" ${k===st?'aria-current="true"':""}>${v}</a>`).join("")+
+ `<b style="margin-left:12px">Modus:</b><a href="?state=${st}&theme=light" ${th==="light"?'aria-current="true"':""}>Hell</a><a href="?state=${st}&theme=dark" ${th==="dark"?'aria-current="true"':""}>Dunkel</a>`;
+const long=document.getElementById("long");
+if(long){let t="";for(let i=12281;i<=12480;i++)t+=(i%7?` ✓ src/pkg-${i%40}/mod-${i}.spec.ts (${i%9+3}) ${i%90+10}ms`:` stdout | tests/integration/very-long-test-name-${i}.spec.ts > ${"verbose line ".repeat(8)}`)+"\n";long.textContent=t}
+</script>
+</body>
+</html>

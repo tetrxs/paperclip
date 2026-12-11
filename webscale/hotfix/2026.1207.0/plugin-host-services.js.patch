@@ -1,0 +1,10 @@
+--- services/plugin-host-services.js
++++ services/plugin-host-services.js
+@@ -2790,6 +2790,7 @@
+                     triggerDetail: "system",
+                     reason: params.reason ?? null,
+                     payload: { prompt: params.prompt },
++                    allowRunCoalescing: false,
+                     contextSnapshot: {
+                         wakeReason: params.reason ?? null,
+                         paperclipAgentMessage: {
