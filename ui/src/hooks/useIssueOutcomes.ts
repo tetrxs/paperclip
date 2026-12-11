@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { ISSUE_SUMMARIES_MAX_IDS, type IssueOutcomeSummary } from "@paperclipai/shared";
+import { ISSUE_OUTCOMES_MAX_IDS, type IssueOutcomeSummary } from "@paperclipai/shared";
 import { issuesApi } from "../api/issues";
 
 const EMPTY = new Map<string, IssueOutcomeSummary>();
 
 /**
- * What each task on screen produced, read in blocks of fifty ids. `refreshKey`
+ * What each task on screen produced, in one request per 200 ids. `refreshKey`
  * should change when runs end, so a card's summary follows the work without
  * polling.
  */
@@ -28,7 +28,7 @@ export function useIssueOutcomes({
     retry: false,
     queryFn: async () => {
       const chunks: string[][] = [];
-      for (let offset = 0; offset < ids.length; offset += ISSUE_SUMMARIES_MAX_IDS) chunks.push(ids.slice(offset, offset + ISSUE_SUMMARIES_MAX_IDS));
+      for (let offset = 0; offset < ids.length; offset += ISSUE_OUTCOMES_MAX_IDS) chunks.push(ids.slice(offset, offset + ISSUE_OUTCOMES_MAX_IDS));
       const rows = (await Promise.all(chunks.map((chunk) => issuesApi.outcomes(companyId!, chunk)))).flat();
       return new Map(rows.map((row) => [row.issueId, row]));
     },

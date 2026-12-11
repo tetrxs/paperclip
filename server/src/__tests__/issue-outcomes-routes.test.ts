@@ -62,6 +62,15 @@ describeEmbeddedPostgres("issue outcome summaries route", () => {
     await request(app(f.actor)).get(url(foreign.companyId)).query({ ids: foreign.rows[0]!.id }).expect(403);
   });
 
+  it("accepts a whole board of up to 200 ids in one request", async () => {
+    const f = await fixture();
+    const ids = [f.rows[0]!.id, ...Array.from({ length: 198 }, () => randomUUID()), f.rows[1]!.id];
+    const res = await request(app(f.actor)).get(url(f.companyId)).query({ ids: ids.join(",") }).expect(200);
+    expect(res.body.map((row: { issueId: string }) => row.issueId)).toEqual([f.rows[0]!.id, f.rows[1]!.id]);
+    const tooMany = [...ids, randomUUID()];
+    await request(app(f.actor)).get(url(f.companyId)).query({ ids: tooMany.join(",") }).expect(400);
+  });
+
   it("rejects malformed id lists", async () => {
     const f = await fixture();
     await request(app(f.actor)).get(url(f.companyId)).query({ ids: "not-a-uuid" }).expect(400);
