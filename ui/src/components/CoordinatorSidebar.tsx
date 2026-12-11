@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Inbox, Boxes, Hand, CircleCheck, Compass, Folder, History, LayoutDashboard, MessageCircle, MoreHorizontal, Network, Plus, Repeat, Search, Settings, SquarePen, Unplug, type LucideIcon } from "lucide-react";
+import { Inbox, Boxes, Hand, CircleCheck, Compass, Folder, History, LayoutDashboard, MessageCircle, MonitorDot, MoreHorizontal, Network, Plus, Repeat, Search, Settings, SquarePen, Unplug, type LucideIcon } from "lucide-react";
 import type { Agent, IssueSummary, Project } from "@paperclipai/shared";
 import { useCoordinatorAttentionCount } from "@/hooks/useCoordinatorAttentionCount";
 import { instanceSettingsApi } from "@/api/instanceSettings";
@@ -42,6 +42,7 @@ const taskPinKey = (companyId: string, id: string) => `task:${companyId}:${id}`;
 const moreDestinations = [
   { label: "Search", to: "/search", icon: Search },
   { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
+  { label: "Control room", to: "/control-room", icon: MonitorDot },
   { label: "Projects", to: "/projects", icon: Folder },
   { label: "Routines", to: "/routines", icon: Repeat },
   { label: "Artifacts", to: "/artifacts", icon: Boxes },

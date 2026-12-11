@@ -21,3 +21,9 @@ Eine Seite für den zweiten Monitor: eine Kachel pro Agent mit Name in Agentenfa
 - Szenario: `board.mjs --hold 300` (drei Agenten arbeiten), dazu eine wartende Freigabe, ein pausierter Agent, ein Absturz.
 - Zahlen vorher und nachher: Klicks und Seiten, bis man für alle fünf Agenten weiß, was sie tun, was sie heute gekostet haben und was auf eine Freigabe wartet (vorher über Agents, Dashboard Live, Costs, Approvals). Übereinstimmung jeder Kachel mit der API. Anfragen beim Laden und pro Minute. Zeit von Laufende bis Ampelwechsel.
 - Prüfskript `webscale/lab/controlroomcheck.mjs`. Screenshots Vollbild hell und dunkel, schmal.
+
+## Nachtrag nach der Umsetzung (2026-12-11)
+- Keine neue Server-Route: sechs vorhandene Abfragen, 105 Anfragen beim Laden statt 429 für die vier alten Seiten.
+- Live-Schritt über `useBoardLiveSteps` pro Aufgabe, keine Variante nach Agent nötig.
+- Ampel „Fehler“ auch bei einer Aufgabe mit M3-Grund „letzter Lauf gescheitert“.
+- Messung: `webscale/docs/messungen/2026-12-11-m1-leitstand.md`.

@@ -7,6 +7,7 @@ import {
   CircleCheck,
   Target,
   LayoutDashboard,
+  MonitorDot,
   DollarSign,
   History,
   Search,
@@ -203,6 +204,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
           ) : (
             <>
               {dashboardItem}
+              <SidebarNavItem to="/control-room" label="Control room" icon={MonitorDot} />
               {inboxItem}
               {agentChatEnabled && !chatRail ? chatItem : null}
             </>

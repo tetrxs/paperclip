@@ -80,6 +80,7 @@ const CaseDetail = lazy(() => import("./pages/CaseDetail").then((module) => ({ d
 const Dashboard = lazy(() => import("./pages/Dashboard").then((module) => ({ default: module.Dashboard })));
 const Responsibilities = lazy(() => import("./pages/Responsibilities").then((module) => ({ default: module.Responsibilities })));
 const ResponsibilityDetail = lazy(() => import("./pages/ResponsibilityDetail").then((module) => ({ default: module.ResponsibilityDetail })));
+const ControlRoom = lazy(() => import("./pages/ControlRoom").then((module) => ({ default: module.ControlRoom })));
 const DashboardLive = lazy(() => import("./pages/DashboardLive").then((module) => ({ default: module.DashboardLive })));
 const Timeline = lazy(() => import("./pages/Timeline").then((module) => ({ default: module.Timeline })));
 const Companies = lazy(() => import("./pages/Companies").then((module) => ({ default: module.Companies })));
@@ -166,6 +167,7 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
         <Route path="responsibilities/:responsibilityId" element={<ResponsibilityDetail />} />
       </Route>
       <Route path="dashboard/live" element={<DashboardLive />} />
+      <Route path="control-room" element={<ControlRoom />} />
       <Route
         path="timeline"
         element={streamlinedUiEnabled ? <AuditCompatibilityRedirect to="/activity/timeline" /> : <Timeline />}

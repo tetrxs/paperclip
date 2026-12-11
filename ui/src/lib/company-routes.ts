@@ -1,5 +1,6 @@
 const BOARD_ROUTE_ROOTS = new Set([
   "dashboard",
+  "control-room",
   "responsibilities",
   "companies",
   "company",
