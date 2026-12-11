@@ -72,6 +72,7 @@ describeEmbeddedPostgres("listWaitingReasons", () => {
     const budgetTask = await issue("budget", { assigneeAgentId: paul!.id, status: "todo" });
     const retryTask = await issue("retry");
     const runningTask = await issue("running");
+    const failedTask = await issue("failed");
     const doneTask = await issue("done", { status: "done" });
     const foreign = await issue("foreign", { status: "todo" }, otherCompanyId);
 
@@ -87,9 +88,11 @@ describeEmbeddedPostgres("listWaitingReasons", () => {
     await db.insert(heartbeatRuns).values([
       { companyId, agentId: mia!.id, scopeKind: "issue", issueId: retryTask.id, status: "scheduled_retry", scheduledRetryAt: retryAt },
       { companyId, agentId: mia!.id, scopeKind: "issue", issueId: runningTask.id, status: "running" },
+      { companyId, agentId: mia!.id, scopeKind: "issue", issueId: failedTask.id, status: "succeeded", createdAt: new Date(Date.now() - 120_000) },
+      { companyId, agentId: mia!.id, scopeKind: "issue", issueId: failedTask.id, status: "failed", createdAt: new Date(Date.now() - 60_000), finishedAt: new Date() },
     ]);
 
-    const ids = [approvalTask, questionTask, blocking, blockedTask, parent, budgetTask, retryTask, runningTask, doneTask, foreign].map((row) => row.id);
+    const ids = [approvalTask, questionTask, blocking, blockedTask, parent, budgetTask, retryTask, runningTask, failedTask, doneTask, foreign].map((row) => row.id);
     const byId = new Map((await listWaitingReasons(db, companyId, ids, { approvalReadCondition: sql<boolean>`true` })).map((r) => [r.issueId, r]));
 
     expect(byId.get(approvalTask.id)).toMatchObject({ kind: "approval", approvalId: approval!.id, approvalTitle: "Post?" });
@@ -100,6 +103,7 @@ describeEmbeddedPostgres("listWaitingReasons", () => {
     expect(byId.get(budgetTask.id)).toMatchObject({ kind: "budget", agentName: "Paul" });
     expect(byId.get(retryTask.id)).toMatchObject({ kind: "retry", until: retryAt.toISOString() });
     expect(byId.has(runningTask.id)).toBe(false);
+    expect(byId.get(failedTask.id)).toMatchObject({ kind: "run_failed", agentName: "Mia" });
     expect(byId.has(doneTask.id)).toBe(false);
     expect(byId.has(foreign.id)).toBe(false);
   });

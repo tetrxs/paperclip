@@ -11,6 +11,7 @@ export type IssueWaitingReasonKind =
   | "agent_paused"
   | "budget"
   | "retry"
+  | "run_failed"
   | "monitor"
   | "blocked"
   | "review"

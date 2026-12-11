@@ -72,6 +72,17 @@ describe("resolveWaitingReason", () => {
     expect(resolveWaitingReason(base({ status: "todo", monitorNextCheckAt: new Date("2026-12-11T11:00:00Z") }))).toBeNull();
   });
 
+  it("names a task whose last run failed and that no retry will pick up", () => {
+    const failedAt = new Date("2026-12-11T11:50:00Z");
+    expect(resolveWaitingReason(base({}, { lastRun: { status: "failed", finishedAt: failedAt } })))
+      .toMatchObject({ kind: "run_failed", since: failedAt.toISOString(), agentName: "Mia", owner: "board" });
+    expect(resolveWaitingReason(base({}, {
+      lastRun: { status: "failed", finishedAt: failedAt },
+      runs: [{ status: "scheduled_retry", scheduledRetryAt: now, createdAt: now }],
+    }))?.kind).toBe("retry");
+    expect(resolveWaitingReason(base({ status: "todo" }, { lastRun: { status: "succeeded", finishedAt: failedAt } }))).toBeNull();
+  });
+
   it("uses what the blocked task says must happen, and who must do it", () => {
     const since = new Date("2026-12-11T11:45:00Z");
     expect(resolveWaitingReason(base({

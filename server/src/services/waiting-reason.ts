@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, notInArray, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, notInArray, type SQL } from "drizzle-orm";
 import {
   agents,
   approvals,
@@ -34,6 +34,8 @@ export interface WaitingFacts {
   /** Child tasks that are not closed, oldest first. */
   subtasks: Array<{ id: string; identifier: string | null; createdAt: Date }>;
   runs: Array<{ status: string; scheduledRetryAt: Date | null; createdAt: Date }>;
+  /** The task's most recent finished run, if any. */
+  lastRun?: { status: string; finishedAt: Date | null } | null;
   agent: { id: string; name: string; status: string; pauseReason: string | null; pausedAt: Date | null } | null;
   now: Date;
 }
@@ -50,8 +52,8 @@ function descriptorOwner(descriptor: IssueUnblockDescriptor | null): "board" | "
 /**
  * The one reason a task is waiting, most actionable first: a person must
  * decide (approval, question), another task must finish (blocker, subtask),
- * the agent cannot work (paused, budget), the wait ends by itself (retry,
- * scheduled check), the task says it is blocked, it waits for review, nobody
+ * the agent cannot work (paused, budget), the wait ends by itself (retry),
+ * the last run failed with no retry left, a check is scheduled, the task says it is blocked, it waits for review, nobody
  * owns it, or its run is queued. Null when it is closed, parked in the
  * backlog, running, or simply next in line for a free agent.
  */
@@ -81,6 +83,10 @@ export function resolveWaitingReason(facts: WaitingFacts): IssueWaitingReason | 
   }
   const retry = facts.runs.find((run) => run.status === "scheduled_retry");
   if (retry) return { ...base, kind: "retry", since: iso(retry.createdAt), until: iso(retry.scheduledRetryAt), owner: null };
+  // Retries are used up and nothing is queued: a person has to look.
+  if (facts.lastRun?.status === "failed" && agent && issue.assigneeAgentId === agent.id && !facts.runs.length) {
+    return { ...base, kind: "run_failed", since: iso(facts.lastRun.finishedAt), agentId: agent.id, agentName: agent.name, owner: "board" };
+  }
   if (issue.monitorNextCheckAt && issue.monitorNextCheckAt > now) {
     return { ...base, kind: "monitor", until: iso(issue.monitorNextCheckAt), owner: null };
   }
@@ -139,7 +145,7 @@ export async function listWaitingReasons(
   const openIds = open.map((row) => row.id);
   const agentIds = [...new Set(open.map((row) => row.assigneeAgentId).filter((id): id is string => !!id))];
 
-  const [approvalRows, interactionRows, blockerRows, subtaskRows, runRows, agentRows] = await Promise.all([
+  const [approvalRows, interactionRows, blockerRows, subtaskRows, runRows, agentRows, lastRunRows] = await Promise.all([
     options.approvalReadCondition
       ? db
         .select({ issueId: issueApprovals.issueId, id: approvals.id, payload: approvals.payload, createdAt: approvals.createdAt })
@@ -203,6 +209,19 @@ export async function listWaitingReasons(
         .from(agents)
         .where(and(eq(agents.companyId, companyId), inArray(agents.id, agentIds)))
       : Promise.resolve([]),
+    db
+      .selectDistinctOn([heartbeatRuns.issueId], {
+        issueId: heartbeatRuns.issueId,
+        status: heartbeatRuns.status,
+        finishedAt: heartbeatRuns.finishedAt,
+      })
+      .from(heartbeatRuns)
+      .where(and(
+        eq(heartbeatRuns.companyId, companyId),
+        inArray(heartbeatRuns.issueId, openIds),
+        notInArray(heartbeatRuns.status, LIVE_RUN_STATUSES),
+      ))
+      .orderBy(heartbeatRuns.issueId, desc(heartbeatRuns.createdAt)),
   ]);
 
   const approvalsByIssue = groupBy(approvalRows, (row) => row.issueId);
@@ -211,6 +230,7 @@ export async function listWaitingReasons(
   const subtasksByIssue = groupBy(subtaskRows, (row) => row.issueId ?? "");
   const runsByIssue = groupBy(runRows, (row) => row.issueId ?? "");
   const agentsById = new Map(agentRows.map((row) => [row.id, row]));
+  const lastRunByIssue = new Map(lastRunRows.map((row) => [row.issueId ?? "", row]));
   const now = options.now ?? new Date();
 
   const reasons: IssueWaitingReason[] = [];
@@ -226,6 +246,7 @@ export async function listWaitingReasons(
       blockers: blockersByIssue.get(issue.id) ?? [],
       subtasks: subtasksByIssue.get(issue.id) ?? [],
       runs: runsByIssue.get(issue.id) ?? [],
+      lastRun: lastRunByIssue.get(issue.id) ?? null,
       agent: issue.assigneeAgentId ? agentsById.get(issue.assigneeAgentId) ?? null : null,
       now,
     });

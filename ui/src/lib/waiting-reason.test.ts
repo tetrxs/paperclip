@@ -31,6 +31,7 @@ describe("waitingReasonView", () => {
     const at = "2026-12-11T12:05:00Z";
     expect(waitingReasonView(reason({ kind: "retry", until: at }))).toEqual({ text: `Retrying at ${time(at)}`, href: null, tone: "time" });
     expect(waitingReasonView(reason({ kind: "retry", until: null })).text).toBe("Retry scheduled");
+    expect(waitingReasonView(reason({ kind: "run_failed", agentName: "Emil" }))).toEqual({ text: "Emil's last run failed", href: null, tone: "person" });
     expect(waitingReasonView(reason({ kind: "monitor", until: at })).text).toBe(`Next check at ${time(at)}`);
   });
 

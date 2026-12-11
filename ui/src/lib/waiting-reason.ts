@@ -37,6 +37,8 @@ export function waitingReasonView(reason: IssueWaitingReason): WaitingReasonView
       return { text: `Budget used up: ${reason.agentName ?? "the agent"} is paused`, href: agentPath(reason.agentId), tone: "person" };
     case "retry":
       return { text: reason.until ? `Retrying at ${clock(reason.until)}` : "Retry scheduled", href: null, tone: "time" };
+    case "run_failed":
+      return { text: `${reason.agentName ? `${reason.agentName}'s` : "The"} last run failed`, href: null, tone: "person" };
     case "monitor":
       return { text: reason.until ? `Next check at ${clock(reason.until)}` : "Check scheduled", href: null, tone: "time" };
     case "blocked":
