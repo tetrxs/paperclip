@@ -18,3 +18,9 @@ Jede Aufgabe, die gerade nicht bearbeitet wird, nennt in einem Satz ihren Grund 
 - Laborszenarien mit bekannter Ursache, je eine Aufgabe: Teilaufgabe offen (`leitung`), Freigabe offen (`freigabe --hold-approvals`), blockiert mit Grund (`blockiert`), blockiert durch Wiederherstellung, geplanter neuer Versuch (`absturz`), Agent pausiert (Pause per API), Budget (Budget auf 0), Monitor-Termin, Frage an Menschen.
 - Zahl: Anteil der wartenden Aufgaben, deren Grund auf dem Board richtig steht (vorher: nur blockierte, nur in der Inbox). Klicks bis zur Ursache. Anfragen pro Board. Konsolenfehler.
 - Prüfskript `webscale/lab/waitcheck.mjs`: vergleicht Karte mit der Ground Truth des Szenarios.
+
+## Nachtrag nach der Umsetzung (2026-12-11)
+- Eigene Route `issues/waiting-reasons` statt Feld in `issues/outcomes`: die Bilanz lässt Aufgaben ohne Ergebnis weg, wartende haben meist keins. Eine Anfrage mehr pro Board.
+- Neuer Fall `run_failed` (letzter Lauf gescheitert, kein neuer Versuch geplant), gefunden bei der Nachmessung.
+- Baum angehalten und Agent beschäftigt laufen gemeinsam als `queued`.
+- Messung: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`.

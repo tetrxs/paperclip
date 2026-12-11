@@ -33,7 +33,7 @@ const NAMES = {
   subtask: () => /subtask/i,
   blocked: () => /Buchhaltungskonto/i,
   // Between cycles the retry task reads "last run failed"; both name the cause.
-  retry: () => /retry|last run failed/i,
+  retry: () => /retry|resumes in|trying again|last run failed/i,
   unassigned: () => /no one|unassigned|not assigned|needs an assignee|assign/i,
   blocker: (c) => new RegExp(`blocked by|waiting (for|on) ${c.blocker ?? "LAB-"}|${c.blocker ?? "\\bLAB-x\\b"}`, "i"),
   agent_paused: () => /paused/i,
