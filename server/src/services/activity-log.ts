@@ -49,7 +49,30 @@ function eventTypeForActivityAction(action: string): PluginEventType | null {
   return ACTIVITY_ACTION_TO_PLUGIN_EVENT[action.replaceAll(".", "_")] ?? null;
 }
 
+type CoreDomainEventListener = (event: PluginEvent) => void | Promise<void>;
+const coreDomainEventListeners = new Set<CoreDomainEventListener>();
+
+/**
+ * Lets a core feature react to the same domain events plugins receive (for
+ * example `issue.comment.created`). Listeners run after the event is
+ * published, never block it, and a failure is only logged.
+ * Returns a function that removes the listener.
+ */
+export function subscribeCoreDomainEvents(listener: CoreDomainEventListener): () => void {
+  coreDomainEventListeners.add(listener);
+  return () => coreDomainEventListeners.delete(listener);
+}
+
+function notifyCoreDomainEventListeners(event: PluginEvent): void {
+  for (const listener of coreDomainEventListeners) {
+    void Promise.resolve()
+      .then(() => listener(event))
+      .catch((err) => logger.warn({ eventType: event.eventType, err }, "core domain event listener failed"));
+  }
+}
+
 export function publishPluginDomainEvent(event: PluginEvent): void {
+  notifyCoreDomainEventListeners(event);
   if (!_pluginEventBus) return;
   void _pluginEventBus.emit(event).then(({ errors }) => {
     for (const { pluginId, error } of errors) {

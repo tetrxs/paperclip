@@ -270,7 +270,10 @@ import {
   flushPluginLogBuffer,
 } from "./services/plugin-host-services.js";
 import { createPluginEventBus } from "./services/plugin-event-bus.js";
-import { setPluginEventBus } from "./services/activity-log.js";
+import { setPluginEventBus, subscribeCoreDomainEvents } from "./services/activity-log.js";
+import { createMentionWake } from "./modules/mention-wake/index.js";
+import { agentInteractionDenial } from "./services/agent-interaction-policy.js";
+import { issueService as mentionIssueService } from "./services/issues.js";
 import { createPluginDevWatcher } from "./services/plugin-dev-watcher.js";
 import { createPluginHostServiceCleanup } from "./services/plugin-host-service-cleanup.js";
 import { pluginRegistryService } from "./services/plugin-registry.js";
@@ -984,6 +987,7 @@ export async function createApp(
   const pluginRegistry = pluginRegistryService(db);
   const eventBus = createPluginEventBus();
   setPluginEventBus(eventBus);
+  replaceMentionWakeListener(subscribeCoreDomainEvents(createMentionWakeListener(db, workerManager)));
   const jobStore = pluginJobStore(db);
   const lifecycle = pluginLifecycleManager(db, { workerManager });
   // Seed the plugin-provided connector lookups; readers refresh them again
@@ -1580,4 +1584,62 @@ export async function createApp(
 
   trackIdleRequestHandlers(app);
   return app;
+}
+
+let unsubscribeMentionWake: (() => void) | null = null;
+
+/** One mention-wake listener per process, also when tests build the app more than once. */
+function replaceMentionWakeListener(unsubscribe: () => void) {
+  unsubscribeMentionWake?.();
+  unsubscribeMentionWake = unsubscribe;
+}
+
+/** Agents mentioned in a new issue comment get their own run and answer in the issue. */
+function createMentionWakeListener(db: Db, workerManager: PluginWorkerManager) {
+  const heartbeat = heartbeatService(db, { pluginWorkerManager: workerManager });
+  const issues = mentionIssueService(db);
+  const mentionWake = createMentionWake(db, {
+    async wakeAgent({ agentId, prompt, authorAgentId }) {
+      const run = await heartbeat.wakeup(agentId, {
+        source: "automation",
+        triggerDetail: "system",
+        reason: "issue_comment_mentioned",
+        payload: { prompt },
+        allowRunCoalescing: false,
+        contextSnapshot: {
+          wakeReason: "issue_comment_mentioned",
+          paperclipAgentMessage: { text: prompt, source: "issue_comment_mention" },
+        },
+        requestedByActorType: authorAgentId ? "agent" : "system",
+        requestedByActorId: authorAgentId ?? "mention_wake",
+      });
+      return run?.id ?? null;
+    },
+    async mentionDenied({ companyId, issueId, authorAgentId, targetAgentId }) {
+      if (!authorAgentId) return null;
+      const denial = await agentInteractionDenial(db, {
+        companyId, actorAgentId: authorAgentId, operation: "mention", issueId, targetAgentId,
+      });
+      return denial ? denial.permission : null;
+    },
+    async writeNotice({ issueId, body }) {
+      await issues.addComment(issueId, body, {}, { authorType: "system" });
+    },
+    log(level, message, fields) {
+      logger[level](fields, message);
+    },
+  });
+  return (event: { eventType: string; companyId?: string | null; entityId?: string | null; actorType?: string | null; actorId?: string | null; payload?: unknown }) => {
+    if (event.eventType !== "issue.comment.created") return;
+    const payload = (event.payload && typeof event.payload === "object" ? event.payload : {}) as Record<string, unknown>;
+    const details = (payload.details && typeof payload.details === "object" ? payload.details : {}) as Record<string, unknown>;
+    const commentId = payload.commentId ?? details.commentId;
+    return mentionWake.onCommentCreated({
+      companyId: event.companyId,
+      issueId: event.entityId,
+      commentId: typeof commentId === "string" ? commentId : null,
+      actorType: event.actorType,
+      actorId: event.actorId,
+    });
+  };
 }
