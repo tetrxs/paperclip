@@ -56,3 +56,19 @@ describe("KanbanBoard live status", () => {
     expect(html).not.toContain("animate-pulse");
   });
 });
+
+describe("KanbanBoard cost", () => {
+  it("shows the task's cost on the card", () => {
+    const html = renderToStaticMarkup(
+      <KanbanBoard issues={[issue("1", { status: "done" })]} agents={agents} costCentsByIssue={new Map([["1", 42]])} onUpdateIssue={() => {}} />,
+    );
+    expect(html).toContain("$0.42");
+  });
+
+  it("shows nothing instead of $0.00 when no cost is known", () => {
+    const html = renderToStaticMarkup(
+      <KanbanBoard issues={[issue("1", { status: "done" })]} agents={agents} costCentsByIssue={new Map()} onUpdateIssue={() => {}} />,
+    );
+    expect(html).not.toContain("$");
+  });
+});

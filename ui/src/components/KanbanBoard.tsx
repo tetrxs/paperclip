@@ -1,6 +1,7 @@
 import { AgentIdentity } from "@/components/AgentIdentity";
 import { agentAccentVar } from "@/lib/agent-accent";
 import type { LiveStep } from "@/lib/live-step";
+import { formatCostCentsLabel } from "@/lib/cost-label";
 import { useMemo, useState } from "react";
 import { Link } from "@/lib/router";
 import {
@@ -159,6 +160,8 @@ interface KanbanBoardProps {
   liveIssueIds?: Set<string>;
   /** Current step of each live task, keyed by issue id. */
   liveSteps?: ReadonlyMap<string, LiveStep>;
+  /** Recorded cost per task (with sub-tasks), in cents; absent means unknown. */
+  costCentsByIssue?: ReadonlyMap<string, number>;
   compactCards?: boolean;
   collapsedStatuses?: string[];
   initialVisibleCount?: number;
@@ -176,6 +179,7 @@ function KanbanColumn({
   agents,
   liveIssueIds,
   liveSteps,
+  costCentsByIssue,
   subtreeLiveCounts,
   compactCards = false,
   collapsed = false,
@@ -188,6 +192,7 @@ function KanbanColumn({
   agents?: Agent[];
   liveIssueIds?: Set<string>;
   liveSteps?: ReadonlyMap<string, LiveStep>;
+  costCentsByIssue?: ReadonlyMap<string, number>;
   subtreeLiveCounts?: ReadonlyMap<string, number>;
   compactCards?: boolean;
   collapsed?: boolean;
@@ -255,6 +260,7 @@ function KanbanColumn({
               agents={agents}
               isLive={liveIssueIds?.has(issue.id)}
               liveStep={liveIssueIds?.has(issue.id) ? liveSteps?.get(issue.id) : undefined}
+              costLabel={formatCostCentsLabel(costCentsByIssue?.get(issue.id))}
               subtreeLiveCount={subtreeLiveCounts?.get(issue.id) ?? 0}
               compact={compactCards}
               className={tone.card}
@@ -297,6 +303,7 @@ function KanbanCard({
   agents,
   isLive,
   liveStep,
+  costLabel,
   subtreeLiveCount = 0,
   isOverlay,
   compact = false,
@@ -306,6 +313,7 @@ function KanbanCard({
   agents?: Agent[];
   isLive?: boolean;
   liveStep?: LiveStep;
+  costLabel?: string;
   subtreeLiveCount?: number;
   isOverlay?: boolean;
   compact?: boolean;
@@ -418,6 +426,11 @@ function KanbanCard({
               </span>
             );
           })()}
+          {costLabel ? (
+            <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground" title="Recorded cost, including sub-tasks">
+              {costLabel}
+            </span>
+          ) : null}
         </div>
       </Link>
     </Card>
@@ -431,6 +444,7 @@ export function KanbanBoard({
   agents,
   liveIssueIds,
   liveSteps,
+  costCentsByIssue,
   compactCards = false,
   collapsedStatuses = [],
   initialVisibleCount = KANBAN_COLUMN_INITIAL_VISIBLE_LIMIT,
@@ -509,6 +523,7 @@ export function KanbanBoard({
       agents={agents}
       liveIssueIds={liveIssueIds}
       liveSteps={liveSteps}
+      costCentsByIssue={costCentsByIssue}
       subtreeLiveCounts={subtreeLiveCounts}
       compactCards={compactCards}
       // Compact mode also collapses empty lanes to labeled rails.

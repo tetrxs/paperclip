@@ -25,7 +25,14 @@ function dateParams(from?: string, to?: string): string {
   return qs ? `?${qs}` : "";
 }
 
+export interface CostByIssueRow {
+  issueId: string;
+  costCents: number;
+}
+
 export const costsApi = {
+  byIssues: (companyId: string, issueIds: readonly string[]) =>
+    api.get<CostByIssueRow[]>(`/companies/${companyId}/costs/by-issue?issueIds=${issueIds.map(encodeURIComponent).join(",")}`),
   dataQuality: (companyId: string, from?: string, to?: string) =>
     api.get<CostDataQualityReport>(`/companies/${companyId}/costs/data-quality${dateParams(from, to)}`),
   retryAccounting: (companyId: string, runId: string) =>
