@@ -1,0 +1,39 @@
+# Ideen: Paperclip ausbauen
+
+Stand 2026-12-11, zweite Runde mit Vincents Auswahl. Paperclip dient nicht nur Software-Agenten, sondern jeder Art von Agentenarbeit: Social-Media-Kanäle, Recherche, Verwaltung, Webscale-Kunden. Jede Idee muss deshalb für beliebige Arbeit taugen. Code ist ein Spezialfall, kein Ausgangspunkt.
+
+Alles wird direkt in diesem Fork gebaut, Plugins nutzen wir nicht mehr (ADR 0001). Die Spalte "Wo" ist historisch: **Patch** heißt Kern von Paperclip, **Plugin** heißt eigenes Modul oder eigene Seite im Fork. "Basis" nennt, was Paperclip schon mitbringt.
+
+## Klein (Stunden), Freigabe Vincent 2026-12-11: alle bauen
+
+Plan: `plan/2026-12-11-kleine-mods/`. K1 ist erledigt.
+
+| Nr | Idee | Was man sieht | Wo | Basis in Paperclip |
+|---|---|---|---|---|
+| K1 | Wartungsmodus | Knopf "Nach laufenden Läufen anhalten": laufende Arbeit endet sauber, neue startet nicht. Banner zeigt, wie viele noch laufen. Für Updates, Patches, Feierabend | Patch | Agenten pausieren gibt es, bricht aber laufende Läufe ab |
+| K2 | Live-Status auf Karten | Punkt in der Agentenfarbe pulsiert, eine Zeile "Emil: pnpm test", "Mia: Entwurf für Instagram", "Ruft Notion auf" | Patch | Laufprotokoll, Werkzeug-Taxonomie |
+| K3 | Agentenfarben und Avatare | Jeder Agent hat feste Farbe und Bild, gleich in Chat, Board, Läufen, Kopfzeilen | Patch | Feld `icon` am Agenten |
+| K4 | Ergebnis-Bilanz auf Karten | Unten auf der Karte, was rauskam: "3 Entwürfe, 1 Link", "4 Dateien +120 −30", "2 Freigaben offen", Kosten | Patch | Arbeitsergebnisse (`issue_work_products`), Diffs aus Patch 0003, Kosten |
+| K5 | Ergebnis-Chips im Chat | Grün oder rot pro Werkzeugaufruf mit Ergebnis: "Post geplant", "Mail gesendet", "HTTP 404", "212 Tests bestanden" | Patch | Werkzeugzeilen mit Status |
+| K6 | Kosten pro Lauf | Im Chat an jedem Lauf "0,42 €", auf der Karte Summe der Aufgabe | Patch | Kostensumme auf der Aufgabenseite (`issueTreeCostSummary`), `cost_events` |
+| K7 | Benachrichtigungen | Nachricht an dich (Discord-DM) bei: Freigabe nötig, blockiert, fehlgeschlagen, fertig. Pro Ereignis an- und abschaltbar | Plugin, falls Paperclip es nicht schon kann | Discord-Anbindung in Paperclip (`chat-discord`), Freigaben |
+| K8 | Freigaben sichtbar machen (neu) | Offene Freigaben als Zähler in der Seitenleiste und als Banner auf der Karte. Wichtig bei Social Media: nichts geht raus ohne dein Ok | Patch | Freigaben (`approvals`, `issue_approvals`) |
+
+## Mittel (1 bis 3 Tage), Freigabe Vincent 2026-12-11: M1 bis M5 bauen
+
+| Nr | Idee | Was man sieht | Wo |
+|---|---|---|---|
+| M1 | Leitstand | Vollbild, eine Kachel pro Agent: was er gerade tut, Ampel, Kosten heute, offene Freigaben. Für den zweiten Monitor | Plugin (eigene Seite) oder Patch |
+| M2 | Übergabe-Zeitleiste | Balken pro Aufgabe: wer hatte sie wann, wo hat sie gewartet | Patch |
+| M3 | "Warum wartet das?" | Blockierte Aufgaben nennen ihren Grund: Teilaufgabe, Freigabe, Budget, Termin | Patch |
+| M4 | Medien-Karten (vorher Screenshot-Galerie) | Bilder, Videos, PDFs, Screenshots, die ein Agent erzeugt, erscheinen im Chat als Vorschau. Vorher/Nachher-Regler bei Bildern und Oberflächen | Patch |
+| M5 | Ergebnis-Karten (vorher PR-Karte) | Ein Ergebnis außerhalb von Paperclip als Karte mit Live-Status und Knopf: Pull Request (Mergen), geplanter Post (Jetzt posten, Verschieben), versendete Mail, veröffentlichte Seite | Patch, Abfrage per Plugin |
+
+## Groß, Auswahl Vincent 2026-12-11
+
+| Nr | Idee | Was man sieht | Wo |
+|---|---|---|---|
+| G1 | Einfrieren (ersetzt Replay und "Eingreifen mitten im Lauf") | Ein Pauseknopf hält alles an, ohne etwas abzubrechen: laufende Läufe stoppen an einer sicheren Stelle, ihre Sitzung, Dateien, Arbeitsbereiche und offenen Dienste bleiben erhalten. Danach lässt sich Paperclip oder der ganze Server neu starten, und "Fortsetzen" macht jeden Lauf genau dort weiter. Auch Agenten mit Leitungsrolle können "Stopp" sagen. Stufe 1 ist der Wartungsmodus (K1) | Patch, tief im Lauf-Lebenszyklus |
+| G2 | Gespräch statt Funkstille | Agenten können von sich aus schreiben: an Menschen über ihre Kanäle (Discord, Mail, Chat in Paperclip) und an andere Agenten, während einer Aufgabe. Ergebnisse, Fragen mit Antwortmöglichkeiten, Probleme, kurze Lageberichte, wenn der Agent es für angebracht hält. Ereignisgesteuert (fertig, blockiert, Frage offen, Meilenstein), kein Abfragen im Sekundentakt. Antworten fließen zurück in die Aufgabe und wecken den Agenten. Allgemeine Fähigkeit von Paperclip, keine Sonderregeln für einen bestimmten Agenten | Patch, Kern von Paperclip |
+
+Zurückgestellt: Organigramm, Wirkung zurückspielen, Abläufe als Vorlage, Gedächtnis pro Projekt. Gestrichen: Replay, Live-Vorschau des Ergebnisses, Kalender für Posts, Vorschau wie veröffentlicht, Markenstimme (zu speziell).
