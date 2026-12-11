@@ -716,6 +716,7 @@ export type {
   CommitWorkProductMetadata,
   IssueOutcomeSummary,
 } from "./work-product.js";
+export type { IssueWaitingReason, IssueWaitingReasonKind } from "./waiting-reason.js";
 export type {
   CompanyArtifact,
   CompanyArtifactAgentSummary,

@@ -136,3 +136,37 @@ describe("KanbanBoard pending approvals", () => {
     expect(html).not.toContain("data-pending-approval");
   });
 });
+
+describe("KanbanBoard waiting reasons", () => {
+  const reasons = (entries: Array<[string, Record<string, unknown>]>) =>
+    new Map(entries.map(([id, over]) => [id, { issueId: id, since: null, until: null, ...over }])) as never;
+
+  it("says on the card why a task waits", () => {
+    const html = renderToStaticMarkup(
+      <KanbanBoard
+        issues={[issue("1"), issue("2", { status: "todo", assigneeAgentId: null })]}
+        agents={agents}
+        waitingReasonsByIssue={reasons([["1", { kind: "subtask", openSubtasks: 2, relatedIssueIdentifier: "LAB-9" }], ["2", { kind: "unassigned" }]])}
+        onUpdateIssue={() => {}}
+      />,
+    );
+    expect(html).toContain('data-waiting-reason="subtask"');
+    expect(html).toContain("Waiting for 2 subtasks");
+    expect(html).toContain("No one assigned");
+  });
+
+  it("leaves the approval to its own marker and hides reasons while the task runs", () => {
+    const html = renderToStaticMarkup(
+      <KanbanBoard
+        issues={[issue("1"), issue("2")]}
+        agents={agents}
+        liveIssueIds={new Set(["2"])}
+        outcomesByIssue={new Map([["1", { issueId: "1", documents: 0, attachments: { images: 0, videos: 0, other: 0 }, workProducts: {}, changes: null, pendingApprovalIds: ["ap1"] }]])}
+        waitingReasonsByIssue={reasons([["1", { kind: "approval", approvalId: "ap1" }], ["2", { kind: "queued", agentName: "Mia" }]])}
+        onUpdateIssue={() => {}}
+      />,
+    );
+    expect(html).toContain("data-pending-approval");
+    expect(html).not.toContain("data-waiting-reason");
+  });
+});

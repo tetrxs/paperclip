@@ -20,6 +20,7 @@
 //   {"handoff": "AgentName", "status": "todo", "comment": "..."}   (in_review needs a real review path)
 //   {"subtasks": [{"title": "...", "assignee": "Name", "description": "..."}]}
 //   {"approval": {"title": "...", "summary": "..."}}
+//   {"ask": "question"}   asks the person to confirm (a pending thread interaction)
 //   {"document": {"key": "draft", "title": "...", "body": "markdown"}}
 //   {"attachment": {"name": "post.png", "contentType": "image/png", "text": "file body"}}
 //   {"workProduct": {"type": "pull_request", "provider": "github", "title": "...", "url": "...", "metadata": {...}}}
@@ -165,6 +166,12 @@ async function runSteps(steps, issue) {
           assigneeAgentId,
         });
       }
+    }
+    if (step.ask) {
+      await apiTool("POST", `/issues/${issue.id}/interactions`, {
+        kind: "request_confirmation",
+        payload: { version: 1, prompt: step.ask },
+      });
     }
     if (step.approval) {
       await apiTool("POST", `/companies/${companyId}/approvals`, {

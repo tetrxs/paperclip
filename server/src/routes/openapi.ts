@@ -4713,6 +4713,19 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/api/companies/{companyId}/issues/waiting-reasons",
+  tags: ["issues"],
+  summary: "Say why each task is waiting",
+  description: "Accepts one to 200 comma-separated task UUIDs. For each readable, visible task that waits, returns one reason, the most actionable first: approval (board users only), question, blocker, subtask, agent_paused, budget, retry, monitor, blocked, review, unassigned or queued, with when it started, when it ends by itself and the related approval, task or agent. Closed, parked, running and unavailable tasks are omitted. Private, no-store.",
+  request: {
+    params: z.object({ companyId: z.string() }),
+    query: z.object({ ids: z.string().min(1).describe("One to 200 comma-separated task UUIDs.") }),
+  },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/api/companies/{companyId}/issues/chat-bootstrap",
   tags: ["issues"],
   summary: "Read what the task chat needs before its first frame, for up to ten tasks",

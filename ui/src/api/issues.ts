@@ -2,7 +2,8 @@ import type { IssueInboxArchiveFilter, SetIssueTitle } from "@paperclipai/shared
 import { ISSUE_CHAT_BOOTSTRAP_MAX_IDS, ISSUE_OUTCOMES_MAX_IDS, ISSUE_SUMMARIES_MAX_IDS, type IssueChatBootstrap } from "@paperclipai/shared";
 import type { RunForIssue } from "./activity";
 import type { ActiveRunForIssue, LiveRunForIssue } from "./heartbeats";
-import type { IssueOutcomeSummary, IssueSummary } from "@paperclipai/shared";
+import type { IssueOutcomeSummary,
+  IssueWaitingReason, IssueSummary } from "@paperclipai/shared";
 import type { ExecutionReconciliation } from "@paperclipai/shared";
 import type { IssueContextUsage } from "@paperclipai/shared";
 import type {
@@ -319,6 +320,15 @@ export const issuesApi = {
     const path = `/companies/${companyId}/issues/outcomes?${new URLSearchParams({ ids: ids.join(",") })}`;
     detachInflightGet(path);
     return api.get<IssueOutcomeSummary[]>(path, { cache: "no-store" });
+  },
+  /** Why up to 200 tasks wait; tasks that are not waiting are omitted. */
+  waitingReasons: async (companyId: string, issueIds: readonly string[]): Promise<IssueWaitingReason[]> => {
+    if (issueIds.length > ISSUE_OUTCOMES_MAX_IDS) throw new Error("Too many waiting reason IDs");
+    const ids = [...new Set(issueIds.map((id) => id.trim().toLowerCase()))].sort();
+    if (ids.length === 0) return [];
+    const path = `/companies/${companyId}/issues/waiting-reasons?${new URLSearchParams({ ids: ids.join(",") })}`;
+    detachInflightGet(path);
+    return api.get<IssueWaitingReason[]>(path, { cache: "no-store" });
   },
   /**
    * The task chat's first-frame reads for up to ten tasks in one request. Each
