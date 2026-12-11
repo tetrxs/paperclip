@@ -1067,6 +1067,23 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
         };
       }
 
+      // A process stopped mid-run (pause, cancel) never prints its result event,
+      // but the init event already named the session. Keep it so the next run
+      // resumes the conversation instead of starting over.
+      const buildSessionParams = (sessionId: string): Record<string, unknown> => ({
+        sessionId,
+        ...(sshSessionState ? { sshClaudeConversationId: sshSessionState.conversationId, sshClaudeAccountScope: sshSessionState.scope } : {}),
+        cwd,
+        promptBundleKey: promptBundle.bundleKey,
+        mcpServerIdentity: runtimeMcpIdentity,
+        ...(executionTargetIsRemote
+          ? { remoteExecution: adapterExecutionTargetSessionIdentity(runtimeExecutionTarget) }
+          : {}),
+        ...(workspaceId ? { workspaceId } : {}),
+        ...(workspaceRepoUrl ? { repoUrl: workspaceRepoUrl } : {}),
+        ...(workspaceRepoRef ? { repoRef: workspaceRepoRef } : {}),
+      });
+
       if (!parsed) {
         const fallbackErrorMessage = parseFallbackErrorMessage(proc);
         const providerQuota =
@@ -1133,6 +1150,9 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
           errorMessage: fallbackErrorMessage,
           errorCode,
           errorFamily,
+          ...(parsedStream.sessionId
+            ? { sessionId: parsedStream.sessionId, sessionParams: buildSessionParams(parsedStream.sessionId) }
+            : {}),
           retryNotBefore: transientRetryNotBefore ? transientRetryNotBefore.toISOString() : null,
           errorMeta,
           resultJson: {
@@ -1195,23 +1215,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
       // calls clearTaskSessions on the next heartbeat. See RED-978 / RED-976.
       const shouldDropSessionForPoison = poisonedPreviousMessageId;
       const resolvedSessionId = shouldDropSessionForPoison ? null : rawResolvedSessionId;
-      const resolvedSessionParams = resolvedSessionId
-        ? ({
-          sessionId: resolvedSessionId,
-          ...(sshSessionState ? { sshClaudeConversationId: sshSessionState.conversationId, sshClaudeAccountScope: sshSessionState.scope } : {}),
-          cwd,
-          promptBundleKey: promptBundle.bundleKey,
-          mcpServerIdentity: runtimeMcpIdentity,
-          ...(executionTargetIsRemote
-            ? {
-                remoteExecution: adapterExecutionTargetSessionIdentity(runtimeExecutionTarget),
-              }
-            : {}),
-          ...(workspaceId ? { workspaceId } : {}),
-          ...(workspaceRepoUrl ? { repoUrl: workspaceRepoUrl } : {}),
-          ...(workspaceRepoRef ? { repoRef: workspaceRepoRef } : {}),
-        } as Record<string, unknown>)
-        : null;
+      const resolvedSessionParams = resolvedSessionId ? buildSessionParams(resolvedSessionId) : null;
       const errorMessage = promptBlockedReason
         ? `Claude prompt was blocked by a UserPromptSubmit hook: ${promptBlockedReason}`
         : failed
