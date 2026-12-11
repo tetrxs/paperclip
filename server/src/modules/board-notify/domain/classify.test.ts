@@ -42,8 +42,30 @@ describe("classifyNotifyEvent", () => {
       payload: { runId: "run-1", issueId: "i1", status: "failed", error: "Process exited with code 1\nstack..." },
     })).toEqual({
       kind: "run_failed", companyId: "c1", entityId: "run-1", issueId: "i1",
-      recipientUserId: null, dedupeKey: "run_failed:run-1", detail: "Process exited with code 1",
+      recipientUserId: null, dedupeKey: "run_failed:i1", detail: "Process exited with code 1",
     });
+  });
+
+  it("treats retries of the same task as one failure", () => {
+    const failed = (runId: string) => classifyNotifyEvent({
+      ...base, eventType: "agent.run.failed", entityId: runId, entityType: "heartbeat_run",
+      payload: { runId, issueId: "i1", error: "boom" },
+    });
+    expect(failed("run-1")?.dedupeKey).toBe(failed("run-2")?.dedupeKey);
+    expect(classifyNotifyEvent({
+      ...base, eventType: "agent.run.failed", entityId: "run-3", entityType: "heartbeat_run", payload: { error: "boom" },
+    })?.dedupeKey).toBe("run_failed:run-3");
+  });
+
+  it("notices a task that recovery blocked and handed to the board, with what unblocks it", () => {
+    expect(classifyNotifyEvent({
+      companyId: "c1", actorType: "system", actorId: "recovery", eventType: "issue.updated", entityId: "i1", entityType: "issue",
+      payload: { status: "blocked", previousStatus: "in_progress", recoveryOwnerType: "board", responsibleUserId: "u1" },
+    })).toMatchObject({ kind: "issue_blocked", recipientUserId: "u1", detail: "Paperclip stopped retrying and handed it to you." });
+    expect(classifyNotifyEvent({
+      ...base, eventType: "issue.updated", entityId: "i1", entityType: "issue",
+      payload: { status: "blocked", _previous: { status: "in_progress" }, unblockDescriptor: { owner: "board", action: "Grant access to the ledger" } },
+    })?.detail).toBe("Grant access to the ledger");
   });
 
   it("stays quiet about what the person did themselves and about other events", () => {

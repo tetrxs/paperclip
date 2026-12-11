@@ -59,10 +59,15 @@ export function classifyNotifyEvent(event: DomainEventLike): NotifyEvent | null 
     case "issue.updated": {
       // Route updates carry status and _previous; native status decisions carry toStatus and fromStatus.
       const to = text(payload.toStatus) ?? text(payload.status);
-      const from = text(payload.fromStatus) ?? text(record(payload._previous).status);
+      // Recovery escalations carry previousStatus.
+      const from = text(payload.fromStatus) ?? text(record(payload._previous).status) ?? text(payload.previousStatus);
       if ((to !== "blocked" && to !== "done") || from === to) return null;
       kind = to === "blocked" ? "issue_blocked" : "issue_done";
       issueId = entityId;
+      if (kind === "issue_blocked") {
+        detail = text(record(payload.unblockDescriptor).action)
+          ?? (text(payload.recoveryOwnerType) === "board" ? "Paperclip stopped retrying and handed it to you." : null);
+      }
       break;
     }
     case "agent.run.failed": {
@@ -76,5 +81,7 @@ export function classifyNotifyEvent(event: DomainEventLike): NotifyEvent | null 
   }
 
   if (event.actorType === "user" && recipientUserId && event.actorId === recipientUserId) return null;
-  return { kind, companyId, entityId, issueId, recipientUserId, dedupeKey: `${kind}:${entityId}`, detail };
+  // Retries of one task fail one after another; the person needs to hear it once.
+  const dedupeSubject = kind === "run_failed" ? issueId ?? entityId : entityId;
+  return { kind, companyId, entityId, issueId, recipientUserId, dedupeKey: `${kind}:${dedupeSubject}`, detail };
 }

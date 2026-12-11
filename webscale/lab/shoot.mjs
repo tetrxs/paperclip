@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Screenshots of the lab UI in light and dark, desktop and narrow, with console errors
 // and request counts. Run as the lab user (local_trusted only trusts its own uid):
-//   labrun webscale/lab/shoot.mjs <outDir> <name>=<path> [<name>=<path> ...] [--wait 2500] [--only desktop]
+//   labrun webscale/lab/shoot.mjs <outDir> <name>=<path> [<name>=<path> ...] [--wait 2500] [--only desktop] [--scroll <css selector>]
 // Prints a JSON summary: per shot the file, console errors and API request count.
 
 import fs from "node:fs";
@@ -23,8 +23,9 @@ const opt = (name, dflt) => {
 };
 const waitMs = Number(opt("wait", 2500));
 const only = opt("only", null);
+const scrollTo = opt("scroll", null);
 const base = process.env.LAB_URL || `http://127.0.0.1:${process.env.LAB_PORT || 3199}`;
-const targets = args.slice(1).filter((a) => a.includes("=") && !a.startsWith("--")).map((a) => {
+const targets = args.slice(1).filter((a, i, all) => a.includes("=") && !a.startsWith("--") && !all[i - 1]?.startsWith("--")).map((a) => {
   const i = a.indexOf("=");
   return { name: a.slice(0, i), path: a.slice(i + 1) };
 });
@@ -48,6 +49,7 @@ for (const target of targets) {
       await page.goto(base + target.path, { waitUntil: "domcontentloaded" });
       await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
       await page.waitForTimeout(waitMs);
+      if (scrollTo) await page.locator(scrollTo).first().scrollIntoViewIfNeeded().catch((err) => errors.push(`scroll: ${err.message.slice(0, 120)}`));
       const file = path.join(outDir, `${target.name}-${theme}-${vpName}.png`);
       await page.screenshot({ path: file, fullPage: false });
       summary.push({ file, theme, viewport: vpName, apiRequests, consoleErrors: errors });

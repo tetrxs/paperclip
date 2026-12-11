@@ -13,7 +13,8 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "$(id -u)" = "0" ]; then
   id lab >/dev/null 2>&1 || useradd -m -s /bin/bash lab
   exec runuser -u lab -- env LAB_PORT="${LAB_PORT:-3199}" LAB_REAL_CLAUDE="${LAB_REAL_CLAUDE:-}" \
-    LAB_REAL_MODEL="${LAB_REAL_MODEL:-}" HOME=/home/lab bash "$0" "$@"
+    LAB_REAL_MODEL="${LAB_REAL_MODEL:-}" PAPERCLIP_DISCORD_API_URL="${PAPERCLIP_DISCORD_API_URL:-}" \
+    HOME=/home/lab bash "$0" "$@"
 fi
 export LAB_HOME="${LAB_HOME:-$HOME/.paperclip-lab}"
 export LAB_PORT="${LAB_PORT:-3199}"
@@ -28,6 +29,8 @@ if [ -x "$LAB_NODE_DIR/node" ]; then export PATH="$LAB_NODE_DIR:$PATH"; fi
 # Real agents are configured with the absolute path of the real CLI instead.
 export PATH="$REPO/webscale/lab/bin:$PATH"
 unset DATABASE_URL PAPERCLIP_DATABASE_URL
+# Discord REST calls (board notifications) go to the lab fake, never to discord.com.
+export PAPERCLIP_DISCORD_API_URL="${PAPERCLIP_DISCORD_API_URL:-http://127.0.0.1:3299/api/v10}"
 LOG="$LAB_HOME/server.log"
 PIDFILE="$LAB_HOME/server.pid"
 URL="http://127.0.0.1:$LAB_PORT"
