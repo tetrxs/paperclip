@@ -2,7 +2,8 @@
 // Runs a lab scenario and reports Paperclip's own numbers.
 // Usage: node webscale/lab/measure.mjs <scenario> [--count N] [--timeout 300] [--label text] [--hold-approvals]
 // --hold-approvals leaves approvals pending (nobody answers) and stops once every task waits or is done.
-// Scenarios: einfach, pruefung, leitung, freigabe, social, code, chips, mix, ergebnisse (social and code)
+// Scenarios: einfach, pruefung, leitung, freigabe, social, code, chips, blockiert, absturz,
+//   mix, ergebnisse (social and code), meldungen (einfach, freigabe, blockiert, absturz)
 // Writes a JSON result to $LAB_HOME/results/<label>-<scenario>-<time>.json and prints a summary.
 
 import fs from "node:fs";
@@ -47,6 +48,16 @@ const work = (extra = []) => [
 ];
 
 const SCENARIOS = {
+  blockiert: () => ({
+    assignee: "Sara",
+    title: "Rechnung an Kunden schicken",
+    lab: { Sara: [{ text: "Ich bereite die Rechnung vor." }, { tool: "Read", input: { file_path: "kunde.md" }, output: "ok" }, { status: "blocked", comment: "Mir fehlt der Zugang zum Buchhaltungskonto.", unblock: "Zugang zum Buchhaltungskonto freigeben" }] },
+  }),
+  absturz: () => ({
+    assignee: "Emil",
+    title: "Export der Kundendaten",
+    lab: { Emil: [{ text: "Ich starte den Export." }, { fail: "Export failed: connection to the database was refused" }] },
+  }),
   einfach: () => ({
     assignee: "Mia",
     title: "Post für Montag schreiben",
@@ -141,7 +152,8 @@ const agents = await api("GET", `/companies/${lab.companyId}/agents`);
 const agentId = (name) => agents.find((a) => a.name === name)?.id;
 
 const names = scenario === "mix" ? ["einfach", "pruefung", "leitung", "freigabe"]
-  : scenario === "ergebnisse" ? ["social", "code"] : [scenario];
+  : scenario === "ergebnisse" ? ["social", "code"]
+  : scenario === "meldungen" ? ["einfach", "freigabe", "blockiert", "absturz"] : [scenario];
 const created = [];
 const t0 = Date.now();
 // Paperclip returns the existing task for an identical create, so every run tags its titles.
@@ -174,6 +186,8 @@ while (Date.now() < deadline) {
   finished = rows.filter((r) => r.status === "done");
   if (finished.length === ids.length) break;
   if (holdApprovals && rows.every((r) => r.status === "done" || r.status === "in_review")) break;
+  // A blocked task waits for a person; a crashing one never settles and ends with the timeout.
+  if (rows.every((r) => r.status === "done" || r.status === "blocked")) break;
   await new Promise((r) => setTimeout(r, 1000));
 }
 

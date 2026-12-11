@@ -1,0 +1,15 @@
+import { describe, expect, it } from "vitest";
+import { eventTypeForActivityAction } from "../services/activity-log.js";
+
+describe("eventTypeForActivityAction", () => {
+  it("passes plugin event names through and maps known aliases", () => {
+    expect(eventTypeForActivityAction("issue.updated")).toBe("issue.updated");
+    expect(eventTypeForActivityAction("issue.comment_added")).toBe("issue.comment.created");
+    expect(eventTypeForActivityAction("issue.read_marked")).toBeNull();
+  });
+
+  it("publishes the recovery escalation that blocks a task as an issue update", () => {
+    // Recovery sets the task to blocked here; listeners must see that status change.
+    expect(eventTypeForActivityAction("issue.disposition_repair_escalated")).toBe("issue.updated");
+  });
+});

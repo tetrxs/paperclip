@@ -293,6 +293,7 @@ export { responsibilityDashboardVersions } from "./responsibility_dashboard_vers
 export { workflows } from "./workflows.js";
 
 export { userWorkspacePreferences } from "./user_workspace_preferences.js";
+export { userNotificationPreferences } from "./user_notification_preferences.js";
 
 export { issueThreadInteractionIdempotencyKeys } from "./issue_thread_interaction_idempotency_keys.js";
 

@@ -16,6 +16,7 @@
 //   {"sleepMs": 500}
 //   {"comment": "markdown"}
 //   {"status": "done" | "in_review" | "blocked" | "in_progress"}
+//   {"status": "blocked", "unblock": "what the board must do"}   (Paperclip needs a reason; agents may only name themselves as owner)
 //   {"handoff": "AgentName", "status": "todo", "comment": "..."}   (in_review needs a real review path)
 //   {"subtasks": [{"title": "...", "assignee": "Name", "description": "..."}]}
 //   {"approval": {"title": "...", "summary": "..."}}
@@ -24,6 +25,7 @@
 //   {"workProduct": {"type": "pull_request", "provider": "github", "title": "...", "url": "...", "metadata": {...}}}
 //   {"ifNoChildren": [steps]}, {"ifChildrenDone": [steps]}, {"ifApproved": [steps]},
 //   {"ifNoApproval": [steps]}
+//   {"fail": "message"}   ends the run with exit code 1, so Paperclip records a failed run
 // Without a directive the agent does a small generic piece of work and closes the task.
 
 import fs from "node:fs";
@@ -140,6 +142,10 @@ async function linkedApprovals(issue) {
 async function runSteps(steps, issue) {
   for (const step of steps) {
     if (step.sleepMs) await sleep(Number(step.sleepMs));
+    if (step.fail) {
+      process.stderr.write(`${step.fail}\n`);
+      process.exit(1);
+    }
     if (step.text) text(step.text);
     if (step.tool) {
       await sleep(Number(step.delayMs ?? 150));
@@ -186,7 +192,11 @@ async function runSteps(steps, issue) {
         comment: step.comment ?? `Handing over to ${step.handoff}.`,
       });
     } else if (step.status) {
-      await apiTool("PATCH", `/issues/${issue.id}`, { status: step.status, ...(step.comment ? { comment: step.comment } : {}) });
+      await apiTool("PATCH", `/issues/${issue.id}`, {
+        status: step.status,
+        ...(step.comment ? { comment: step.comment } : {}),
+        ...(step.unblock ? { unblockDescriptor: { owner: { agentId }, action: step.unblock } } : {}),
+      });
     }
     if (step.ifNoChildren && (await children(issue)).length === 0) await runSteps(step.ifNoChildren, issue);
     if (step.ifChildrenDone) {

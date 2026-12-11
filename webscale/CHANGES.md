@@ -16,6 +16,7 @@ Basis: Paperclip `2026.1207.0`, Commit `89c6e38ad` (`webscale/BASE_COMMIT`). Arb
 | Board-Karten zeigen, was eine Aufgabe hervorgebracht hat („3 docs · 2 images · 1 PR · 4 files +120 −30“), über eine neue Leseroute `issues/outcomes` (K4) | Funktion | `server/src/services/issue-outcomes.ts`, `server/src/routes/issues.ts`, `ui/src/lib/outcome-label.ts`, `ui/src/hooks/useIssueOutcomes.ts`, `KanbanBoard.tsx` | noch nicht vorgeschlagen |
 | Ergebnis-Chips im Aufgaben-Chat („212 passed, 3 failed“, „HTTP 404“, „Notion · done“), Verbindungsaufrufe, die etwas ändern oder scheitern, direkt als Karte im Chat (K5) | Erlebnis | `ui/src/components/task-chat/tool-result-chip.ts`, `TaskChatToolResultChip.tsx`, `TaskChatInlineChanges.tsx`, `TaskChatToolCard.tsx`, `ui/src/index.css` | noch nicht vorgeschlagen |
 | Wartende Freigaben fallen auf: Marke „Waiting for your approval“ auf der Board-Karte, Banner über dem Aufgaben-Chat, Zeile „Approvals“ mit Zähler in der Seitenleiste, je ein Klick zur Freigabe, live aktualisiert (K8) | Erlebnis | `server/src/services/issue-outcomes.ts`, `ui/src/lib/pending-approval.ts`, `ui/src/components/IssueApprovalBanner.tsx`, `KanbanBoard.tsx`, `Sidebar*.tsx`, `CoordinatorSidebar.tsx`, `LiveUpdatesProvider.tsx` | noch nicht vorgeschlagen |
+| Benachrichtigungen als Discord-DM: Freigabe nötig, Aufgabe blockiert, Aufgabe fertig, Lauf fehlgeschlagen; pro Art in den Profileinstellungen abschaltbar, Abstürze einmal pro Aufgabe statt pro Wiederholung, über Paperclips vorhandenen Bot; neue Tabelle `user_notification_preferences` (Migration 0514, additiv) (K7) | Funktion | `server/src/modules/board-notify/`, `server/src/routes/notification-preferences.ts`, `packages/db/src/schema/user_notification_preferences.ts`, `ui/src/components/NotificationPreferencesControl.tsx` | noch nicht vorgeschlagen |
 | Testlabor: eigene Instanz, Testfirma, geskriptete Agenten, Messskripte | Betrieb | `webscale/lab/` | nicht vorgesehen |
 | Betriebsskripte, Doku | Betrieb | `webscale/` | nicht vorgesehen |
 
@@ -26,5 +27,6 @@ Kleine, allgemein nützliche Fehlerbehebungen, als eigene Commits gehalten.
 | Fehler | Commit | Wo |
 |---|---|---|
 | Das Board unter Tasks zeigte nie, dass ein Agent arbeitet: die Seite berechnete die laufenden Aufgaben, gab sie aber nicht an `KanbanBoard` weiter | `fix(ui): show live runs on the tasks page kanban board` (41ad2f83c) | `ui/src/pages/CoordinatorTasks.tsx` |
+| Wenn die Wiederherstellung eine Aufgabe aufgibt und auf blockiert setzt (`issue.disposition_repair_escalated`), entstand kein Domain-Ereignis; Plugins und Kernfunktionen sahen den Statuswechsel nie | `fix(server): publish the recovery escalation that blocks a task as issue.updated` | `server/src/services/activity-log.ts` |
 
 Was als Nächstes kommt: `webscale/docs/ideen.md`.

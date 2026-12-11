@@ -7563,6 +7563,31 @@ registry.registerPath({
   responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized },
 });
 
+const notificationPreferencesBody = z.object({
+  approval_needed: z.boolean().optional(),
+  issue_blocked: z.boolean().optional(),
+  issue_done: z.boolean().optional(),
+  run_failed: z.boolean().optional(),
+}).strict();
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/notification-preferences/me",
+  tags: ["notifications"],
+  summary: "Get the current user's notifications outside Paperclip for a company",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "put",
+  path: "/api/companies/{companyId}/notification-preferences/me",
+  tags: ["notifications"],
+  summary: "Switch the current user's notifications outside Paperclip on or off per kind",
+  request: { params: z.object({ companyId: z.string() }), body: jsonBody(notificationPreferencesBody) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
 const primaryAgentPreferenceResponse = z.object({
   companyId: z.string().uuid(),
   userId: z.string(),
