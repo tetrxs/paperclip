@@ -5122,8 +5122,12 @@ export function recoveryService(
         agent?.status === "paused" &&
         agent.companyId === issue.companyId &&
         latestRun?.agentId === agentId &&
-        latestRun.status === "cancelled" &&
-        (latestRun.errorCode === "agent_paused" || isOperatorCancelledRun(latestRun, agentId))
+        (
+          // The pause's Stop is still settling this run.
+          !isTerminalIssueRun(latestRun) ||
+          (latestRun.status === "cancelled" &&
+            (latestRun.errorCode === "agent_paused" || isOperatorCancelledRun(latestRun, agentId)))
+        )
       ) {
         result.skipped += 1;
         continue;

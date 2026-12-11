@@ -624,6 +624,28 @@ export function createHeartbeatRunCompletion(db: Db, dependencies: HeartbeatRunC
       }
     }
 
+    async function keepStoppedRunSession(stoppedRun: Run) {
+      const sessionId = nextSessionState.displayId ?? nextSessionState.legacySessionId;
+      if (!sessionId || stoppedRun.sessionIdAfter || adapterResult.clearSession || !nextSessionState.params) return;
+      await db.update(heartbeatRuns).set({ sessionIdAfter: sessionId, updatedAt: new Date() })
+        .where(and(eq(heartbeatRuns.id, stoppedRun.id), eq(heartbeatRuns.status, "cancelled"), isNull(heartbeatRuns.sessionIdAfter)));
+      if (!taskKey) return;
+      await upsertTaskSession({
+        companyId: agent.companyId,
+        agentId: agent.id,
+        adapterType: agent.adapterType,
+        taskKey,
+        sessionParamsJson: attachPaperclipSessionMetadataToSessionParams(
+          nextSessionState.params,
+          configuredModel,
+          sessionConfigMetadata,
+        ),
+        sessionDisplayId: nextSessionState.displayId,
+        lastRunId: stoppedRun.id,
+        lastError: runErrorMessage,
+      });
+    }
+
     let logSummary: {
       bytes: number | null;
       sha256?: string | null;
@@ -812,6 +834,14 @@ export function createHeartbeatRunCompletion(db: Db, dependencies: HeartbeatRunC
           .then((rows) => rows[0] ?? null);
       }
       if (!persistedRun) {
+        // A Stop that settled before the adapter returned (a pause freezing the
+        // run) still keeps the provider session the run started, so the next
+        // run resumes the conversation instead of repeating finished steps.
+        if (status === "cancelled" && persistedRunWrite.run?.status === "cancelled") {
+          await keepStoppedRunSession(persistedRunWrite.run).catch((err) => {
+            logger.warn({ err, runId: run.id }, "failed to keep the session of a stopped run");
+          });
+        }
         await measureRunPhase("completion.cost", () => accountRunCost(db, run.id, budgetHooks)).catch((err) => {
           logger.error({ err, runId: run.id }, "Late run accounting queued for recovery");
         });

@@ -644,6 +644,17 @@ describe.skipIf(!support.supported && !process.env.PAPERCLIP_TEST_DATABASE_URL)(
     } else expect(f.deps.finalizeAgentStatus).not.toHaveBeenCalled();
   });
 
+  it("keeps the provider session of a run whose Stop already settled", async () => {
+    // A pause freezes a run: the Stop settles first, then the adapter returns
+    // with the session it had started. The next run must resume that session.
+    const f = await fixture();
+    await db.update(heartbeatRuns).set({ status: "cancelled", errorCode: "agent_paused", finishedAt: new Date() }).where(eq(heartbeatRuns.id, f.run.id));
+    f.controller.abort();
+    await f.completion.completeRun(f.input);
+    expect(await read(f.run.id)).toMatchObject({ status: "cancelled", errorCode: "agent_paused", sessionIdAfter: "provider-session" });
+    expect(f.deps.upsertTaskSession).toHaveBeenCalledWith(expect.objectContaining({ sessionDisplayId: "provider-session", lastRunId: f.run.id }));
+  });
+
   it.each(["completeRun", "failRun"] as const)("finalizes the run log in %s only after a reattach's deferred log recovery settles", async operation => {
     const f = await fixture();
     let finishRecovery!: () => void;

@@ -91,6 +91,19 @@ describePostgres("new task for a manually paused assignee", () => {
     expect(await runs(f)).toHaveLength(0);
   }, 180_000);
 
+  it("leaves work alone while the run a pause is stopping is still running", async () => {
+    // Pausing freezes the running run. Recovery can look in the moment between
+    // the agent becoming paused and the run being cancelled.
+    const f = await seed(["manual"], "in_progress");
+    await db.insert(heartbeatRuns).values({ companyId: f.companyId, agentId: f.agentId, issueId: f.issueId,
+      invocationSource: "assignment", status: "running", startedAt: new Date(),
+      contextSnapshot: { issueId: f.issueId, taskId: f.issueId, wakeReason: "issue_assigned" } });
+    await heartbeat.reconcileStrandedAssignedIssues({ companyId: f.companyId });
+    const [saved] = await db.select().from(issues).where(eq(issues.id, f.issueId));
+    expect(saved.status).toBe("in_progress");
+    expect(await db.select().from(issueComments).where(eq(issueComments.issueId, f.issueId))).toHaveLength(0);
+  }, 180_000);
+
   it("explains a stopped task in plain words when the assignee cannot run", async () => {
     const f = await seed(["budget"], "in_progress");
     await heartbeat.reconcileStrandedAssignedIssues({ companyId: f.companyId });
