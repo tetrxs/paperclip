@@ -91,3 +91,15 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 ## costcheck.mjs
 
 `labrun /home/lab/costcheck.mjs [--task LAB-89]` (Kopie nach /home/lab wie bei den anderen Skripten): öffnet das Board unter Tasks, vergleicht jeden Kostenbetrag auf einer Karte mit `/api/issues/:id/cost-summary` und zählt Anfragen. Mit `--task` öffnet es danach die Aufgabe und sammelt die Dollarbeträge im Chat. Ausgabe als JSON.
+
+## outcomecheck.mjs
+
+`labrun /home/lab/outcomecheck.mjs` (Kopie nach /home/lab): öffnet das Board unter Tasks und prüft jede Karte gegen die Einzelrouten für Dokumente, Anhänge und Arbeitsergebnisse. Zählt Karten mit Ergebnissen, Karten mit Bilanz, Abweichungen und Anfragen. Daten dafür: `measure.mjs ergebnisse` (Social-Media- und Code-Aufgaben im Wechsel).
+
+## Neue Schritte der geskripteten Agenten
+
+`{"document": {...}}`, `{"attachment": {...}}`, `{"workProduct": {...}}`, siehe Kopf von `fake-claude.mjs`.
+
+## Rechte
+
+Server und Tests laufen als `lab`. Nach einem Typecheck oder Build als root gehören `packages/*/dist` und `*/node_modules/.cache` root, dann scheitert der Serverstart mit EACCES. Abhilfe: `chown -R lab` auf diese Ordner.
