@@ -76,7 +76,8 @@ import { assertEphemeralServerConfig, assertEphemeralServerData } from "./servic
 import { claimVolumeFreeControllerState } from "./services/native-runtime/volume-free-controller-state.js";
 import { deploymentNotifications } from "./services/deployment-notifications.js";
 import { registerTerminalWorkspaceWork, TERMINAL_WORKSPACE_RETRY_MS } from "./services/terminal-workspace-work.js";
-import { isIdleTaskDrainActive, readTaskDrain, beginIdleTrackedWork, trackIdleWork, registerTaskDrainExpiryWork } from "./services/task-admission.js";
+import { isIdleTaskDrainActive, readTaskDrain, beginIdleTrackedWork, trackIdleWork, registerTaskDrainExpiryWork, applyTaskDrain } from "./services/task-admission.js";
+import { loadPersistedTaskDrain, persistTaskDrainChanges, resolveTaskDrainStatePath } from "./services/task-drain-persistence.js";
 import { markIdleStartupComplete, registerIdleLocalWorkProbe } from "./services/idle-local-work.js";
 import { idleBackupWakeMarker } from "./services/idle-database-backup.js";
 import { createDatabaseBackupOwner } from "./services/database-backup-owner.js";
@@ -977,6 +978,16 @@ async function startServerWithDatabaseTeardown(
     getRetention: async () => (await backupSettingsSvc.getGeneral()).backupRetention,
     logger,
   });
+  // Maintenance mode survives a restart: restore it before any run can start,
+  // then keep the file in step with every later change.
+  const taskDrainStatePath = resolveTaskDrainStatePath();
+  const restoredTaskDrain = loadPersistedTaskDrain(taskDrainStatePath, new Date());
+  if (restoredTaskDrain) {
+    applyTaskDrain(restoredTaskDrain);
+    logger.info({ startedAt: restoredTaskDrain.startedAt, expiresAt: restoredTaskDrain.expiresAt },
+      "maintenance mode restored after restart; held work stays queued until it is lifted");
+  }
+  persistTaskDrainChanges(taskDrainStatePath);
   const pluginWorkerManager = createPluginWorkerManager();
   const heartbeat = config.heartbeatSchedulerEnabled
     ? heartbeatService(db as any, { pluginWorkerManager })
