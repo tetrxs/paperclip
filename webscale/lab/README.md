@@ -143,3 +143,15 @@ Server und Tests laufen als `lab`. Nach einem Typecheck oder Build als root geh�
 ## resultcardcheck.mjs (M5)
 
 `labrun /home/lab/resultcardcheck.mjs --task LAB-200 [--act merge] [--label Merge] [--note "Text"] [--idle 65] [--theme dark] [--width 390] [--shot prefix]` (Kopie nach /home/lab): liest die Knöpfe unter der Ergebnis-Karte. Mit `--act` klickt es die Aktion und "Confirm", zählt die Klicks und misst die Zeit, bis die Karte das Ergebnis zeigt (`data-last-action`). Mit `--idle` zählt es die Anfragen, während die Seite ruht. Erfasst Konsolenfehler und Screenshots (Karte, Bestätigen, läuft, Ergebnis). Daten dafür: `measure.mjs aktionen` (Szenarien `pr`, `prrot`, `beitrag`). Im geskripteten Agenten beschreibt `onAction` die Schritte für eine Ergebnis-Aktion, `reportAction` meldet das Ergebnis zurück.
+
+## drainrestart.mjs (G1 Stufe A)
+
+`labrun webscale/lab/drainrestart.mjs start|check|release`: Wartungsmodus an und drei Aufgaben zurückhalten, nach einem Neustart prüfen, ob er noch gilt, dann aufheben und zählen, ob jede Aufgabe genau einmal läuft. Zustand zwischen den Schritten in `$LAB_HOME/drainrestart.json`.
+
+## freezecheck.mjs (G1 Stufe B)
+
+`runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab node webscale/lab/freezecheck.mjs [--agent Paul] [--pause-after 3] [--hold 10] [--restart]`: Aufgabe mit sechs Werkzeugschritten zu je 3 s, Pause sobald Schritt N läuft, Fortsetzen nach `--hold` Sekunden, auf Wunsch mit Neustart dazwischen. Gibt eine JSON-Zeile aus: Läufe, Sitzungen, doppelte Schritte, erledigt, Sekunden bis fertig.
+
+Der geskriptete Agent setzt mit `--resume <id>` eine Sitzung fort und überspringt die Schritte, die in ihr schon fertig waren (`$LAB_HOME/fake-sessions/<id>.json`). Jeder Schritt landet mit Start und Ende in `$LAB_HOME/fake-steps.jsonl`. Sitzungs-IDs sind gültige UUIDs (`1ab00000-…`), sonst verweigert Paperclip das Fortsetzen.
+
+Mia hängt seit LAB-226 im Zustand `pausing` (siehe Messung G1 Stufe B). Für Messungen Paul, Sara oder Lena nehmen.
