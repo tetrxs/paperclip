@@ -1,5 +1,6 @@
 import { AgentIdentity } from "@/components/AgentIdentity";
 import { agentAccentVar } from "@/lib/agent-accent";
+import type { LiveStep } from "@/lib/live-step";
 import { useMemo, useState } from "react";
 import { Link } from "@/lib/router";
 import {
@@ -156,6 +157,8 @@ interface KanbanBoardProps {
   issues: Issue[];
   agents?: Agent[];
   liveIssueIds?: Set<string>;
+  /** Current step of each live task, keyed by issue id. */
+  liveSteps?: ReadonlyMap<string, LiveStep>;
   compactCards?: boolean;
   collapsedStatuses?: string[];
   initialVisibleCount?: number;
@@ -172,6 +175,7 @@ function KanbanColumn({
   issues,
   agents,
   liveIssueIds,
+  liveSteps,
   subtreeLiveCounts,
   compactCards = false,
   collapsed = false,
@@ -183,6 +187,7 @@ function KanbanColumn({
   issues: Issue[];
   agents?: Agent[];
   liveIssueIds?: Set<string>;
+  liveSteps?: ReadonlyMap<string, LiveStep>;
   subtreeLiveCounts?: ReadonlyMap<string, number>;
   compactCards?: boolean;
   collapsed?: boolean;
@@ -249,6 +254,7 @@ function KanbanColumn({
               issue={issue}
               agents={agents}
               isLive={liveIssueIds?.has(issue.id)}
+              liveStep={liveIssueIds?.has(issue.id) ? liveSteps?.get(issue.id) : undefined}
               subtreeLiveCount={subtreeLiveCounts?.get(issue.id) ?? 0}
               compact={compactCards}
               className={tone.card}
@@ -290,6 +296,7 @@ function KanbanCard({
   issue,
   agents,
   isLive,
+  liveStep,
   subtreeLiveCount = 0,
   isOverlay,
   compact = false,
@@ -298,6 +305,7 @@ function KanbanCard({
   issue: Issue;
   agents?: Agent[];
   isLive?: boolean;
+  liveStep?: LiveStep;
   subtreeLiveCount?: number;
   isOverlay?: boolean;
   compact?: boolean;
@@ -313,6 +321,7 @@ function KanbanCard({
   } = useSortable({ id: issue.id, data: { issue } });
 
   const accentStyle = kanbanCardAccentStyle(issue, agents);
+  const liveDotStyle = accentStyle ? { backgroundColor: accentStyle.borderLeftColor } : undefined;
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -364,10 +373,14 @@ function KanbanCard({
             </Badge>
           ) : null}
           {isLive && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-(length:--text-nano) font-medium text-blue-600 dark:text-blue-400">
+            <span
+              className="inline-flex shrink-0 items-center gap-1 text-(length:--text-nano) font-medium text-blue-600 dark:text-blue-400"
+              style={liveDotStyle ? { color: liveDotStyle.backgroundColor } : undefined}
+              title="Working now"
+            >
               <span className="relative flex h-2 w-2">
-                <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-500" />
+                <span className="motion-safe:animate-pulse absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" style={liveDotStyle} />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-500" style={liveDotStyle} />
               </span>
               {compact ? "Live" : null}
             </span>
@@ -383,6 +396,15 @@ function KanbanCard({
           )}
         </div>
         <p className={`${compact ? "mb-1.5 text-xs" : "mb-2 text-sm"} leading-snug line-clamp-2`}>{issue.title}</p>
+        {isLive && liveStep ? (
+          <p
+            className={`${compact ? "mb-1.5" : "mb-2"} truncate text-xs text-muted-foreground`}
+            title={liveStep.text}
+            data-live-step={liveStep.family}
+          >
+            {liveStep.text}
+          </p>
+        ) : null}
         <div className="flex items-center gap-2 min-w-0">
           {/* PAP-411: priority UI hidden behind SHOW_TASK_PRIORITY_UI. */}
           {SHOW_TASK_PRIORITY_UI && <PriorityIcon priority={issue.priority} />}
@@ -408,6 +430,7 @@ export function KanbanBoard({
   issues,
   agents,
   liveIssueIds,
+  liveSteps,
   compactCards = false,
   collapsedStatuses = [],
   initialVisibleCount = KANBAN_COLUMN_INITIAL_VISIBLE_LIMIT,
@@ -485,6 +508,7 @@ export function KanbanBoard({
       issues={columnIssues[status] ?? []}
       agents={agents}
       liveIssueIds={liveIssueIds}
+      liveSteps={liveSteps}
       subtreeLiveCounts={subtreeLiveCounts}
       compactCards={compactCards}
       // Compact mode also collapses empty lanes to labeled rails.

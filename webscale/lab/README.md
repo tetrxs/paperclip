@@ -76,6 +76,8 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 
 `labrun` und `labsql` sind kleine Hilfen außerhalb des Repos (`/usr/local/bin`), die Befehle als Benutzer `lab` mit Node 24 ausführen. Ohne sie: `runuser -u lab -- env PATH=/opt/node24/bin:$PATH node <skript>`.
 
+`labrun webscale/lab/livecheck.mjs --watch 30 --until-idle 150` beobachtet das Board, während `board.mjs` Läufe hält: Karten mit Live-Punkt und Schritt, laufende Läufe laut Server, Anfragen beim Laden und während der Beobachtung, und ob die Markierungen nach Laufende verschwinden.
+
 ## Szenarien
 
 | Name | Ablauf |

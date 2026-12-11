@@ -11,6 +11,7 @@ Basis: Paperclip `2026.1207.0`, Commit `89c6e38ad` (`webscale/BASE_COMMIT`). Arb
 | Wartungsmodus: neue Läufe warten, laufende enden normal; Schalter und Banner | Funktion | `ui/src/components/maintenance/` (nutzt Paperclips Task-Drain) | noch nicht vorgeschlagen |
 | Erwähnte Agenten antworten | Funktion | `server/src/modules/mention-wake/` | noch nicht vorgeschlagen |
 | Jeder Agent hat einen lesbaren Akzentton seiner Palette: Name im Task-Chat und linke Kante der Board-Karte (K3) | Funktion | `ui/src/lib/agent-accent.ts`, `ui/src/index.css` (`--agent-accent-*`), `TaskChatBubble.tsx`, `KanbanBoard.tsx` | noch nicht vorgeschlagen |
+| Board-Karten zeigen laufende Arbeit: Punkt in Agentenfarbe und aktueller Schritt aus dem Laufprotokoll, für jeden Adapter (K2) | Funktion | `ui/src/lib/live-step.ts`, `ui/src/hooks/useBoardLiveSteps.ts`, `KanbanBoard.tsx` | noch nicht vorgeschlagen |
 | Testlabor: eigene Instanz, Testfirma, geskriptete Agenten, Messskripte | Betrieb | `webscale/lab/` | nicht vorgesehen |
 | Betriebsskripte, Doku | Betrieb | `webscale/` | nicht vorgesehen |
 
@@ -20,5 +21,6 @@ Kleine, allgemein nützliche Fehlerbehebungen, als eigene Commits gehalten.
 
 | Fehler | Commit | Wo |
 |---|---|---|
+| Das Board unter Tasks zeigte nie, dass ein Agent arbeitet: die Seite berechnete die laufenden Aufgaben, gab sie aber nicht an `KanbanBoard` weiter | `fix(ui): show live runs on the tasks page kanban board` (41ad2f83c) | `ui/src/pages/CoordinatorTasks.tsx` |
 
 Was als Nächstes kommt: `webscale/docs/ideen.md`.

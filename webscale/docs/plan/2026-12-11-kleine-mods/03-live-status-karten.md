@@ -16,3 +16,6 @@ Arbeitet ein Agent an einer Aufgabe, zeigt ihre Karte einen pulsierenden Punkt i
 
 ## Wie prüfen
 - Tests grün. Labor: Lauf mit Beispielprotokoll, Board zeigt Punkt und Zeile, nach Ende verschwindet beides.
+
+## Abgleich mit dem Code (2026-12-11)
+Der Live-Punkt existierte schon, kam auf der Tasks-Seite aber nie an (Paperclip-Fehler, eigener Commit). Das Server-Statusfeld `currentToolName` bleibt für Claude-Läufe leer, deshalb liest die Karte den Schritt aus dem Protokollende über die Adapter-Parser (`useLiveRunTranscripts`), eine Leseanfrage pro laufendem Lauf statt pro Karte. Messung: `webscale/docs/messungen/2026-12-11-k2-live-status.md`.
