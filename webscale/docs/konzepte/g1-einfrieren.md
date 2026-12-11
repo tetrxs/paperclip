@@ -70,3 +70,7 @@ Vorher ist heute messbar: Agent pausieren (bricht ab), Wartungsmodus plus Neusta
 - Frage 1: Soll "Agent pausieren" künftig einfrieren statt abbrechen? Mein Vorschlag: ja, Abbrechen als eigener Knopf.
 - Frage 2: Darf ein leitender Agent nur seine Unterstellten einfrieren (Vorschlag) oder auch Gleichgestellte?
 - Frage 3: Frist für ein laufendes Werkzeug, bevor trotzdem angehalten wird: 120 s?
+
+## Entscheidung (2026-12-11)
+
+Vincent: "Ok für G1 & G2, Pausieren soll einfrieren." Für die übrigen Fragen gelten die Vorschläge: Leitende Agenten frieren nur ihre Unterstellten ein, ein laufendes Werkzeug bekommt 120 s Frist. Umsetzung in der Reihenfolge A, B, C, jede Stufe mit eigener Messung.

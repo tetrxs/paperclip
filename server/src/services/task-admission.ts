@@ -86,6 +86,11 @@ export function stopTaskDrain(): { wasActive: boolean } {
   notifyDrainChanged();
   return { wasActive };
 }
+// The operator's drain alone, without the automatic controller-lease quiesce.
+export function readOperatorTaskDrain(now: Date): TaskDrainState | null {
+  readTaskDrain(now);
+  return taskDrainState;
+}
 export function isIdleTaskDrainActive(): boolean { return Boolean(readTaskDrain(new Date())?.ownerId); }
 
 // Tokens count work until its actual promise settles, including after HTTP

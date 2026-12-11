@@ -22,6 +22,7 @@ Basis: Paperclip `2026.1207.0`, Commit `89c6e38ad` (`webscale/BASE_COMMIT`). Arb
 | Übergabe-Zeitleiste über dem Aufgaben-Chat: Balken mit Abschnitten in Agentenfarbe (arbeitet, noch nicht begonnen, wartet mit Grund), Punkte pro Lauf, Bilanz in einer Zeile („Paul 3s · Mia 2s · waited 1s“), aufklappbar mit Uhrzeiten (M2) | Funktion | `ui/src/lib/handoff-timeline.ts`, `ui/src/components/HandoffTimeline.tsx` | noch nicht vorgeschlagen |
 | Medien im Aufgaben-Chat ohne Klick: PDF-Vorschau der ersten Seite (Browser-Betrachter, lädt erst in der Nähe des sichtbaren Bereichs), Video spielt im Chat, zwei Fassungen eines Bildes (v1/v2, before/after, vorher/nachher) unter einem Vergleichsregler; PDFs in der Ergebnis-Bilanz als eigene Zahl (M4) | Funktion | `ui/src/lib/media-pairs.ts`, `ui/src/components/media/`, `ui/src/components/artifacts/v1/ArtifactFileRow.tsx`, `ui/src/components/task-chat/TaskChatImageGrid.tsx`, `server/src/services/issue-outcomes.ts` | noch nicht vorgeschlagen |
 | Nächster Schritt auf der Ergebnis-Karte im Aufgaben-Chat: Knopf mit Bestätigung (PR mergen, eigene Aktionen eines Ergebnisses wie Jetzt veröffentlichen oder Verschieben mit Notiz), Paperclip weckt den zuständigen Agenten mit einem klaren Auftrag, die Karte zeigt "läuft", dann Erfolg oder Fehler mit Grund; geplanter Zeitpunkt sichtbar; offener PR wird jede Minute neu geholt. Keine neue Tabelle, alles in den Metadaten (M5) | Funktion | `packages/shared/src/work-product-actions.ts`, `server/src/services/work-product-actions.ts`, `server/src/routes/issues.ts`, `ui/src/components/work-product/WorkProductActionBar.tsx` | noch nicht vorgeschlagen |
+| Wartungsmodus übersteht einen Neustart: gespeichert in `task-drain.json` im Instanzordner, beim Start vor jedem Lauf wiederhergestellt (G1 Stufe A) | Betrieb | `server/src/services/task-drain-persistence.ts`, `server/src/index.ts` | Kandidat, siehe unten |
 | Testlabor: eigene Instanz, Testfirma, geskriptete Agenten, Messskripte | Betrieb | `webscale/lab/` | nicht vorgesehen |
 | Betriebsskripte, Doku | Betrieb | `webscale/` | nicht vorgesehen |
 
@@ -32,6 +33,7 @@ Kleine, allgemein nützliche Fehlerbehebungen, als eigene Commits gehalten.
 | Fehler | Commit | Wo |
 |---|---|---|
 | Das Board unter Tasks zeigte nie, dass ein Agent arbeitet: die Seite berechnete die laufenden Aufgaben, gab sie aber nicht an `KanbanBoard` weiter | `fix(ui): show live runs on the tasks page kanban board` (41ad2f83c) | `ui/src/pages/CoordinatorTasks.tsx` |
+| Der Wartungsmodus (Task-Drain) lebte nur im Speicher: Ein Neustart, etwa für ein Update, beendete ihn, und alle zurückgehaltenen Läufe starteten sofort | `feat: keep maintenance mode across a server restart` (b4bd268c1) | `server/src/services/task-drain-persistence.ts`, `server/src/index.ts` |
 | Wenn die Wiederherstellung eine Aufgabe aufgibt und auf blockiert setzt (`issue.disposition_repair_escalated`), entstand kein Domain-Ereignis; Plugins und Kernfunktionen sahen den Statuswechsel nie | `fix(server): publish the recovery escalation that blocks a task as issue.updated` | `server/src/services/activity-log.ts` |
 
 Was als Nächstes kommt: `webscale/docs/ideen.md`.
