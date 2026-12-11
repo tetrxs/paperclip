@@ -68,6 +68,14 @@ Das Skript legt die Aufgaben an, erteilt Freigaben wie ein Mensch und wartet, bi
 
 Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das Muster aus `webscale/docs/laborbericht-2026-12-10.md`: mehrere Durchläufe, Ausreißer und Fehlschläge nennen.
 
+## Oberfläche ansehen
+
+`labrun webscale/lab/board.mjs --hold 300` legt ein festes Board an: drei Aufgaben mit laufendem Lauf (Mia, Emil, Sara, je so lange wie `--hold` Sekunden), drei erledigte, zwei offene ohne Zuständigen. Die Titel tragen eine Kennung, damit Paperclip sie nicht als Duplikate zusammenlegt.
+
+`labrun webscale/lab/shoot.mjs <ordner> board=/LAB/issues chat=/LAB/issues/LAB-1` macht Screenshots hell und dunkel, Desktop (1440x900) und schmal (390x844), mit doppelter Pixeldichte. Ausgabe als JSON: Datei, Konsolenfehler und Zahl der API-Anfragen pro Bild. `--only desktop` beschränkt auf eine Breite, `--wait 2500` ist die Wartezeit nach dem Laden.
+
+`labrun` und `labsql` sind kleine Hilfen außerhalb des Repos (`/usr/local/bin`), die Befehle als Benutzer `lab` mit Node 24 ausführen. Ohne sie: `runuser -u lab -- env PATH=/opt/node24/bin:$PATH node <skript>`.
+
 ## Szenarien
 
 | Name | Ablauf |

@@ -1,4 +1,5 @@
 import { AgentIdentity } from "@/components/AgentIdentity";
+import { agentAccentVar } from "@/lib/agent-accent";
 import { useMemo, useState } from "react";
 import { Link } from "@/lib/router";
 import {
@@ -22,7 +23,7 @@ import { StatusIcon } from "./StatusIcon";
 import { PriorityIcon } from "./PriorityIcon";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { Identity } from "./Identity";
-import type { Issue, IssueDisplayStatus, IssueStatus } from "@paperclipai/shared";
+import type { AgentAppearance, Issue, IssueDisplayStatus, IssueStatus } from "@paperclipai/shared";
 import { AlertTriangle } from "lucide-react";
 import { isSuccessfulRunHandoffRequired } from "../lib/successful-run-handoff";
 import { collectSubtreeLiveCounts } from "../lib/liveIssueIds";
@@ -148,6 +149,7 @@ export function resolveKanbanTargetStatus(overId: string, issues: Issue[]): Issu
 interface Agent {
   id: string;
   name: string;
+  appearance?: AgentAppearance | null;
 }
 
 interface KanbanBoardProps {
@@ -274,6 +276,16 @@ function KanbanColumn({
 
 /* ── Draggable Card ── */
 
+/** Left edge in the assignee's accent, so a board reads by who owns what. */
+export function kanbanCardAccentStyle(
+  issue: Pick<Issue, "assigneeAgentId">,
+  agents?: ReadonlyArray<Pick<Agent, "id" | "appearance">>,
+): { borderLeftColor: string } | undefined {
+  if (!issue.assigneeAgentId) return undefined;
+  const agent = agents?.find((candidate) => candidate.id === issue.assigneeAgentId);
+  return { borderLeftColor: agentAccentVar({ id: issue.assigneeAgentId, appearance: agent?.appearance ?? null }) };
+}
+
 function KanbanCard({
   issue,
   agents,
@@ -300,9 +312,11 @@ function KanbanCard({
     isDragging,
   } = useSortable({ id: issue.id, data: { issue } });
 
+  const accentStyle = kanbanCardAccentStyle(issue, agents);
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
+    ...accentStyle,
   };
 
   const agentName = (id: string | null) => {
@@ -319,6 +333,7 @@ function KanbanCard({
       {...listeners}
       className={cn(
         "block cursor-grab active:cursor-grabbing transition-shadow",
+        accentStyle && "border-l-2",
         isDragging && !isOverlay ? "opacity-30" : "",
         isOverlay ? "shadow-lg ring-1 ring-primary/20" : "hover:shadow-sm",
         compact ? "p-2" : "p-2.5",

@@ -9,6 +9,7 @@ import { isTextAttachment } from "@/lib/issue-attachments";
 import { ArtifactPreview } from "@/components/artifacts/ArtifactCard";
 import { isVideoLikeOutput } from "@/lib/issue-output";
 import { AgentAvatar, type AvatarAgent } from "../AgentAvatar";
+import { agentAccentColor } from "@/lib/agent-accent";
 import { Identity } from "../Identity";
 import { paperclipHumanAvatarUrl } from "@/lib/issue-chat-human-author";
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
@@ -104,7 +105,7 @@ export function TaskChatAgentIdentity({
   const identity = (
     <>
       <span data-testid="task-chat-agent-avatar"><AgentAvatar agent={agent} name={agentName} size={24} /></span>
-      <span className="text-sm font-semibold text-foreground">{agentName}</span>
+      <span className="text-sm font-semibold text-foreground" style={agent ? { color: agentAccentColor(agent) } : undefined}>{agentName}</span>
     </>
   );
   const className = "flex items-center gap-2 px-1";
