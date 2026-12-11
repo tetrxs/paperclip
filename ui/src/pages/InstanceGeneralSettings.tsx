@@ -16,6 +16,7 @@ import { ModeBadge } from "@/components/access/ModeBadge";
 import { Button } from "../components/ui/button";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
+import { MaintenanceModeSection } from "@/components/maintenance/MaintenanceModeSection";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { cn } from "../lib/utils";
 import { useSignOut } from "@/hooks/useSignOut";
@@ -155,6 +156,8 @@ export function InstanceGeneralSettings({ embedded = false }: { embedded?: boole
         </div>
       </section>
       )}
+
+      <MaintenanceModeSection />
 
       {showCensorUsernameInLogs && (
       <section>
