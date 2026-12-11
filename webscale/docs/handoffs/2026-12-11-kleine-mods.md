@@ -1,4 +1,4 @@
-# Übergabe 2026-12-11: Labor und kleine Mods K2 bis K8
+# Übergabe 2026-12-11: Labor, kleine Mods K2 bis K8, mittlere Mods
 
 ## Was gemacht wurde
 
@@ -17,11 +17,20 @@
 
 Messungen mit Tabellen und Screenshots: `webscale/docs/messungen/2026-12-11-k*.md`.
 
+- Pläne für M1 bis M5 unter `webscale/docs/plan/2026-12-11-mittlere-mods/` (Merge `f6f48f55e`). Reihenfolge M3, M1, M2, M4, M5.
+
+| Mod | Merge | Ergebnis in Kürze |
+|---|---|---|
+| M3 „Warum wartet das?“ | `6f068c403` | Grund auf der Karte 8 von 8 (vorher 1 von 8), oben in der Aufgabe 8 von 8 (vorher 2 bis 3), 0 Klicks statt mindestens 1, 1 Anfrage mehr pro Board |
+
+Messung: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`.
+
 ## Entscheidungen, die ich getroffen habe
 
 - K7 speichert die Schalter in einer neuen Tabelle `user_notification_preferences` (Migration 0514). Sie ist rein additiv und mit `DROP TABLE` rückbaubar, deshalb nicht vorher gefragt.
 - K7 nutzt Paperclips vorhandenen Discord-Bot und schickt per REST. Ein Webhook kann keine DMs an Personen schicken.
 - Echte DMs an Vincent gibt es noch nicht. Dafür braucht es sein Bot-Token in Paperclip und sein Go (Plan 08).
+- M3 bekam eine eigene Leseroute statt eines Felds an `issues/outcomes`, weil die Bilanz Aufgaben ohne Ergebnis weglässt.
 - Echte Claude-Agenten habe ich noch nicht eingesetzt. Alle Mods bisher betreffen Anzeige und Abläufe, keine Qualität der Agentenarbeit, und die geskripteten Agenten messen das reproduzierbar und ohne Kosten.
 
 ## Was aufgefallen ist (Paperclip, nicht behoben)
@@ -34,6 +43,7 @@ Messungen mit Tabellen und Screenshots: `webscale/docs/messungen/2026-12-11-k*.m
 - Mobile Leiste unten zeigt nur Inbox, keine Freigaben.
 - Ein Agent kann eine Aufgabe nur mit sich selbst als Verantwortlichem blockieren, nie mit „board“. Wer Hilfe vom Menschen braucht, muss eine Freigabe anfragen.
 - Abgestürzte Läufe wiederholt Paperclip ohne Ende (LAB-110 lief über 15 Minuten weiter).
+- Zwischen zwei Wiederholungsrunden ist für eine abgestürzte Aufgabe kein neuer Versuch geplant. Sie hängt dann ohne Hinweis. M3 nennt das jetzt („Emil's last run failed“).
 - curl gegen die Laborinstanz wird von local_trusted mit 401 abgewiesen, Node-fetch nicht.
 
 ## Kandidaten für Paperclip
@@ -42,7 +52,8 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 
 ## Was offen bleibt
 
-- M1 bis M5: Pläne unter `webscale/docs/plan/`, dann bauen.
+- M1, M2, M4, M5 bauen (Pläne liegen vor).
+- M3: Laborszenarien für Budget und Monitor fehlen.
 - G1 und G2: Konzepte unter `webscale/docs/konzepte/`, dann auf Vincents Ok warten.
 - K7: Wiederholung bei gescheiterter DM, Entprellung übersteht keinen Neustart.
 
@@ -51,4 +62,5 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 - Labor starten: `runuser -u lab -- bash -c "cd /home/user/paperclip && HOME=/home/lab bash webscale/lab/lab.sh start"`. Servercode lädt nicht neu, UI schon.
 - Skripte als `lab` ausführen (`labrun`, `labsql`). Läuft etwas als root, `chown -R lab` auf dist und .cache.
 - Server-Typecheck: `cd server && runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab PAPERCLIP_TYPECHECK_LOW_MEMORY=1 node scripts/typecheck-layers.mjs`. Die Gesamtprüfung bricht am fehlenden cargo ab.
+- Im Labor ist Paul seit dem M3-Szenario pausiert (`POST /api/agents/<id>/resume`).
 - „Vorher“ messen: `git checkout <commit> -- ui/src` (UI lädt live) oder Server auf altem Stand neu starten. Achtung: neue Dateien bleiben dabei liegen.
