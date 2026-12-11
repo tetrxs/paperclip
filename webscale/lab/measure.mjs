@@ -1,0 +1,186 @@
+#!/usr/bin/env node
+// Runs a lab scenario and reports Paperclip's own numbers.
+// Usage: node webscale/lab/measure.mjs <scenario> [--count N] [--timeout 300] [--label text]
+// Scenarios: einfach, pruefung, leitung, freigabe, mix
+// Writes a JSON result to $LAB_HOME/results/<label>-<scenario>-<time>.json and prints a summary.
+
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(path.join(here, "../../packages/db/package.json"));
+const postgres = require("postgres");
+
+const labHome = process.env.LAB_HOME || path.join(process.env.HOME || "/tmp", ".paperclip-lab");
+const lab = JSON.parse(fs.readFileSync(path.join(labHome, "lab.json"), "utf8"));
+const args = process.argv.slice(2);
+const scenario = args[0] || "einfach";
+const opt = (name, dflt) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : dflt;
+};
+const count = Number(opt("count", 5));
+const timeoutSec = Number(opt("timeout", 300));
+const label = opt("label", "run");
+
+async function api(method, p, body) {
+  const res = await fetch(lab.url + "/api" + p, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${method} ${p} -> ${res.status} ${text.slice(0, 300)}`);
+  return text ? JSON.parse(text) : null;
+}
+
+const work = (extra = []) => [
+  { text: "Lese die Aufgabe und plane." },
+  { tool: "Read", input: { file_path: "brief.md" }, output: "Brief gelesen." },
+  { tool: "mcp__notion__create_page", input: { title: "Entwurf" }, output: "{\"id\":\"page_1\",\"url\":\"https://notion.so/page_1\"}" },
+  { tool: "Bash", input: { command: "pnpm test" }, output: "Test Files  3 passed (3)\n     Tests  12 passed (12)" },
+  ...extra,
+];
+
+const SCENARIOS = {
+  einfach: () => ({
+    assignee: "Mia",
+    title: "Post für Montag schreiben",
+    lab: { Mia: [...work(), { status: "done", comment: "Entwurf fertig und geprüft." }] },
+  }),
+  pruefung: () => ({
+    assignee: "Mia",
+    title: "Newsletter-Text mit Prüfung",
+    lab: {
+      Mia: [...work(), { handoff: "Paul", status: "todo", comment: "Bitte prüfen." }],
+      Paul: [{ tool: "Read", input: { file_path: "newsletter.md" }, output: "ok" }, { status: "done", comment: "Geprüft, passt." }],
+    },
+  }),
+  leitung: () => ({
+    assignee: "Lena",
+    title: "Kampagne vorbereiten",
+    lab: {
+      Lena: [
+        { ifNoChildren: [{ text: "Ich teile die Arbeit auf." }, { subtasks: [
+          { title: "Texte schreiben", assignee: "Mia", description: "lab: {\"*\": [{\"tool\":\"Write\",\"input\":{\"file_path\":\"texte.md\"},\"output\":\"ok\"},{\"status\":\"done\",\"comment\":\"Texte fertig.\"}]}" },
+          { title: "Landingpage bauen", assignee: "Emil", description: "lab: {\"*\": [{\"tool\":\"Bash\",\"input\":{\"command\":\"pnpm build\"},\"output\":\"built in 3.1s\"},{\"status\":\"done\",\"comment\":\"Seite steht.\"}]}" },
+          { title: "Rechnung anlegen", assignee: "Sara", description: "lab: {\"*\": [{\"tool\":\"mcp__gmail__send\",\"input\":{\"to\":\"kunde@example.com\"},\"output\":\"sent\"},{\"status\":\"done\",\"comment\":\"Rechnung verschickt.\"}]}" },
+        ] }, { status: "in_progress", comment: "Drei Teilaufgaben verteilt." }] },
+        { ifChildrenDone: [{ status: "done", comment: "Alle Teile erledigt, Kampagne steht." }] },
+      ],
+    },
+  }),
+  freigabe: () => ({
+    assignee: "Mia",
+    title: "Instagram-Post veröffentlichen",
+    lab: {
+      Mia: [
+        { ifNoApproval: [...work(), { approval: { title: "Post veröffentlichen?", summary: "Entwurf liegt bei." } }, { status: "in_review", comment: "Wartet auf Freigabe." }] },
+        { ifApproved: [{ tool: "mcp__instagram__publish", input: { post: "p1" }, output: "published" }, { status: "done", comment: "Veröffentlicht." }] },
+      ],
+    },
+  }),
+};
+
+function dbUrl() {
+  const cfgPath = path.join(labHome, "home/instances/lab/config.json");
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+  const port = cfg.database?.embeddedPostgresPort ?? 54329;
+  return `postgres://paperclip:paperclip@127.0.0.1:${port}/paperclip`;
+}
+
+const agents = await api("GET", `/companies/${lab.companyId}/agents`);
+const agentId = (name) => agents.find((a) => a.name === name)?.id;
+
+const names = scenario === "mix" ? ["einfach", "pruefung", "leitung", "freigabe"] : [scenario];
+const created = [];
+const t0 = Date.now();
+// Paperclip returns the existing task for an identical create, so every run tags its titles.
+const tag = t0.toString(36).slice(-5);
+for (let i = 0; i < count; i++) {
+  const s = SCENARIOS[names[i % names.length]]();
+  const issue = await api("POST", `/companies/${lab.companyId}/issues`, {
+    title: `${s.title} #${i + 1} (${tag})`,
+    description: `Laborszenario ${names[i % names.length]}.\n\nlab: ${JSON.stringify(s.lab)}`,
+    status: "todo",
+    assigneeAgentId: agentId(s.assignee),
+  });
+  created.push({ id: issue.id, identifier: issue.identifier, scenario: names[i % names.length], createdAt: Date.now() });
+}
+
+// Approve pending approvals like a person would, a few seconds after they appear.
+const approved = new Set();
+const deadline = Date.now() + timeoutSec * 1000;
+const sql = postgres(dbUrl(), { max: 2, onnotice: () => {} });
+const ids = created.map((c) => c.id);
+let finished = [];
+while (Date.now() < deadline) {
+  const approvals = await api("GET", `/companies/${lab.companyId}/approvals?status=pending`).catch(() => []);
+  for (const a of Array.isArray(approvals) ? approvals : []) {
+    if (approved.has(a.id)) continue;
+    approved.add(a.id);
+    await api("POST", `/approvals/${a.id}/approve`, { decisionNote: "Lab: ok" }).catch((e) => console.error("approve failed", e.message));
+  }
+  const rows = await sql`select id, status from issues where id = any(${ids})`;
+  finished = rows.filter((r) => r.status === "done");
+  if (finished.length === ids.length) break;
+  await new Promise((r) => setTimeout(r, 1000));
+}
+
+// Cost accounting runs after a run finishes; give it a moment.
+await new Promise((r) => setTimeout(r, 5000));
+const issues = await sql`
+  select id, identifier, status, created_at, completed_at, assignee_agent_id
+  from issues where id = any(${ids}) or parent_id = any(${ids})`;
+const allIds = issues.map((i) => i.id);
+const runs = await sql`
+  select id, issue_id, agent_id, status, started_at, finished_at, usage_json,
+         coalesce((usage_json->>'costUsd')::numeric, 0) as reported_usd
+  from heartbeat_runs where issue_id = any(${allIds})`;
+const wakes = await sql`
+  select status, count(*)::int as n, sum(coalesced_count)::int as coalesced
+  from agent_wakeup_requests
+  where company_id = ${lab.companyId} and created_at >= to_timestamp(${t0 / 1000})
+  group by status`;
+const costs = await sql`
+  select coalesce(sum(input_tokens),0)::bigint as input, coalesce(sum(cached_input_tokens),0)::bigint as cached,
+         coalesce(sum(output_tokens),0)::bigint as output, coalesce(sum(cost_cents),0)::numeric as cents
+  from cost_events where issue_id = any(${allIds})`;
+const dupRuns = await sql`
+  select issue_id, agent_id, count(*)::int as n from heartbeat_runs
+  where issue_id = any(${allIds}) and status = 'running' group by 1,2 having count(*) > 1`;
+await sql.end();
+
+const top = issues.filter((i) => ids.includes(i.id));
+const durations = top
+  .filter((i) => i.status === "done" && i.completed_at)
+  .map((i) => (new Date(i.completed_at) - new Date(i.created_at)) / 1000)
+  .sort((a, b) => a - b);
+const median = (xs) => (xs.length ? xs[Math.floor((xs.length - 1) / 2)] : null);
+const result = {
+  label,
+  scenario,
+  count,
+  at: new Date(t0).toISOString(),
+  done: `${top.filter((i) => i.status === "done").length}/${top.length}`,
+  subtasksDone: `${issues.filter((i) => !ids.includes(i.id) && i.status === "done").length}/${issues.length - top.length}`,
+  stuck: top.filter((i) => i.status !== "done").map((i) => `${i.identifier}:${i.status}`),
+  medianSecondsToDone: median(durations),
+  maxSecondsToDone: durations.at(-1) ?? null,
+  runs: runs.length,
+  runsPerTask: Number((runs.length / top.length).toFixed(2)),
+  failedRuns: runs.filter((r) => ["failed", "timed_out", "error"].includes(r.status)).length,
+  duplicateConcurrentRuns: dupRuns.length,
+  wakeups: Object.fromEntries(wakes.map((w) => [w.status, w.n])),
+  tokens: { input: Number(costs[0].input), cached: Number(costs[0].cached), output: Number(costs[0].output) },
+  costUsd: Number(costs[0].cents) / 100,
+  reportedCostUsd: Number(runs.reduce((sum, r) => sum + Number(r.reported_usd), 0).toFixed(4)),
+  costUsdPerTask: Number((Number(costs[0].cents) / 100 / top.length).toFixed(4)),
+  issues: created.map((c) => c.identifier),
+};
+fs.mkdirSync(path.join(labHome, "results"), { recursive: true });
+const file = path.join(labHome, "results", `${label}-${scenario}-${Date.now()}.json`);
+fs.writeFileSync(file, JSON.stringify(result, null, 2));
+console.log(JSON.stringify(result, null, 2));
