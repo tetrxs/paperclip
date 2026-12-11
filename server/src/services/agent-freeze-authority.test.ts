@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAgentFreezeAgent, canAgentResumeFrozenAgent } from "./agent-freeze-authority.js";
+import { canAgentFreezeAgent, canAgentResumeFrozenAgent, leaderFreezeHold } from "./agent-freeze-authority.js";
 
 const company = "company-1";
 const agent = (id: string, reportsTo: string | null, extra: Record<string, unknown> = {}) => ({
@@ -52,5 +52,26 @@ describe("canAgentResumeFrozenAgent", () => {
     expect(canAgentResumeFrozenAgent({ actor: lena, target: paul, agents: roster,
       lastPause: { actorType: "user", actorId: "board" } }).allowed).toBe(false);
     expect(canAgentResumeFrozenAgent({ actor: lena, target: paul, agents: roster, lastPause: null }).allowed).toBe(false);
+  });
+});
+
+describe("leaderFreezeHold", () => {
+  const frozenByLena = { actorType: "agent", actorId: "lena" };
+
+  it("holds the frozen agent itself and its peers back, whatever grants they have", () => {
+    expect(leaderFreezeHold({ actor: paul, agents: roster, lastPause: frozenByLena }).held).toBe(true);
+    expect(leaderFreezeHold({ actor: mia, agents: roster, lastPause: frozenByLena }).held).toBe(true);
+  });
+
+  it("lets the freezing leader and the leaders above it lift the freeze", () => {
+    const frozenByPaul = { actorType: "agent", actorId: "paul" };
+    expect(leaderFreezeHold({ actor: paul, agents: roster, lastPause: frozenByPaul }).held).toBe(false);
+    expect(leaderFreezeHold({ actor: lena, agents: roster, lastPause: frozenByPaul }).held).toBe(false);
+    expect(canAgentResumeFrozenAgent({ actor: lena, target: intern, agents: roster, lastPause: frozenByPaul }).allowed).toBe(true);
+  });
+
+  it("holds nothing back when people paused the agent or nobody did", () => {
+    expect(leaderFreezeHold({ actor: paul, agents: roster, lastPause: { actorType: "user", actorId: "board" } }).held).toBe(false);
+    expect(leaderFreezeHold({ actor: paul, agents: roster, lastPause: null }).held).toBe(false);
   });
 });

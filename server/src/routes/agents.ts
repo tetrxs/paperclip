@@ -148,7 +148,7 @@ import {
   workspaceOperationService,
 } from "../services/index.js";
 import { badRequest, conflict, forbidden, HttpError, notFound, unprocessable } from "../errors.js";
-import { canAgentFreezeAgent, canAgentResumeFrozenAgent } from "../services/agent-freeze-authority.js";
+import { canAgentFreezeAgent, canAgentResumeFrozenAgent, leaderFreezeHold } from "../services/agent-freeze-authority.js";
 import { ONBOARDING_FIRST_TASK_SKILL_KEY, PAPERCLIP_CORE_SKILL_KEYS } from "../services/company-skills.js";
 import { createRunSecretRedactionRegistry } from "../services/run-secret-redaction.js";
 import { agentBudgetPage, assertAuthenticated, assertBoard, assertCompanyAccess, COMPANY_BUDGETS_PAGE, assertInstanceAdmin, buildActorSecretContext, getAccessibleResource, getActorInfo, hasCompanyAccess } from "./authz.js";
@@ -2677,7 +2677,12 @@ export function agentRoutes(
   async function assertCanResumeAgentOrOwnFreeze(req: Request, targetAgent: { id: string; companyId: string }) {
     if (req.actor.type !== "agent") return;
     const context = await leaderFreezeContext(req, targetAgent).catch(() => null);
-    if (context && canAgentResumeFrozenAgent({ ...context, lastPause: await lastPauseOf(targetAgent) }).allowed) return;
+    if (context) {
+      const lastPause = await lastPauseOf(targetAgent);
+      if (canAgentResumeFrozenAgent({ ...context, lastPause }).allowed) return;
+      const hold = leaderFreezeHold({ actor: context.actor, agents: context.agents, lastPause });
+      if (hold.held) throw forbidden(hold.reason);
+    }
     await assertCanResumeAgent(req, targetAgent);
   }
 
@@ -6073,13 +6078,14 @@ export function agentRoutes(
 
   async function lastPauseOf(target: { id: string; companyId: string }) {
     const [row] = await db
-      .select({ actorType: activityLog.actorType, actorId: activityLog.actorId })
+      .select({ action: activityLog.action, actorType: activityLog.actorType, actorId: activityLog.actorId })
       .from(activityLog)
       .where(and(eq(activityLog.companyId, target.companyId), eq(activityLog.entityType, "agent"),
-        eq(activityLog.entityId, target.id), eq(activityLog.action, "agent.paused")))
+        eq(activityLog.entityId, target.id), inArray(activityLog.action, ["agent.paused", "agent.resumed"])))
       .orderBy(desc(activityLog.createdAt))
       .limit(1);
-    return row ?? null;
+    // A pause that was already resumed no longer binds anyone.
+    return row?.action === "agent.paused" ? { actorType: row.actorType, actorId: row.actorId } : null;
   }
 
   function readFreezeReason(body: unknown) {
