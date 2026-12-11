@@ -72,3 +72,7 @@ Zahlen, vorher und nachher:
 - Frage 1: Neue Spalte für bevorzugten Kanal und Ruhezeiten in `user_notification_preferences` (zurückdrehbar per Migration). Einverstanden?
 - Frage 2: Mail als Kanal nur über AgentMail (vorhanden) oder brauchst du einfaches SMTP?
 - Frage 3: Sollen Antworten aus Discord als Kommentar unter deinem Namen in der Aufgabe stehen (Vorschlag) oder unter "Discord"?
+
+## Entscheidung (2026-12-11)
+
+Vincent: "Ok für G1 & G2." Für die offenen Fragen gelten die Vorschläge: Antworten aus Discord stehen unter dem Namen des Menschen, Mail nur über AgentMail. Die Spalte für bevorzugten Kanal und Ruhezeiten ist mit dem Ok freigegeben; sie kommt als eigene, rückbaubare Migration. Echte DMs weiterhin erst nach Vincents Go (Plan 08).
