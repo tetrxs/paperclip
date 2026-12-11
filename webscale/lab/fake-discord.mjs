@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for the Discord REST API: answers the two calls a direct message
 // needs and appends every message to a JSON lines file, with the time it
-// arrived. The lab server sends to it through PAPERCLIP_DISCORD_API_URL.
+// arrived, its id and its buttons. The lab server sends to it through PAPERCLIP_DISCORD_API_URL.
 //   node webscale/lab/fake-discord.mjs [--port 3299] [--out /home/lab/.paperclip-lab/discord-dms.jsonl]
 // Use --status 403 to answer the message call with an error.
 
@@ -18,6 +18,7 @@ const out = opt("out", `${process.env.HOME || "/tmp"}/.paperclip-lab/discord-dms
 const failStatus = Number(opt("status", 0));
 
 const channels = new Map();
+let sent = 0;
 http.createServer((req, res) => {
   let body = "";
   req.on("data", (chunk) => { body += chunk; });
@@ -35,8 +36,10 @@ http.createServer((req, res) => {
     const message = req.method === "POST" && req.url?.match(/\/channels\/([^/]+)\/messages$/);
     if (message) {
       if (failStatus) return json(failStatus, { message: "Cannot send messages to this user" });
-      fs.appendFileSync(out, `${JSON.stringify({ at: new Date().toISOString(), recipient: channels.get(message[1]) ?? null, content: parsed.content })}\n`);
-      return json(200, { id: `msg-${Date.now()}` });
+      const id = `${Date.now()}${String(++sent).padStart(4, "0")}`;
+      const buttons = (parsed.components ?? []).flatMap((row) => row.components ?? []).map((button) => ({ id: button.custom_id, label: button.label }));
+      fs.appendFileSync(out, `${JSON.stringify({ at: new Date().toISOString(), id, recipient: channels.get(message[1]) ?? null, content: parsed.content, ...(buttons.length ? { buttons } : {}) })}\n`);
+      return json(200, { id });
     }
     return json(404, { message: "404: Not Found" });
   });
