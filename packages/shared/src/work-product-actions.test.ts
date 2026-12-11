@@ -97,4 +97,19 @@ describe("buildWorkProductActionPrompt", () => {
     expect(prompt).toContain('"pendingAction": null');
     expect(prompt).toContain('"outcome": "done"');
   });
+
+  it("asks the agent to keep the offered actions and schedule current", () => {
+    const prompt = buildWorkProductActionPrompt({
+      issueId: "i1",
+      identifier: "LAB-7",
+      workProductId: "w1",
+      title: "Year end post",
+      url: null,
+      action: { key: "publish_now", label: "Publish now" },
+      note: null,
+      requesterName: "Vincent",
+    });
+    expect(prompt).toContain("metadata.actions");
+    expect(prompt).toContain("metadata.scheduledAt");
+  });
 });

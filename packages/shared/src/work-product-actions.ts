@@ -159,6 +159,7 @@ export function buildWorkProductActionPrompt(input: {
     `When it is done or has failed, update the result with PATCH /api/work-products/${input.workProductId}:`,
     report,
     'Use outcome "failed" with a short reason when it did not work, and leave the result unchanged otherwise.',
+    "If it worked, also bring the result up to date in the same PATCH: drop entries from metadata.actions that no longer apply (for example after publishing) and set metadata.scheduledAt to the new time or null.",
     `Then say in one comment on ${label} what you did (POST /api/issues/${input.issueId}/comments).`,
   ].join("\n");
 }
