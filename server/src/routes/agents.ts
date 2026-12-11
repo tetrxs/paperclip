@@ -6060,12 +6060,15 @@ export function agentRoutes(
       return;
     }
 
-    await heartbeat.cancelActiveForAgent(id);
+    // Pausing freezes: running work stops and resumes in its session when the
+    // agent is resumed; nothing is thrown away.
+    const frozen = await heartbeat.freezeActiveForAgent(id);
 
     await logActivity(db, {
       companyId: agent.companyId,
       actorType: "user",
       actorId: req.actor.userId ?? "board",
+      details: { frozenRunIds: frozen.frozenRunIds, resumeIssueIds: frozen.resumeIssueIds },
       action: "agent.paused",
       entityType: "agent",
       entityId: agent.id,
@@ -6092,6 +6095,8 @@ export function agentRoutes(
       res.status(404).json({ error: "Agent not found" });
       return;
     }
+    // Work frozen by the pause continues in its saved session.
+    const resumed = await heartbeat.resumeFrozenForAgent(id);
 
     const actor = getActorInfo(req);
     await logActivity(db, {
@@ -6104,6 +6109,7 @@ export function agentRoutes(
       action: "agent.resumed",
       entityType: "agent",
       entityId: agent.id,
+      details: { resumedIssueIds: resumed.resumedIssueIds },
     });
 
     res.json(redactAgentRowForResponse(agent));

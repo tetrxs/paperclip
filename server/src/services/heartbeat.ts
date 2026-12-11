@@ -582,6 +582,7 @@ import { resolveAndRetainRunTrustPreset } from "./run-trust-preset.js";
 import { effectiveProjectWorkspacePolicy, sourcelessProjectWorkspacePolicy } from "./project-workspace-provider.js";
 import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 
+import { freezeAgentWork, resumeFrozenAgentWork } from "./agent-freeze.js";
 import { computeTaskDrain, applyTaskDrain, startTaskDrain, stopTaskDrain, readTaskDrain, subscribeTaskDrainChanges,
   subscribeTaskDrainExpiry } from "./task-admission.js";
 
@@ -4905,6 +4906,45 @@ export function heartbeatService(
      */
     cancelActiveForAgent: (agentId: string, reason?: string) =>
       cancelActiveForAgentInternal(agentId, reason, "agent_paused"),
+
+    /**
+     * Pause freezes instead of cancelling (G1): running runs stop with a resume
+     * saved for their task, queued runs wait for the pause to lift.
+     */
+    freezeActiveForAgent: (agentId: string) => freezeAgentWork({
+      listRunningRuns: async (id) => (await db
+        .select({ id: heartbeatRuns.id, issueId: heartbeatRuns.issueId,
+          contextIssueId: sql<string | null>`${heartbeatRuns.contextSnapshot}->>'issueId'` })
+        .from(heartbeatRuns)
+        .where(and(eq(heartbeatRuns.agentId, id), eq(heartbeatRuns.status, "running"))))
+        .map((row) => ({ id: row.id, issueId: row.issueId ?? row.contextIssueId ?? null })),
+      cancelRun: (runId, reason, options) => cancelRunInternal(runId, reason, options),
+    }, agentId),
+
+    resumeFrozenForAgent: (agentId: string) => resumeFrozenAgentWork({
+      listFrozenRuns: async (id) => {
+        const runIssueId = sql<string>`coalesce(${heartbeatRuns.issueId}::text, ${heartbeatRuns.contextSnapshot}->>'issueId')`;
+        const rows = await db
+          .select({ id: heartbeatRuns.id, issueId: runIssueId })
+          .from(heartbeatRuns)
+          .innerJoin(issues, sql`${issues.id}::text = ${runIssueId}`)
+          .where(and(
+            eq(heartbeatRuns.agentId, id),
+            eq(heartbeatRuns.errorCode, "agent_paused"),
+            sql`${heartbeatRuns.resultJson}->>'freezeResumedAt' is null`,
+            eq(issues.assigneeAgentId, id),
+            sql`${issues.status} not in ('done', 'cancelled')`,
+          ))
+          .orderBy(heartbeatRuns.createdAt);
+        return rows.filter((row) => Boolean(row.issueId));
+      },
+      markResumed: async (runId, at) => (await db
+        .update(heartbeatRuns)
+        .set({ resultJson: sql`coalesce(${heartbeatRuns.resultJson}, '{}'::jsonb) || jsonb_build_object('freezeResumedAt', ${at.toISOString()}::text)` })
+        .where(and(eq(heartbeatRuns.id, runId), sql`${heartbeatRuns.resultJson}->>'freezeResumedAt' is null`))
+        .returning({ id: heartbeatRuns.id })).length > 0,
+      wakeup: (id, options) => trackWakeup(id, options as Parameters<typeof trackWakeup>[1]),
+    }, agentId),
 
     cancelInvocationsForAgents: (agentIds: string[], reason: string) =>
       cancelInvocationsForAgentsInternal(agentIds, reason),

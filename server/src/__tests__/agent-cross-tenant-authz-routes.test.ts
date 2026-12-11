@@ -82,6 +82,8 @@ const mockBudgetService = vi.hoisted(() => ({
 
 const mockHeartbeatService = vi.hoisted(() => ({
   cancelActiveForAgent: vi.fn(),
+  freezeActiveForAgent: vi.fn(),
+  resumeFrozenForAgent: vi.fn(),
 }));
 
 const mockIssueApprovalService = vi.hoisted(() => ({
@@ -343,6 +345,8 @@ function resetMockDefaults() {
   mockAccessService.ensureMembership.mockImplementation(async () => undefined);
   mockAccessService.setPrincipalPermission.mockImplementation(async () => undefined);
   mockHeartbeatService.cancelActiveForAgent.mockImplementation(async () => undefined);
+  mockHeartbeatService.freezeActiveForAgent.mockImplementation(async () => ({ frozenRunIds: [], resumeIssueIds: [] }));
+  mockHeartbeatService.resumeFrozenForAgent.mockImplementation(async () => ({ resumedIssueIds: [] }));
   mockLogActivity.mockImplementation(async () => undefined);
 }
 
@@ -370,7 +374,7 @@ describe("agent cross-tenant route authorization", () => {
         label: "pause",
         request: (app: express.Express) =>
           requestApp(app, (baseUrl) => request(baseUrl).post(`/api/agents/${agentId}/pause`).send({})),
-        untouched: [mockAgentService.pause, mockHeartbeatService.cancelActiveForAgent],
+        untouched: [mockAgentService.pause, mockHeartbeatService.freezeActiveForAgent],
       },
       {
         label: "clear error",
@@ -659,6 +663,7 @@ describe("agent cross-tenant route authorization", () => {
       action: "agent.resumed",
       entityType: "agent",
       entityId: agentId,
+      details: { resumedIssueIds: [] },
     });
   });
 
