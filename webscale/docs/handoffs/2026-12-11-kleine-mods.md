@@ -29,7 +29,14 @@ Messungen mit Tabellen und Screenshots: `webscale/docs/messungen/2026-12-11-k*.m
 
 Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `-m1-leitstand.md`, `-m2-uebergabe-zeitleiste.md`, `-m4-medien-karten.md`, `-m5-ergebnis-karten.md`.
 
-- Konzepte für G1 Einfrieren und G2 Gespräch statt Funkstille: `webscale/docs/konzepte/g1-einfrieren.md` und `g2-gespraech.md`, jeweils mit Bestandsaufnahme im Code, Stufen, Messplan und offenen Fragen. **Kein Code dafür, bis Vincent Ok sagt.**
+- Konzepte für G1 Einfrieren und G2 Gespräch statt Funkstille: `webscale/docs/konzepte/g1-einfrieren.md` und `g2-gespraech.md`. Vincent hat beide freigegeben ("Pausieren soll einfrieren"), Entscheidungen stehen am Ende der Konzepte.
+
+| G1 Stufe | Merge | Ergebnis |
+|---|---|---|
+| A Wartungsmodus übersteht Neustart | `d169db820`, Fix `0d9b06969` | Wartungsmodus nach Neustart 3 von 3 noch an (vorher 0), 0 zurückgehaltene Aufgaben liefen trotzdem (vorher 3 von 3) |
+| B Pausieren friert ein | `a86635ed5` | Aufgabe nach Fortsetzen 4 von 4 erledigt (vorher 0 von 3), nie mehr blockiert oder eskaliert, eine Sitzung mit `--resume`, nur der unterbrochene Schritt läuft doppelt, auch mit Neustart in der Pause |
+
+Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`.
 
 ## Entscheidungen, die ich getroffen habe
 
@@ -56,17 +63,20 @@ Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `-m1-leitsta
 - `skills/paperclip/SKILL.md` Zeile 120 sagt, Erwähnungen wecken nicht. In unserem Fork tun sie das (mention-wake). Das gehört bei G2 korrigiert.
 - Weckrufe zu erledigten Aufgaben werden abgebrochen, selbst mit `resumeIntent` (`continuation_task_ownership_changed`).
 - curl gegen die Laborinstanz wird von local_trusted mit 401 abgewiesen, Node-fetch nicht.
+- Ein Lauf, der abgebrochen wird, bevor ein Prozess startet, kann eine Pause für immer in `pausing` festhalten (`legacy_stop_unproven`). Im Labor betrifft das Mia.
 
 ## Kandidaten für Paperclip
 
-In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation auf blockiert ohne Domain-Ereignis (K7).
+In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation auf blockiert ohne Domain-Ereignis (K7), Wartungsmodus über Neustart (G1 A), Sitzung eines gestoppten Laufs geht verloren, Claude-Adapter gibt bei Abbruch keine Sitzung zurück, Wiederherstellung blockiert die Aufgabe eines gerade pausierten Agenten (G1 B).
 
 ## Was offen bleibt
 
 - M5: "is on it" bleibt bis 15 Minuten stehen, wenn der Agent nie antwortet; danach kommen die Knöpfe ohne Hinweis zurück. Mit echtem Claude-Agent noch nicht gemessen. Leiste nur im Chat, nicht auf der Board-Karte.
 - M4: Paarung von Bildfassungen liest nur Dateinamen, weil Anhänge kein Metadatenfeld haben (eine Schemaänderung wäre deine Entscheidung). Die Screenshot-Vorschau am Werkzeugaufruf ist bewusst nicht gebaut, siehe Messung.
 - M3: Laborszenarien für Budget und Monitor fehlen.
-- G1 und G2: Konzepte liegen vor und warten auf Vincents Ok und seine Antworten auf die offenen Fragen am Ende jedes Konzepts.
+- G1: sichere Stelle für laufende Werkzeuge (120 s) braucht einen Adapter-Haken; Stufe C (Stopp durch leitende Agenten) kommt als Nächstes.
+- G2 (Gespräch statt Funkstille) danach, laut Vincent die Grundlage für alles Weitere.
+- Vincents Nachricht vom 2026-12-11 abends: M6 Navigation (drei feste Punkte, kein "New task", Projekte statt Recents), M7 ein Eingang, M8 globales Dashboard mit Voreinstellungen und geparkten Agenten-Dashboards, G3 Verbund zwischen Paperclip-Servern (erst Konzept und Laborversuche). Alles in `webscale/docs/ideen.md`. Erst die laufenden Sachen fertig machen.
 - K7: Wiederholung bei gescheiterter DM, Entprellung übersteht keinen Neustart.
 
 ## Für die nächste Sitzung
@@ -74,6 +84,7 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 - Labor starten: `runuser -u lab -- bash -c "cd /home/user/paperclip && HOME=/home/lab bash webscale/lab/lab.sh start"`. Servercode lädt nicht neu, UI schon.
 - Skripte als `lab` ausführen (`labrun`, `labsql`). Läuft etwas als root, `chown -R lab` auf dist und .cache.
 - Server-Typecheck: `cd server && runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab PAPERCLIP_TYPECHECK_LOW_MEMORY=1 node scripts/typecheck-layers.mjs`. Die Gesamtprüfung bricht am fehlenden cargo ab.
+- G1 B prüfen: `freezecheck.mjs --agent Paul` (siehe Labor-README). Mia hängt in `pausing`, nicht für Messungen nehmen.
 - Das M3-Szenario `waiting.mjs` pausiert Paul. Für M2 habe ich ihn wieder aufgenommen. Wer `waiting.mjs` neu laufen lässt, muss ihn danach wieder aufnehmen (`POST /api/agents/<id>/resume`).
 - „Vorher“ messen: `git checkout <commit> -- ui/src` (UI lädt live) oder Server auf altem Stand neu starten. Achtung: neue Dateien bleiben dabei liegen.
 - M5 prüfen: `measure.mjs aktionen`, dann `resultcardcheck.mjs --task LAB-… --act merge`. Eine Aktion verbraucht die Aufgabe (danach kein Knopf mehr), also für jede Messung frische Aufgaben anlegen.
