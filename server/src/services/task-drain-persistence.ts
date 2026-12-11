@@ -26,7 +26,9 @@ function writeAtomic(filePath: string, value: unknown) {
 }
 
 export function persistTaskDrainChanges(filePath: string): () => void {
-  let last: string | null = null;
+  // Unknown until the first change: a drain restored at startup has a file on
+  // disk although nothing was written in this process.
+  let last: string | null | undefined;
   return subscribeTaskDrainChanges(() => {
     const drain = readOperatorTaskDrain(new Date());
     const persistable = drain && !drain.ownerId ? drain : null;
