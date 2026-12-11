@@ -50,7 +50,7 @@ Tokens und Kosten der Agenten: unverändert, die Mod zeigt nur an. Die Chips wer
 ## Tests
 
 - UI: `tool-result-chip.test.ts` (6), `TaskChatToolResultChip.test.tsx` (4), `TaskChatToolCard.chip.test.tsx` (3). Alle zuerst rot, dann grün. Task-Chat gesamt 34 Dateien, 534 Tests grün.
-- UI gesamt und Typecheck: siehe unten.
+- UI gesamt: 630 Dateien, 7571 grün, 1 übersprungen (K4: 7558). Typecheck aller Pakete grün.
 
 ## Screenshots
 
