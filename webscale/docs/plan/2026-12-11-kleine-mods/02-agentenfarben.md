@@ -16,3 +16,6 @@ Jeder Agent hat eine feste Farbe, aus einer festen Palette, abgeleitet aus seine
 
 ## Wie prüfen
 - Tests grün, Screenshots Chat und Board hell und dunkel mit drei Agenten.
+
+## Abgleich mit dem Code (2026-12-11)
+Paperclip hat bereits Paletten, gespeicherte `appearance.paletteId` und `AgentAvatar` (`packages/shared/src/agent-appearance.ts`). Statt einer neuen Palette gibt es pro vorhandener Palette einen lesbaren Text-Akzent (`--agent-accent-<palette>`, `ui/src/lib/agent-accent.ts`). Die Farbwahl existiert schon (`AgentBasicsDialog`, `useAgentAppearanceDraft`). Messung: `webscale/docs/messungen/2026-12-11-k3-agentenfarben.md`.
