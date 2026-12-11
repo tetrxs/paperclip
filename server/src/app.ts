@@ -189,6 +189,7 @@ import type { DecisionServiceOptions } from "./services/decisions.js";
 import { userProfileRoutes } from "./routes/user-profiles.js";
 import { sidebarBadgeRoutes } from "./routes/sidebar-badges.js";
 import { sidebarPreferenceRoutes } from "./routes/sidebar-preferences.js";
+import { notificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { announcementRoutes } from "./routes/announcements.js";
 import { serverVersion } from "./version.js";
 import { workspacePreferenceRoutes } from "./routes/workspace-preferences.js";
@@ -272,6 +273,7 @@ import {
 import { createPluginEventBus } from "./services/plugin-event-bus.js";
 import { setPluginEventBus, subscribeCoreDomainEvents } from "./services/activity-log.js";
 import { createMentionWake } from "./modules/mention-wake/index.js";
+import { createBoardNotify } from "./modules/board-notify/index.js";
 import { agentInteractionDenial } from "./services/agent-interaction-policy.js";
 import { issueService as mentionIssueService } from "./services/issues.js";
 import { createPluginDevWatcher } from "./services/plugin-dev-watcher.js";
@@ -972,6 +974,7 @@ export async function createApp(
   api.use(userProfileRoutes(db));
   api.use(sidebarBadgeRoutes(db));
   api.use(sidebarPreferenceRoutes(db));
+  api.use(notificationPreferenceRoutes(db));
   api.use(announcementRoutes(db, { ...opts.announcements, version: opts.hostVersion ?? serverVersion }));
   api.use(resourceMembershipRoutes(db));
   api.use(primaryAgentRoutes(db));
@@ -988,6 +991,7 @@ export async function createApp(
   const eventBus = createPluginEventBus();
   setPluginEventBus(eventBus);
   replaceMentionWakeListener(subscribeCoreDomainEvents(createMentionWakeListener(db, workerManager)));
+  replaceBoardNotifyListener(subscribeCoreDomainEvents(createBoardNotifyListener(db, opts.authPublicBaseUrl ?? null)));
   const jobStore = pluginJobStore(db);
   const lifecycle = pluginLifecycleManager(db, { workerManager });
   // Seed the plugin-provided connector lookups; readers refresh them again
@@ -1587,6 +1591,25 @@ export async function createApp(
 }
 
 let unsubscribeMentionWake: (() => void) | null = null;
+let unsubscribeBoardNotify: (() => void) | null = null;
+
+/** One board-notify listener per process, like mention wake. */
+function replaceBoardNotifyListener(unsubscribe: () => void) {
+  unsubscribeBoardNotify?.();
+  unsubscribeBoardNotify = unsubscribe;
+}
+
+/** Approval needed, task blocked or done, run failed: a DM to the responsible person. */
+function createBoardNotifyListener(db: Db, baseUrl: string | null) {
+  const notify = createBoardNotify(db, {
+    baseUrl,
+    log(level, message, fields) {
+      logger[level](fields, message);
+    },
+  });
+  return (event: { eventType: string; companyId?: string | null; entityId?: string | null; entityType?: string | null; actorType?: string | null; actorId?: string | null; payload?: unknown }) =>
+    notify.onDomainEvent(event);
+}
 
 /** One mention-wake listener per process, also when tests build the app more than once. */
 function replaceMentionWakeListener(unsubscribe: () => void) {
