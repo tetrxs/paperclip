@@ -12,7 +12,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 # Embedded PostgreSQL refuses to run as root: run the lab as the user "lab".
 if [ "$(id -u)" = "0" ]; then
   id lab >/dev/null 2>&1 || useradd -m -s /bin/bash lab
-  exec runuser -u lab -- env LAB_PORT="${LAB_PORT:-3199}" LAB_REAL_CLAUDE="${LAB_REAL_CLAUDE:-}" \
+  exec runuser -u lab -- env LAB_HOME="${LAB_HOME:-/home/lab/.paperclip-lab}" LAB_PORT="${LAB_PORT:-3199}" LAB_REAL_CLAUDE="${LAB_REAL_CLAUDE:-}" \
     LAB_REAL_MODEL="${LAB_REAL_MODEL:-}" PAPERCLIP_DISCORD_API_URL="${PAPERCLIP_DISCORD_API_URL:-}" \
     HOME=/home/lab bash "$0" "$@"
 fi
