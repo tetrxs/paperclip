@@ -3,7 +3,8 @@
 // Usage: node webscale/lab/measure.mjs <scenario> [--count N] [--timeout 300] [--label text] [--hold-approvals]
 // --hold-approvals leaves approvals pending (nobody answers) and stops once every task waits or is done.
 // Scenarios: einfach, pruefung, leitung, freigabe, social, code, chips, blockiert, absturz,
-//   mix, ergebnisse (social and code), medien (images in two versions, PDF, video, screenshot), meldungen (einfach, freigabe, blockiert, absturz)
+//   mix, ergebnisse (social and code), medien (images in two versions, PDF, video, screenshot),
+//   aktionen (pr, prrot, beitrag: results with a next step for M5), meldungen (einfach, freigabe, blockiert, absturz)
 // Writes a JSON result to $LAB_HOME/results/<label>-<scenario>-<time>.json and prints a summary.
 
 import fs from "node:fs";
@@ -139,6 +140,66 @@ const SCENARIOS = {
       ],
     },
   }),
+  // M5: results with a next step. Nobody clicks here; resultcardcheck.mjs does that in the browser.
+  pr: () => ({
+    assignee: "Emil",
+    title: "Suchfeld reparieren",
+    lab: {
+      Emil: [
+        { text: "Ich behebe den Fehler und öffne einen PR." },
+        { tool: "Bash", input: { command: "pnpm test" }, output: "Tests  48 passed (48)" },
+        { workProduct: { type: "pull_request", provider: "github", title: "Fix search field focus", url: "https://github.com/example/app/pull/12",
+          metadata: { repo: "example/app", number: 12, baseRef: "main", headRef: "fix/search", additions: 14, deletions: 3, changedFiles: 2, state: "open", draft: false } } },
+        { status: "done", comment: "PR ist offen, Tests grün. Bereit zum Mergen." },
+      ],
+      onAction: { Emil: { merge: [
+        { tool: "Bash", input: { command: "gh pr merge 12 --squash" }, output: "✓ Squashed and merged pull request #12" },
+        { reportAction: { outcome: "done", message: "Squashed and merged into main.", metadata: { state: "merged" } } },
+        { comment: "PR #12 ist gemergt (Squash nach main)." },
+      ] } },
+    },
+  }),
+  prrot: () => ({
+    assignee: "Emil",
+    title: "Export beschleunigen",
+    lab: {
+      Emil: [
+        { workProduct: { type: "pull_request", provider: "github", title: "Speed up CSV export", url: "https://github.com/example/app/pull/13",
+          metadata: { repo: "example/app", number: 13, baseRef: "main", headRef: "perf/export", additions: 80, deletions: 20, changedFiles: 3, state: "open", draft: false } } },
+        { status: "done", comment: "PR ist offen." },
+      ],
+      onAction: { Emil: { merge: [
+        { tool: "Bash", input: { command: "gh pr merge 13 --squash" }, output: "X Pull request #13 is not mergeable: required status check \"test\" is failing", isError: true },
+        { reportAction: { outcome: "failed", message: "Required check \"test\" is failing, so GitHub refused the merge." } },
+        { comment: "Mergen ging nicht: Der Pflicht-Check „test“ ist rot. Ich schaue mir das an, wenn du willst." },
+      ] } },
+    },
+  }),
+  beitrag: () => ({
+    assignee: "Mia",
+    title: "Beitrag zum Jahresende planen",
+    lab: {
+      Mia: [
+        { text: "Ich plane den Beitrag im Planer ein." },
+        { workProduct: { type: "preview_url", provider: "custom", title: "Beitrag: Danke für 2026", url: "https://planner.example.com/posts/42",
+          metadata: { kind: "scheduled_post", state: "scheduled", scheduledAt: "2026-12-30T09:00:00Z",
+            actions: [{ key: "publish_now", label: "Publish now" }, { key: "reschedule", label: "Reschedule", input: "note" }] } } },
+        { status: "done", comment: "Beitrag ist für den 30. Dezember, 9 Uhr, eingeplant." },
+      ],
+      onAction: { Mia: {
+        publish_now: [
+          { tool: "Bash", input: { command: "planner publish 42" }, output: "published https://social.example.com/p/42" },
+          { reportAction: { outcome: "done", message: "Published.", metadata: { state: "published", scheduledAt: null, actions: [] } } },
+          { comment: "Beitrag ist veröffentlicht." },
+        ],
+        reschedule: [
+          { tool: "Bash", input: { command: "planner reschedule 42 --at 2026-12-31T10:00" }, output: "scheduled 2026-12-31T10:00:00Z" },
+          { reportAction: { outcome: "done", message: "Moved to Dec 31, 10:00.", metadata: { scheduledAt: "2026-12-31T10:00:00Z" } } },
+          { comment: "Beitrag ist auf den 31. Dezember, 10 Uhr, verschoben." },
+        ],
+      } },
+    },
+  }),
   chips: () => ({
     assignee: "Emil",
     title: "Release prüfen",
@@ -169,6 +230,7 @@ const agentId = (name) => agents.find((a) => a.name === name)?.id;
 
 const names = scenario === "mix" ? ["einfach", "pruefung", "leitung", "freigabe"]
   : scenario === "ergebnisse" ? ["social", "code"]
+  : scenario === "aktionen" ? ["pr", "prrot", "beitrag"]
   : scenario === "meldungen" ? ["einfach", "freigabe", "blockiert", "absturz"] : [scenario];
 const created = [];
 const t0 = Date.now();

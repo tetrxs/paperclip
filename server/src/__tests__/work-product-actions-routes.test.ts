@@ -53,7 +53,12 @@ describeEmbeddedPostgres("work product action route", () => {
     expect(agentId).toBe(f.emil.id);
     expect(options.reason).toBe("work_product_action");
     expect(options.payload.prompt).toContain(`[work-product-action] issue=${f.issue.id} workProduct=${f.product.id} action=merge`);
-    expect(options.contextSnapshot).toMatchObject({ issueId: f.issue.id, wakeReason: "work_product_action" });
+    // Like mention wakes, the run is not bound to the task: the task is usually done,
+    // and Paperclip cancels task-bound runs on done tasks or tasks owned by someone else.
+    expect(options.contextSnapshot).toMatchObject({ wakeReason: "work_product_action" });
+    expect(options.contextSnapshot).not.toHaveProperty("issueId");
+    expect(options.contextSnapshot).not.toHaveProperty("taskId");
+    expect(options.payload).not.toHaveProperty("issueId");
 
     const metadata = (await stored(f.product.id)).metadata as Record<string, unknown>;
     expect(metadata.state).toBe("open");

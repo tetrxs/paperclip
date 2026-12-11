@@ -110,11 +110,12 @@ export async function requestWorkProductAction(
       source: "automation",
       triggerDetail: "system",
       reason: "work_product_action",
-      payload: { issueId: issue.id, workProductId: product.id, action: action.key, prompt },
+      payload: { prompt, workProductId: product.id, action: action.key },
       allowRunCoalescing: false,
+      // Not bound to the task, like mention wakes: the task is usually done, and Paperclip
+      // cancels task-bound runs on done tasks or on tasks another agent owns. The prompt
+      // names the task and the result instead.
       contextSnapshot: {
-        issueId: issue.id,
-        taskId: issue.id,
         wakeReason: "work_product_action",
         paperclipAgentMessage: { text: prompt, source: "work_product_action" },
       },
