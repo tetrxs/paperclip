@@ -23,8 +23,9 @@ Messungen mit Tabellen und Screenshots: `webscale/docs/messungen/2026-12-11-k*.m
 |---|---|---|
 | M3 „Warum wartet das?“ | `6f068c403` | Grund auf der Karte 8 von 8 (vorher 1 von 8), oben in der Aufgabe 8 von 8 (vorher 2 bis 3), 0 Klicks statt mindestens 1, 1 Anfrage mehr pro Board |
 | M1 Leitstand | `20fb0ea60` | 1 Seite statt 4, Kacheln stimmen 25 von 25 mit der API, 105 Anfragen beim Laden statt 429, Ampel wechselt 0,1 bis 0,4 s nach Laufende, Vollbild |
+| M2 Übergabe-Zeitleiste | `6fa038c58` | 9 von 9 Aufgaben mit Zeitleiste (vorher keine Dauern), 54 von 54 Prüfungen gegen die Datenbank, jede Wartezeit mit Grund, 2 Anfragen mehr pro Aufgabenseite |
 
-Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `webscale/docs/messungen/2026-12-11-m1-leitstand.md`.
+Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `webscale/docs/messungen/2026-12-11-m1-leitstand.md`, `webscale/docs/messungen/2026-12-11-m2-uebergabe-zeitleiste.md`.
 
 ## Entscheidungen, die ich getroffen habe
 
@@ -53,7 +54,7 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 
 ## Was offen bleibt
 
-- M2, M4, M5 bauen (Pläne liegen vor).
+- M4, M5 bauen (Pläne liegen vor).
 - M3: Laborszenarien für Budget und Monitor fehlen.
 - G1 und G2: Konzepte unter `webscale/docs/konzepte/`, dann auf Vincents Ok warten.
 - K7: Wiederholung bei gescheiterter DM, Entprellung übersteht keinen Neustart.
@@ -63,5 +64,5 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 - Labor starten: `runuser -u lab -- bash -c "cd /home/user/paperclip && HOME=/home/lab bash webscale/lab/lab.sh start"`. Servercode lädt nicht neu, UI schon.
 - Skripte als `lab` ausführen (`labrun`, `labsql`). Läuft etwas als root, `chown -R lab` auf dist und .cache.
 - Server-Typecheck: `cd server && runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab PAPERCLIP_TYPECHECK_LOW_MEMORY=1 node scripts/typecheck-layers.mjs`. Die Gesamtprüfung bricht am fehlenden cargo ab.
-- Im Labor ist Paul seit dem M3-Szenario pausiert (`POST /api/agents/<id>/resume`).
+- Das M3-Szenario `waiting.mjs` pausiert Paul. Für M2 habe ich ihn wieder aufgenommen. Wer `waiting.mjs` neu laufen lässt, muss ihn danach wieder aufnehmen (`POST /api/agents/<id>/resume`).
 - „Vorher“ messen: `git checkout <commit> -- ui/src` (UI lädt live) oder Server auf altem Stand neu starten. Achtung: neue Dateien bleiben dabei liegen.
