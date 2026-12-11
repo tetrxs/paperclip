@@ -15,8 +15,8 @@ Für eine Paperclip-Installation per npm (`~/.paperclip/cli/installs/npm/<versio
    ```bash
    sh src/webscale/ops/deploy.sh /root/paperclip-build
    ```
-   Bricht ab, solange Läufe aktiv sind. Sichert vorher alles unter `/root/paperclip-deploys/<zeit>/` und startet Paperclip neu. Der Neustart beendet den Wartungsmodus, wartende Läufe starten.
-4. **Prüfen:** `curl -s localhost:3100/api/health`, eine Aufgabe öffnen, Tasks-Seite.
+   Bricht ab, solange Läufe aktiv sind. Sichert vorher alles unter `/root/paperclip-deploys/<zeit>/` und startet Paperclip neu. Ab dem Stand mit G1 Stufe A bleibt der Wartungsmodus über den Neustart an (gespeichert in `task-drain.json` im Instanzordner). Erst wenn das Prüfen in Schritt 4 passt, im Banner "End maintenance mode" klicken; dann starten die wartenden Läufe. Vor diesem Stand beendet der Neustart den Wartungsmodus sofort.
+4. **Prüfen:** `curl -s localhost:3100/api/health`, eine Aufgabe öffnen, Tasks-Seite. Danach den Wartungsmodus beenden.
 5. **Zurückdrehen**, falls nötig:
    ```bash
    sh src/webscale/ops/rollback.sh /root/paperclip-deploys/<zeit>
