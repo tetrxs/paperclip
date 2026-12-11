@@ -1,12 +1,15 @@
 import type { Db } from "@paperclipai/db";
+import { createAnswerStore, createSentMessageStore, type AnswerStoreDeps } from "./adapters/answers-postgres.js";
 import { createBoardNotifyStore } from "./adapters/postgres.js";
 import { sendDiscordDirectMessage } from "./adapters/discord.js";
 import type { BoardNotifyPorts } from "./application/ports.js";
+import { createHandleAnswers } from "./application/answers.js";
 import { createHandleNotifyEvent } from "./application/use-cases.js";
 import type { DomainEventLike } from "./domain/classify.js";
 
 export { NOTIFY_KINDS, type NotifyKind } from "./domain/classify.js";
 export { createBoardNotifyStore } from "./adapters/postgres.js";
+export type { ButtonInput, ReplyInput } from "./application/answers.js";
 
 export interface BoardNotifyHost {
   log(level: "info" | "warn", message: string, fields: Record<string, unknown>): void;
@@ -33,13 +36,35 @@ export function createBoardNotify(db: Db, host: BoardNotifyHost, deps: BoardNoti
     readPreferences: store.readPreferences,
     resolveTarget: store.resolveTarget,
     readContext: store.readContext,
-    send: deps.send ?? (async (target, text) => {
+    send: deps.send ?? (async (target, text, options) => {
       const botToken = await store.botToken(target.endpointId);
-      await sendDiscordDirectMessage({ botToken, recipientId: target.externalUserId, content: text });
+      return sendDiscordDirectMessage({ botToken, recipientId: target.externalUserId, content: text, buttons: options?.buttons });
     }),
+    recordSent: createSentMessageStore(db).recordSent,
     log: host.log,
     now: deps.now ?? Date.now,
     baseUrl: host.baseUrl,
   });
   return { onDomainEvent: (event: DomainEventLike) => handle(event) };
+}
+
+/**
+ * The way back: a reply to a notice becomes the person's comment in the task,
+ * and an answer button answers the question. The chat service calls it before
+ * its own handling and stops when it returns true.
+ */
+export function createBoardNotifyAnswers(
+  db: Db,
+  deps: AnswerStoreDeps & { tell?: (endpointId: string, externalUserId: string, text: string) => Promise<void> },
+) {
+  const store = createAnswerStore(db, deps);
+  const notifyStore = createBoardNotifyStore(db);
+  return createHandleAnswers({
+    ...store,
+    tell: deps.tell ?? (async (endpointId, externalUserId, text) => {
+      const botToken = await notifyStore.botToken(endpointId);
+      await sendDiscordDirectMessage({ botToken, recipientId: externalUserId, content: text });
+    }),
+    log: deps.log,
+  });
 }

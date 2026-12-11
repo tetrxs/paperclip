@@ -1,4 +1,5 @@
 import { classifyNotifyEvent, type DomainEventLike, type NotifyEvent } from "../domain/classify.js";
+import { encodeAnswerButton } from "../domain/answers.js";
 import { buildNotifyMessage } from "../domain/message.js";
 import type { BoardNotifyPorts } from "./ports.js";
 
@@ -49,7 +50,25 @@ export function createHandleNotifyEvent(ports: BoardNotifyPorts) {
     if (!target) return;
     const context = await ports.readContext(notify);
     const text = buildNotifyMessage(notify, { ...context, baseUrl: ports.baseUrl, bundledCount });
-    await ports.send(target, text);
+    const answers = notify.kind === "question_open" ? context.answers ?? [] : [];
+    const buttons = answers.map((answer, index) => ({ customId: encodeAnswerButton(notify.entityId, index), label: answer.label }));
+    const sent = await ports.send(target, text, buttons.length > 0 ? { buttons } : undefined);
+    if (sent?.messageId && ports.recordSent) {
+      await ports.recordSent({
+        companyId: notify.companyId,
+        endpointId: target.endpointId,
+        recipientUserId: userId,
+        providerChannelId: sent.channelId,
+        providerMessageId: sent.messageId,
+        kind: notify.kind,
+        issueId: notify.issueId,
+        interactionId: notify.kind === "question_open" ? notify.entityId : null,
+        optionIds: answers.map((answer) => answer.optionId),
+      }).catch((error) => ports.log("warn", "sent board notification not kept for answers", {
+        entityId: notify.entityId,
+        detail: error instanceof Error ? error.message : String(error),
+      }));
+    }
     ports.log("info", "board notification delivered", { kind: notify.kind, entityId: notify.entityId, channel: target.channel });
   }
 

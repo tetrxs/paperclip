@@ -77,6 +77,7 @@ import { createPhotonSetupInspection } from "./chat-channels/imessage-photon/set
 import { createChatSdkStatePersistence } from "./chat-channels/sdk-state.js";
 export { createChatSdkStatePersistence } from "./chat-channels/sdk-state.js";
 import { createChatInteractionCallbacks } from "./chat-channels/interactions/callbacks.js";
+import { createBoardNotifyAnswers } from "../modules/board-notify/index.js";
 import { createChatInteractionContinuations } from "./chat-channels/interactions/continuations.js";
 import { createGitHubInstallationLifecycle } from "./chat-channels/github/installation-lifecycle.js";
 import { githubChatReviewService } from "./chat-github-reviews.js";
@@ -576,6 +577,28 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
       options.heartbeat as QuestionResponseDeliveryServiceOptions["heartbeat"],
     resolveNativeQuestion: options.resolveNativeQuestion,
   });
+  // Webscale (G2): answers to the board notifier's DMs go back into the task.
+  const boardNotifyAnswers = createBoardNotifyAnswers(db, {
+    wakeup: (agentId, wakeOptions) => options.heartbeat.wakeup(agentId, wakeOptions as Parameters<typeof options.heartbeat.wakeup>[1]),
+    deliverQuestionResponse: (interactionId) => questionResponses.deliver(interactionId),
+    log: (level, message, fields) => logger[level](fields, message),
+  });
+  async function answerBoardNotifyReply(endpoint: EndpointRow, thread: Thread, message: Message): Promise<boolean> {
+    if (endpoint.provider !== "discord" || !thread.id.startsWith("discord:@me:")) return false;
+    const reference = (message.raw as { message_reference?: { message_id?: unknown } } | null)?.message_reference;
+    const replyToMessageId = typeof reference?.message_id === "string" ? reference.message_id : null;
+    if (!replyToMessageId) return false;
+    const principal = await ensurePrincipal(endpoint, message.author, message.raw);
+    const userId = principal.linkedDenied || principal.principal.kind !== "user" || principal.principal.isBot ? null : principal.userId ?? null;
+    return boardNotifyAnswers.reply({
+      endpointId: endpoint.id,
+      externalUserId: message.author.userId,
+      userId,
+      messageId: message.id,
+      replyToMessageId,
+      text: message.text ?? "",
+    });
+  }
   const backgroundMessageTasks = new Set<Promise<void>>();
   const scheduledConversationDrains = new Map<string, number>();
   const liveInboundMessages = new Map<string, LiveInboundMessage>();
@@ -1494,6 +1517,7 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
       message.author.isSystem
     )
       return;
+    if (await answerBoardNotifyReply(endpoint, thread, message)) return;
     // One provider message can match both a mention handler and the catch-all
     // new-message handler. The trigger is policy metadata, not provider event
     // identity, so it must not defeat durable deduplication.
@@ -3553,7 +3577,7 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
     requireCurrentExternalActionAuthorization, isExternalActionAuthorizationChange,
     recordCurrentMicrosoftTeamsRoute, lockTelegramCallbackNoticeAuthority, stageProviderEffect,
     scheduleProviderEffect, invalidateRuntime, redactError, persistence, questionResponses,
-    scheduleMessageProcessing, processPendingPublications,
+    scheduleMessageProcessing, processPendingPublications, boardNotifyAnswers,
     get confirmationResolutionPersistBarrier() { return options.confirmationResolutionPersistBarrier; },
     get questionFormOpenAuthorizationBarrier() { return options.questionFormOpenAuthorizationBarrier; },
     get questionResolutionPersistBarrier() { return options.questionResolutionPersistBarrier; },
