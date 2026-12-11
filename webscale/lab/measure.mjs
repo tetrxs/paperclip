@@ -3,7 +3,7 @@
 // Usage: node webscale/lab/measure.mjs <scenario> [--count N] [--timeout 300] [--label text] [--hold-approvals]
 // --hold-approvals leaves approvals pending (nobody answers) and stops once every task waits or is done.
 // Scenarios: einfach, pruefung, leitung, freigabe, social, code, chips, blockiert, absturz,
-//   mix, ergebnisse (social and code), meldungen (einfach, freigabe, blockiert, absturz)
+//   mix, ergebnisse (social and code), medien (images in two versions, PDF, video, screenshot), meldungen (einfach, freigabe, blockiert, absturz)
 // Writes a JSON result to $LAB_HOME/results/<label>-<scenario>-<time>.json and prints a summary.
 
 import fs from "node:fs";
@@ -120,6 +120,22 @@ const SCENARIOS = {
         { workProduct: { type: "pull_request", provider: "github", title: "Fix login redirect", url: "https://github.com/example/app/pull/7",
           metadata: { repo: "example/app", number: 7, baseRef: "main", headRef: "fix/login", additions: 120, deletions: 30, changedFiles: 4, state: "open", draft: false } } },
         { status: "done", comment: "PR ist offen, Tests grün." },
+      ],
+    },
+  }),
+  medien: () => ({
+    assignee: "Mia",
+    title: "Kampagnenmaterial",
+    lab: {
+      Mia: [
+        { text: "Ich baue das Banner, den Bericht und einen kurzen Clip." },
+        { tool: "Bash", input: { command: "npx playwright screenshot http://localhost:5173/dashboard screenshot-dashboard.png" }, output: "Capturing screenshot into screenshot-dashboard.png" },
+        { attachment: { file: "screenshot-dashboard.png", contentType: "image/png" } },
+        { attachment: { file: "banner-v1.png", contentType: "image/png" } },
+        { attachment: { file: "banner-v2.png", contentType: "image/png" } },
+        { attachment: { file: "bericht.pdf", contentType: "application/pdf" } },
+        { attachment: { file: "clip.mp4", contentType: "video/mp4" } },
+        { status: "done", comment: "Banner in zwei Fassungen, Monatsbericht als PDF und ein Clip sind angehängt." },
       ],
     },
   }),

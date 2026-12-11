@@ -23,6 +23,7 @@
 //   {"ask": "question"}   asks the person to confirm (a pending thread interaction)
 //   {"document": {"key": "draft", "title": "...", "body": "markdown"}}
 //   {"attachment": {"name": "post.png", "contentType": "image/png", "text": "file body"}}
+//   {"attachment": {"file": "bericht.pdf", "contentType": "application/pdf"}}   (real bytes from fixtures/)
 //   {"workProduct": {"type": "pull_request", "provider": "github", "title": "...", "url": "...", "metadata": {...}}}
 //   {"ifNoChildren": [steps]}, {"ifChildrenDone": [steps]}, {"ifApproved": [steps]},
 //   {"ifNoApproval": [steps]}
@@ -110,7 +111,9 @@ async function apiTool(method, path, body) {
 async function uploadAttachment(issue, a) {
   const form = new FormData();
   const type = a.contentType ?? "text/plain";
-  form.append("file", new Blob([a.text ?? "lab"], { type }), a.name ?? "file.txt");
+  // `file` names a fixture under webscale/lab/fixtures/, so media scenarios upload real bytes.
+  const bytes = a.file ? fs.readFileSync(new URL(`./fixtures/${a.file}`, import.meta.url)) : (a.text ?? "lab");
+  form.append("file", new Blob([bytes], { type }), a.name ?? a.file ?? "file.txt");
   const res = await fetch(`${api}/api/companies/${companyId}/issues/${issue.id}/attachments`, {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "x-paperclip-run-id": runId },
