@@ -7,7 +7,6 @@ import { instanceSettingsApi } from "@/api/instanceSettings";
 import { useAgentChatNavigation } from "@/hooks/useAgentChatNavigation";
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
 import { useRecentTasks } from "@/hooks/useRecentTasks";
-import { useRecentTaskOpenWarmup } from "@/hooks/useRecentTaskOpenWarmup";
 import { projectPinKey, usePinnedNavigation } from "@/hooks/usePinnedNavigation";
 import { useDialogActions } from "@/context/DialogContext";
 import { useSidebar } from "@/context/SidebarContext";
@@ -25,6 +24,7 @@ import { TruncatedTextMarqueeProvider } from "./TruncatedText";
 import { useScrollbarWhileScrolling } from "./side-panel/use-scrollbar-while-scrolling";
 import { Flyout, FlyoutContent, FlyoutTrigger, FlyoutAppearanceProvider } from "./ui/flyout";
 import { Button } from "./ui/button";
+import { Badge } from "./ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { StatusIcon } from "./StatusIcon";
 import { taskStatusIconProps } from "@/lib/task-status-presentation";
@@ -34,24 +34,11 @@ import { PinnedNavigationList, type PinnedNavigationItem } from "./PinnedNavigat
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { NavigationPinButton, type PinControls } from "./NavigationPinButton";
 import { SidebarProjectTasks } from "./SidebarProjectTasks";
+import { coordinatorMoreDestinations, coordinatorPrimaryDestinations } from "@/lib/coordinator-navigation";
 
-const NO_RECENT_TASKS: never[] = [];
 const TASK_PIN_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const taskPinKey = (companyId: string, id: string) => `task:${companyId}:${id}`;
 
-const moreDestinations = [
-  { label: "Search", to: "/search", icon: Search },
-  { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
-  { label: "Control room", to: "/control-room", icon: MonitorDot },
-  { label: "Projects", to: "/projects", icon: Folder },
-  { label: "Routines", to: "/routines", icon: Repeat },
-  { label: "Artifacts", to: "/artifacts", icon: Boxes },
-  { label: "Agents", to: "/agents/all", icon: Network },
-  { label: "Skills", to: "/skills", icon: Boxes },
-  { label: "Plugins", to: "/apps", icon: Unplug },
-  { label: "Audit", to: "/activity", icon: History },
-  { label: "Settings", to: "/settings", icon: Settings },
-] as const;
 
 export function buildPinnedNavigationItems(
   pins: readonly string[],
@@ -97,7 +84,7 @@ function RecentTaskPinRow({ task, pins }: { task: RecentTaskLink; pins: PinContr
   </RecentPinRow>;
 }
 
-function RecentNavigationList({ children }: { children: ReactNode }) {
+function RecentNavigationList({ children, label }: { children: ReactNode; label: string }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const handleScroll = useScrollbarWhileScrolling();
@@ -115,7 +102,7 @@ function RecentNavigationList({ children }: { children: ReactNode }) {
     if (contentRef.current) observer?.observe(contentRef.current);
     return () => { viewport.removeEventListener("scroll", measure); observer?.disconnect(); };
   }, []);
-  return <div ref={scrollRef} className="design-sidebar-recent-list scrollbar-while-scrolling" onScroll={handleScroll} role="region" aria-label="Recents" tabIndex={0}>
+  return <div ref={scrollRef} className="design-sidebar-recent-list scrollbar-while-scrolling" onScroll={handleScroll} role="region" aria-label={label} tabIndex={0}>
     <div ref={contentRef} className="design-sidebar-recent-content">{children}</div>
   </div>;
 }
@@ -139,23 +126,19 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
     queryKey: queryKeys.instance.experimentalSettings,
     queryFn: () => instanceSettingsApi.getExperimental(),
   });
-  // Responsibilities (experimental) is home, named Dashboard, and leads Chat,
-  // Tasks and Inbox. The classic dashboard leaves More: one Dashboard at a time.
+  // Responsibilities (experimental) is home and takes the Dashboard entry;
+  // More never shows a second Dashboard.
   const { enabled: responsibilitiesHome } = useResponsibilitiesEnabled();
-  const destinations = useMemo(() => {
-    const base = responsibilitiesHome
-      ? moreDestinations.filter((item) => item.to !== "/dashboard")
-      : moreDestinations;
-    return experimental?.enableCases ? [...base, { label: "Cases", to: "/cases", icon: Boxes }] : base;
-  }, [experimental?.enableCases, responsibilitiesHome]);
+  const primaryDestinations = useMemo(() => coordinatorPrimaryDestinations({ responsibilitiesHome }), [responsibilitiesHome]);
+  const moreGroups = useMemo(() => coordinatorMoreDestinations({ responsibilitiesHome, cases: experimental?.enableCases === true }),
+    [experimental?.enableCases, responsibilitiesHome]);
+  const destinations = useMemo(() => [...primaryDestinations, ...moreGroups.flat()], [primaryDestinations, moreGroups]);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [recentsOpen, setRecentsOpen] = useState(true);
+  const [projectsOpen, setProjectsOpen] = useState(true);
   const moreContentRef = useRef<HTMLDivElement>(null);
-  const { entries: recentTasks, pinnedTasks } = useRecentTasks({ companyId, userId, pinnedTaskIds });
+  // Recent tasks are still read for pinned task rows; the Recents list itself is replaced by Projects.
+  const { pinnedTasks } = useRecentTasks({ companyId, userId, pinnedTaskIds });
   const { isMobile, setSidebarOpen } = useSidebar();
-  // Warm opens only while the Recents list is on screen.
-  const location = useLocation();
-  useRecentTaskOpenWarmup({ companyId, userId, tasks: session.isSuccess ? recentTasks : NO_RECENT_TASKS, navigationKey: location.pathname });
   const { openNewIssue } = useDialogActions();
   const attentionCount = useCoordinatorAttentionCount(companyId);
   // Inbox mixes approvals with other decisions; waiting approvals get their own row.
@@ -163,31 +146,7 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
   const { data: projects } = useQuery({ ...companyProjectsQuery(companyId!), enabled: !!companyId });
   const orderedPins = useMemo(() => buildPinnedNavigationItems(pinnedNavigation.pins, agents.data ?? [], destinations,
     pinnedTasks, session.isSuccess ? projects : undefined), [pinnedNavigation.pins, agents.data, destinations, pinnedTasks, projects, session.isSuccess]);
-  // Only project IDs and visit times are kept in memory. Labels and task lists
-  // always come from the authorized API, scoped to the current person/company.
   const scope = `${companyId}:${userId}`;
-  const [projectVisits, setProjectVisits] = useState<{ scope: string; entries: Record<string, number> }>({ scope, entries: {} });
-  useEffect(() => {
-    const ref = location.pathname.match(/\/projects\/([^/]+)/)?.[1];
-    const project = projects?.find(item => item.id === ref || projectRouteRef(item) === ref);
-    if (!project) return;
-    setProjectVisits(previous => ({ scope, entries: { ...(previous.scope === scope ? previous.entries : {}), [project.id]: Date.now() } }));
-  }, [location.pathname, projects, scope]);
-  const recents = useMemo(() => {
-    const roster = new Map((agents.data ?? []).map(agent => [agent.id, agent]));
-    const taskRows = recentTasks.map(task => ({ kind: "task" as const, id: task.id, time: task.recordedAt, task }));
-    const chatRows = (chats.data ?? []).flatMap(chat => {
-      const agent = chat.conversationAgentId ? roster.get(chat.conversationAgentId) : null;
-      return agent ? [{ kind: "chat" as const, id: chat.id, time: new Date(chat.updatedAt).getTime(), agent }] : [];
-    });
-    const projectRows = (projects ?? []).flatMap(project => projectVisits.scope === scope && projectVisits.entries[project.id]
-      ? [{ kind: "project" as const, id: project.id, time: projectVisits.entries[project.id]!, project }] : []);
-    return [...taskRows, ...chatRows, ...projectRows].sort((a, b) => b.time - a.time);
-  }, [agents.data, chats.data, recentTasks, projects, projectVisits, scope]);
-  const newTaskButton = <Button type="button" variant="ghost" className="design-sidebar-new-task rounded-lg" aria-label="New task" onClick={() => openNewIssue()}>
-    <SquarePen aria-hidden />
-    <span className="truncate">New task</span>
-  </Button>;
   return <FlyoutAppearanceProvider><TruncatedTextMarqueeProvider><aside className="coordinator-sidebar design-sidebar w-full">
     <div className="design-sidebar-brand">
       <SidebarCompanyMenu showChevron={false} />
@@ -195,48 +154,48 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
     </div>
     <nav className="design-sidebar-navigation" aria-label="Workspace navigation">
       <div className="design-sidebar-primary">
-        {newTaskButton}
         <div className="design-sidebar-primary my-2">
-          {responsibilitiesHome && <SidebarNavItem className="design-sidebar-item" to="/responsibilities" label="Dashboard" icon={Compass} />}
-          <SidebarNavItem className="design-sidebar-item" to="/chats" label="Chat" icon={MessageCircle} badge={unreadChatCount} badgeLabel="unread chats" />
-          <div className="group/coordinator-new relative">
-            <SidebarNavItem to="/issues" label="Tasks" icon={CircleCheck} className="design-sidebar-item pr-9" />
-            <button type="button" aria-label="New task" title="New task" onClick={() => openNewIssue()}
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground opacity-0 transition-opacity group-hover/coordinator-new:opacity-100 group-focus-within/coordinator-new:opacity-100 pointer-coarse:opacity-100 hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"><Plus className="size-4" /></button>
-          </div>
-          <SidebarNavItem className="design-sidebar-item" to="/decisions" label="Inbox" icon={Inbox} badge={attentionCount} badgeLabel="decisions" />
+          {primaryDestinations.map(({ label, to, icon }) => to === "/issues"
+            ? <div key={to} className="group/coordinator-new relative">
+                <SidebarNavItem to={to} label={label} icon={icon} className="design-sidebar-item pr-9" />
+                <button type="button" aria-label="New task" title="New task" onClick={() => openNewIssue()}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground opacity-0 transition-opacity group-hover/coordinator-new:opacity-100 group-focus-within/coordinator-new:opacity-100 pointer-coarse:opacity-100 hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"><Plus className="size-4" /></button>
+              </div>
+            : to === "/decisions"
+              ? <SidebarNavItem key={to} className="design-sidebar-item" to={to} label={label} icon={icon} badge={attentionCount} badgeLabel="decisions" />
+              : <SidebarNavItem key={to} className="design-sidebar-item" to={to} label={label} icon={icon} />)}
           {approvalsNav && <SidebarNavItem className="design-sidebar-item" icon={Hand} {...approvalsNav} />}
           {orderedPins.length > 0 && <PinnedNavigationList key={`${companyId}:${userId}`} items={orderedPins} userId={userId} onReorder={pinnedNavigation.reorder} onUnpin={pinnedNavigation.toggle} />}
         </div>
         <Flyout open={moreOpen} onOpenChange={setMoreOpen}>
-          <FlyoutTrigger asChild><button type="button" aria-label="More workspace pages" className="design-sidebar-item flex w-auto items-center gap-2.5 rounded-lg py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring"><MoreHorizontal className="size-4 shrink-0" /><span>More</span></button></FlyoutTrigger>
+          <FlyoutTrigger asChild><button type="button" aria-label="More workspace pages" className="design-sidebar-item flex w-auto items-center gap-2.5 rounded-lg py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring">
+            <MoreHorizontal className="size-4 shrink-0" /><span className="flex-1">More</span>
+            {unreadChatCount > 0 && <Badge variant="ghost" aria-label={`${unreadChatCount} unread chats`} className="ml-auto px-1.5 leading-none bg-primary text-primary-foreground">{unreadChatCount}</Badge>}
+          </button></FlyoutTrigger>
           <FlyoutContent ref={moreContentRef} tabIndex={-1} onOpenAutoFocus={(event) => { event.preventDefault(); moreContentRef.current?.focus(); }} side={isMobile ? "bottom" : "right"} align="start" className="w-56 p-1" aria-label="More workspace pages">
-            {destinations.map(({ label, to, icon: Icon }, index) => <div key={to}>
-                {index === 6 || index === 10 ? <div role="separator" className="my-1 border-t border-border" /> : null}
-                <div className="group/navigation-pin relative flex items-center rounded-sm transition-colors hover:bg-accent">
-                  <Link to={to} onClick={() => { setMoreOpen(false); if (isMobile) setSidebarOpen(false); }} className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 pr-10 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    <Icon className="size-4 shrink-0 text-muted-foreground" />{label}
-                  </Link>
-                  <NavigationPinButton pinKey={to} label={label} pins={pinnedNavigation} className="absolute right-0.5 top-1/2 size-8 -translate-y-1/2 rounded-sm opacity-0 transition-opacity group-hover/navigation-pin:opacity-100 group-focus-within/navigation-pin:opacity-100 pointer-coarse:opacity-100" />
-                </div>
+            {moreGroups.map((group, groupIndex) => <div key={group[0]?.to ?? groupIndex}>
+              {groupIndex > 0 ? <div role="separator" className="my-1 border-t border-border" /> : null}
+              {group.map(({ label, to, icon: Icon }) => <div key={to} className="group/navigation-pin relative flex items-center rounded-sm transition-colors hover:bg-accent">
+                <Link to={to} onClick={() => { setMoreOpen(false); if (isMobile) setSidebarOpen(false); }} className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 pr-10 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <Icon className="size-4 shrink-0 text-muted-foreground" /><span className="flex-1">{label}</span>
+                  {to === "/chats" && unreadChatCount > 0 ? <span className="text-xs text-muted-foreground">{unreadChatCount}</span> : null}
+                </Link>
+                <NavigationPinButton pinKey={to} label={label} pins={pinnedNavigation} className="absolute right-0.5 top-1/2 size-8 -translate-y-1/2 rounded-sm opacity-0 transition-opacity group-hover/navigation-pin:opacity-100 group-focus-within/navigation-pin:opacity-100 pointer-coarse:opacity-100" />
               </div>)}
+            </div>)}
           </FlyoutContent>
         </Flyout>
       </div>
       {pinnedNavigation.error && <p role="alert" className="px-4 py-2 text-xs text-destructive">{pinnedNavigation.error}</p>}
-      {session.isSuccess && recents.length > 0 && <div className="design-sidebar-recents"><SidebarSection label="Recents" collapsible={{ open: recentsOpen, onOpenChange: setRecentsOpen }}>
-        <RecentNavigationList>
-        {recents.map(item => item.kind === "task"
-          ? <RecentTaskPinRow key={`${scope}:${item.id}`} task={item.task} pins={pinnedNavigation} />
-          : item.kind === "chat"
-            ? <RecentPinRow key={item.id} pinKey={agentChatPinKey(item.agent.companyId, item.agent.id)} label={item.agent.name} pins={pinnedNavigation}>
-                <SidebarNavItem className="design-sidebar-item" to={`/chats/${encodeURIComponent(agentRouteRef(item.agent))}`} label={item.agent.name} iconNode={<AgentAvatar agent={item.agent} size={16} />} />
-              </RecentPinRow>
-            : <SidebarProjectTasks key={`${scope}:${item.id}`} project={item.project} userId={userId}
-                renderTask={task => <RecentTaskPinRow task={task} pins={pinnedNavigation} />}
-                renderRow={toggle => <RecentPinRow pinKey={projectPinKey(item.project)} label={item.project.name} pins={pinnedNavigation}>
-                  {toggle}
-                </RecentPinRow>} />)}
+      {session.isSuccess && projects && <div className="design-sidebar-recents"><SidebarSection label="Projects" collapsible={{ open: projectsOpen, onOpenChange: setProjectsOpen }}>
+        <RecentNavigationList label="Projects">
+        {projects.length === 0
+          ? <Link to="/projects" className="design-sidebar-item block rounded-lg py-1.5 text-sm text-muted-foreground hover:text-foreground">Create a project</Link>
+          : projects.map(project => <SidebarProjectTasks key={`${scope}:${project.id}`} project={project} userId={userId}
+              renderTask={task => <RecentTaskPinRow task={task} pins={pinnedNavigation} />}
+              renderRow={toggle => <RecentPinRow pinKey={projectPinKey(project)} label={project.name} pins={pinnedNavigation}>
+                {toggle}
+              </RecentPinRow>} />)}
         </RecentNavigationList>
       </SidebarSection></div>}
       {children}

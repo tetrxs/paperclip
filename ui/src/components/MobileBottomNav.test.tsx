@@ -73,4 +73,17 @@ describe("MobileBottomNav", () => {
     expect(badge?.className).toContain("left-3");
     expect(badge?.className).not.toContain("-right-2");
   });
+
+  it("shows the same fixed entries as the coordinator sidebar: Dashboard, Tasks, Inbox, then New task", () => {
+    root = createRoot(container);
+    flushSync(() => {
+      root!.render(
+        <MemoryRouter initialEntries={["/PAP/issues"]}>
+          <MobileBottomNav visible />
+        </MemoryRouter>,
+      );
+    });
+    const labels = [...container.querySelectorAll("nav a, nav button")].map((el) => el.textContent?.replace(/\d+/g, "").trim());
+    expect(labels).toEqual(["Dashboard", "Tasks", "Inbox", "New task"]);
+  });
 });
