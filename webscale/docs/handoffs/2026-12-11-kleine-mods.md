@@ -1,4 +1,4 @@
-# Übergabe 2026-12-11: Labor, kleine Mods K2 bis K8, mittlere Mods M1 bis M5, G1 und G2
+# Übergabe 2026-12-11: Labor, kleine Mods K2 bis K8, mittlere Mods M1 bis M8, G1 und G2
 
 ## Was gemacht wurde
 
@@ -43,7 +43,13 @@ Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `-m1-leitsta
 | B Antworten zurück in die Aufgabe | `41883c906` | Antwort auf eine DM landet als Kommentar des Menschen in der ursprünglichen Aufgabe und weckt den Agenten (vorher: keine Verbindung zur Aufgabe), Auswahlfragen haben Knöpfe und sind mit einem Klick beantwortet, gleiche Prüfung wie in der Weboberfläche, jede DM steht in `board_notify_messages` |
 | D Agenten untereinander | `e3027e1a8` | Fragekarte an einen anderen Agenten wird beantwortet (vorher: dessen Lauf abgebrochen, Frage blieb offen), fertig nach 3,6 s; Antwort auf eine Erwähnung weckt sofort, fertig nach 3,2 s statt 17 bis 32 s; Unteraufgabe 3,2 s; Erwähnungsschleife wird weiter gestoppt |
 
-Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-leiter-einfrieren.md`, `-g2a-nachrichten.md`, `-g2b-antworten.md`, `-g2d-agenten-untereinander.md`.
+| Oberfläche | Merge | Ergebnis |
+|---|---|---|
+| M6 Navigation | `e4a5397c1` | Oben nur Dashboard, Tasks, Inbox; kein "New task" oben links; Chat unter More; "Projects" mit Aufgaben in Statusfarbe statt Recents. Dashboard 1 statt 2 Klicks, Aufgabe im Projekt 2 statt 4, Chat 2 statt 1, 99 statt 102 Anfragen |
+| M7 ein Eingang | `ffbbb0f5f` | Zeile "Approvals" weg, Freigabelisten führen in die Inbox, Freigabe an 1 statt 2 Orten; Ergebnis- und Problem-Meldungen der Agenten als "From your agents" (vorher nirgends außer in der Aufgabe), ohne Zähler, ausblendbar bis zur nächsten Meldung |
+| M8 Dashboard | `d277b321d` | Festes Dashboard mit Needs you, Running now, Finished this week, Stuck, Projects, Costs; vier Vorlagen oben rechts; beantwortet 4 von 4 Tagesfragen (vorher 2), 97 statt 160 Anfragen; Agenten-Dashboards geparkt unter More, Startseite bleibt Dashboard |
+
+Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-leiter-einfrieren.md`, `-g2a-nachrichten.md`, `-g2b-antworten.md`, `-g2d-agenten-untereinander.md`, `-m6-navigation.md`, `-m7-ein-eingang.md`, `-m8-dashboard.md`.
 
 ## Entscheidungen, die ich getroffen habe
 
@@ -84,6 +90,10 @@ Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-lei
 
 In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation auf blockiert ohne Domain-Ereignis (K7), Wartungsmodus über Neustart (G1 A), Sitzung eines gestoppten Laufs geht verloren, Claude-Adapter gibt bei Abbruch keine Sitzung zurück, Wiederherstellung blockiert die Aufgabe eines gerade pausierten Agenten (G1 B), Fragekarte an einen Agenten wird nie beantwortet, vor dem Start abgebrochene Reparatur sperrt die Aufgabe (G2 D).
 
+- M6 bis M8 gelten für die Coordinator-Oberfläche. Die klassische Oberfläche behält ihre Seitenleiste, die Approvals-Liste und das alte Dashboard.
+- M7: Meldungen der Agenten zählen nicht im Inbox-Zähler, weil sie keine Entscheidung verlangen. Ausblenden nutzt die vorhandenen Inbox-Dismissals mit dem Schlüssel `update:<Aufgabe>`, keine Schemaänderung.
+- M8: Agenten-Dashboards parken heißt: `resolveCompanyHomePath` gibt immer `/dashboard` zurück, der vorhandene Schalter `enableResponsibilities` blendet nur noch "Agent dashboards" unter More ein. Das gilt auch für die klassische Oberfläche (dort ist die Startseite mit Schalter jetzt ebenfalls das Dashboard). Vorlagen im Browser, nicht pro Person gespeichert.
+
 ## Was offen bleibt
 
 - M5: "is on it" bleibt bis 15 Minuten stehen, wenn der Agent nie antwortet; danach kommen die Knöpfe ohne Hinweis zurück. Mit echtem Claude-Agent noch nicht gemessen. Leiste nur im Chat, nicht auf der Board-Karte.
@@ -91,7 +101,8 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 - M3: Laborszenarien für Budget und Monitor fehlen.
 - G1: sichere Stelle für laufende Werkzeuge (120 s) braucht einen Adapter-Haken.
 - G2: Stufe C (bevorzugter Kanal, Ruhezeiten) ist zurückgestellt. Mail und Chat in Paperclip sind gestrichen, Vincent hatte sie nie verlangt. Takt und Bündel leben bisher nur im Speicher.
-- Reihenfolge laut Vincent ("joo passt so"): als Nächstes M6 bis M8, dann das Konzept für G3 mit Laborversuchen, dann auf sein Ok warten.
+- Reihenfolge laut Vincent ("joo passt so"): M6 bis M8 sind fertig. Als Nächstes das Konzept für G3 mit Laborversuchen, dann auf sein Ok warten.
+- M8: "Finished this week" zählt erledigte Aufgaben; die Wörter der Vorlage ("posts", "items") sind nur Beschriftung. Eigene Ergebnisarten aus K4 könnten das später genauer machen.
 - Vincents Nachricht vom 2026-12-11 abends: M6 Navigation (drei feste Punkte, kein "New task", Projekte statt Recents), M7 ein Eingang, M8 globales Dashboard mit Voreinstellungen und geparkten Agenten-Dashboards, G3 Verbund zwischen Paperclip-Servern (erst Konzept und Laborversuche). Alles in `webscale/docs/ideen.md`. Erst die laufenden Sachen fertig machen.
 - K7: Wiederholung bei gescheiterter DM, Entprellung übersteht keinen Neustart.
 
@@ -107,4 +118,5 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 - G2 D prüfen: `agentchat.mjs [--only zuarbeit,unteraufgabe,frage,pingpong]` (siehe Labor-README).
 - Das M3-Szenario `waiting.mjs` pausiert Paul. Für M2 habe ich ihn wieder aufgenommen. Wer `waiting.mjs` neu laufen lässt, muss ihn danach wieder aufnehmen (`POST /api/agents/<id>/resume`).
 - „Vorher“ messen: `git checkout <commit> -- ui/src` (UI lädt live) oder Server auf altem Stand neu starten. Achtung: neue Dateien bleiben dabei liegen.
+- M7 prüfen: `inboxcheck.mjs [--seed 2] [--width 390]`. M8 prüfen: `dashcheck.mjs [--preset admin] [--width 390]` und `dashpark.mjs` (schaltet Responsibilities für den Lauf an und danach wieder aus).
 - M5 prüfen: `measure.mjs aktionen`, dann `resultcardcheck.mjs --task LAB-… --act merge`. Eine Aktion verbraucht die Aufgabe (danach kein Knopf mehr), also für jede Messung frische Aufgaben anlegen.
