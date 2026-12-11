@@ -3793,6 +3793,47 @@ span.paperclip-mention-chip[data-mention-kind="external-object"] {
   --agent-cap-v1-muted-dream-b: #44464a;
 }
 
+/* Agent accent (dot, border, name), one per avatar palette. Text-safe on the
+   page background in both themes; checked by ui/src/lib/agent-accent.test.ts. */
+:root {
+  --agent-accent-bubblegum-sky: #007bc3;
+  --agent-accent-pink-lemonade: #d1007d;
+  --agent-accent-orchid-peach: #b000d4;
+  --agent-accent-coral-mint: #c9440e;
+  --agent-accent-lime-lagoon: #2b7a00;
+  --agent-accent-arctic-blue: #0050c8;
+  --agent-accent-solar-flare: #d70b0b;
+  --agent-accent-violet-ember: #5252e8;
+  --agent-accent-deep-tide: #003d60;
+  --agent-accent-coral-current: #00788a;
+  --agent-accent-golden-hour: #8a6400;
+  --agent-accent-tangerine-cobalt: #a74b00;
+  --agent-accent-electric-grove: #1f7a3a;
+  --agent-accent-flamingo-jade: #c2185b;
+  --agent-accent-cherry-pop: #8f0f32;
+  --agent-accent-turquoise-cherry: #006b61;
+  --agent-accent-ultraviolet-tide: #6a12bd;
+}
+.dark {
+  --agent-accent-bubblegum-sky: #8bd4ff;
+  --agent-accent-pink-lemonade: #ff4db8;
+  --agent-accent-orchid-peach: #e771ff;
+  --agent-accent-coral-mint: #ff8a5c;
+  --agent-accent-lime-lagoon: #9cf07c;
+  --agent-accent-arctic-blue: #6ea8ff;
+  --agent-accent-solar-flare: #ff5050;
+  --agent-accent-violet-ember: #9a9aff;
+  --agent-accent-deep-tide: #2fa8e0;
+  --agent-accent-coral-current: #26e2ff;
+  --agent-accent-golden-hour: #ffcd4f;
+  --agent-accent-tangerine-cobalt: #ffa53d;
+  --agent-accent-electric-grove: #2ed38f;
+  --agent-accent-flamingo-jade: #ff79b0;
+  --agent-accent-cherry-pop: #e0607a;
+  --agent-accent-turquoise-cherry: #37f0db;
+  --agent-accent-ultraviolet-tide: #b77dff;
+}
+
 /* Persistent plugin surface. The host reserves mobile navigation/safe-area
    space; each extension owns its accessible panel and focus lifecycle. */
 :root {
