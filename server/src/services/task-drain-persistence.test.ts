@@ -30,6 +30,15 @@ describe("task drain persistence", () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 
+  it("removes the file when a drain restored at startup is lifted", () => {
+    fs.writeFileSync(file, JSON.stringify({ startedAt: "2026-12-11T20:00:00.000Z", expiresAt: null }));
+    const restored = loadPersistedTaskDrain(file, new Date("2026-12-11T21:00:00Z"));
+    applyTaskDrain(restored!);
+    stop = persistTaskDrainChanges(file);
+    stopTaskDrain();
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
   it("does not persist an idle-sleep drain, which belongs to one process", () => {
     stop = persistTaskDrainChanges(file);
     applyTaskDrain({ startedAt: new Date(), expiresAt: null, ownerId: "owner-1" });
