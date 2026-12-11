@@ -3,7 +3,7 @@ import express from "express";
 import request from "supertest";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { agents, documents, issueDocuments, issueWorkProducts, issues } from "@paperclipai/db";
+import { agents, approvals, documents, issueApprovals, issueDocuments, issueWorkProducts, issues } from "@paperclipai/db";
 import { issueRoutes } from "../routes/issues.js";
 import { errorHandler } from "../middleware/index.js";
 import { describeEmbeddedPostgres, seedCompanyWithBoardAccess, useEmbeddedPostgres, type BoardActor } from "./helpers/route-test-harness.js";
@@ -58,8 +58,22 @@ describeEmbeddedPostgres("issue outcome summaries route", () => {
       attachments: { images: 0, videos: 0, other: 0 },
       workProducts: { pull_request: 1 },
       changes: null,
+      pendingApprovalIds: [],
     }]);
     await request(app(f.actor)).get(url(foreign.companyId)).query({ ids: foreign.rows[0]!.id }).expect(403);
+  });
+
+  it("shows board users the pending approvals of readable issues, never agents", async () => {
+    const f = await fixture();
+    const [approval] = await ctx.db.insert(approvals).values({ companyId: f.companyId, type: "request_board_approval", status: "pending", payload: {} }).returning();
+    await ctx.db.insert(issueApprovals).values({ companyId: f.companyId, issueId: f.rows[0]!.id, approvalId: approval!.id });
+    const board = await request(app(f.actor)).get(url(f.companyId)).query({ ids: f.rows[0]!.id }).expect(200);
+    expect(board.body[0].pendingApprovalIds).toEqual([approval!.id]);
+
+    const [agent] = await ctx.db.insert(agents).values({ companyId: f.companyId, name: "Peer", role: "engineer", adapterType: "process" }).returning();
+    const agentActor: Express.Request["actor"] = { type: "agent", agentId: agent!.id, companyId: f.companyId, source: "agent_key" };
+    const asAgent = await request(app(agentActor)).get(url(f.companyId)).query({ ids: f.rows[0]!.id }).expect(200);
+    expect(asAgent.body[0].pendingApprovalIds).toEqual([]);
   });
 
   it("accepts a whole board of up to 200 ids in one request", async () => {

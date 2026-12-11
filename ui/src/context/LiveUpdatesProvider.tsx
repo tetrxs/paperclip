@@ -1927,6 +1927,9 @@ function invalidateActivityQueries(
     queryClient.invalidateQueries({
       queryKey: queryKeys.approvals.list(companyId),
     });
+    // Board cards and task pages flag waiting approvals; the event names no task.
+    queryClient.invalidateQueries({ queryKey: ["issue-outcomes", companyId] });
+    queryClient.invalidateQueries({ queryKey: ["issues", "approvals"] });
     if (entityId) {
       // An open approval page shows the answer given from Needs You or a task.
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.detail(entityId) });

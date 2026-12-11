@@ -392,6 +392,7 @@ import {
 import {
   authorizationDeniedDetails,
   issueReadSqlCondition,
+  approvalReadSqlCondition,
   projectReadSqlCondition,
 } from "../services/authorization.js";
 import { stalledReviewDecisionService } from "../services/stalled-review-decisions.js";
@@ -8519,8 +8520,10 @@ export function issueRoutes(
       const rows = await listIssueSummaries(db, companyId, parsed.data.ids.slice(offset, offset + ISSUE_SUMMARIES_MAX_IDS), readCondition);
       for (const row of await filterIssuesForActor(req, rows)) visibleIds.push(row.id);
     }
+    // Approvals are decided by people, so only board users see which ones wait.
+    const approvalReadCondition = req.actor.type === "board" ? await approvalReadSqlCondition(db, req.actor) : undefined;
     res.set("Cache-Control", "private, no-store");
-    res.json(await listIssueOutcomes(db, companyId, visibleIds));
+    res.json(await listIssueOutcomes(db, companyId, visibleIds, { approvalReadCondition }));
   });
 
   router.get("/companies/:companyId/issues/summaries", async (req, res) => {

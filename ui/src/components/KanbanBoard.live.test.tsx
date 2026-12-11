@@ -81,6 +81,7 @@ describe("KanbanBoard outcome summary", () => {
       attachments: { images: 2, videos: 0, other: 0 },
       workProducts: { pull_request: 1 },
       changes: { changedFiles: 4, additions: 120, deletions: 30 },
+      pendingApprovalIds: [],
     };
     const html = renderToStaticMarkup(
       <KanbanBoard issues={[issue("1", { status: "done" })]} agents={agents} outcomesByIssue={new Map([["1", outcome]])} onUpdateIssue={() => {}} />,
@@ -94,5 +95,44 @@ describe("KanbanBoard outcome summary", () => {
       <KanbanBoard issues={[issue("1", { status: "done" })]} agents={agents} outcomesByIssue={new Map()} onUpdateIssue={() => {}} />,
     );
     expect(html).not.toContain("data-outcome-summary");
+  });
+});
+
+describe("KanbanBoard pending approvals", () => {
+  const summary = (pendingApprovalIds: string[]) => ({
+    issueId: "1",
+    documents: 0,
+    attachments: { images: 0, videos: 0, other: 0 },
+    workProducts: {},
+    changes: null,
+    pendingApprovalIds,
+  });
+
+  it("flags a card that waits for an approval and links straight to it", () => {
+    const html = renderToStaticMarkup(
+      <KanbanBoard issues={[issue("1", { status: "blocked" })]} agents={agents} outcomesByIssue={new Map([["1", summary(["appr-1"])]])} onUpdateIssue={() => {}} />,
+    );
+    expect(html).toContain("data-pending-approval");
+    expect(html).toContain("Waiting for your approval");
+    expect(html).toContain('href="/approvals/appr-1"');
+    // The approval link sits beside the card link, never inside it.
+    expect(html).not.toMatch(/<a[^>]*href="\/issues\/LAB-1"[^>]*>(?:(?!<\/a>).)*href="\/approvals/s);
+    // No outcome footer for an issue that only has an approval.
+    expect(html).not.toContain("data-outcome-summary");
+  });
+
+  it("counts several waiting approvals and opens the oldest", () => {
+    const html = renderToStaticMarkup(
+      <KanbanBoard issues={[issue("1")]} agents={agents} outcomesByIssue={new Map([["1", summary(["old", "new"])]])} onUpdateIssue={() => {}} />,
+    );
+    expect(html).toContain("2 approvals waiting");
+    expect(html).toContain('href="/approvals/old"');
+  });
+
+  it("shows nothing when no approval waits", () => {
+    const html = renderToStaticMarkup(
+      <KanbanBoard issues={[issue("1")]} agents={agents} outcomesByIssue={new Map([["1", summary([])]])} onUpdateIssue={() => {}} />,
+    );
+    expect(html).not.toContain("data-pending-approval");
   });
 });

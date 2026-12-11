@@ -1,6 +1,8 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import {
+  approvals,
   assets,
+  issueApprovals,
   issueAttachments,
   issueDocuments,
   issueWorkProducts,
@@ -11,6 +13,9 @@ import {
   type IssueOutcomeSummary,
   type IssueWorkProductType,
 } from "@paperclipai/shared";
+
+/** Approvals that still wait for a human decision. */
+const ACTIONABLE_APPROVAL_STATUSES = ["pending", "revision_requested"];
 
 function count(value: unknown): number {
   const n = Number(value ?? 0);
@@ -26,17 +31,19 @@ function metadataCount(metadata: Record<string, unknown> | null, key: string): n
  * Summarizes what each issue has produced: documents, attachments by kind,
  * work products by type and changed files. Callers must pass ids the actor may
  * read; issues outside `companyId` are ignored and issues with no output are
- * omitted.
+ * omitted. Pending approvals are only listed when the caller passes the
+ * actor's approval read condition.
  */
 export async function listIssueOutcomes(
   db: Db,
   companyId: string,
   issueIds: readonly string[],
+  options: { approvalReadCondition?: SQL<boolean> } = {},
 ): Promise<IssueOutcomeSummary[]> {
   const ids = [...new Set(issueIds)];
   if (ids.length === 0) return [];
 
-  const [docRows, attachmentRows, productRows] = await Promise.all([
+  const [docRows, attachmentRows, productRows, approvalRows] = await Promise.all([
     db
       .select({ issueId: issueDocuments.issueId, n: sql<number>`count(*)` })
       .from(issueDocuments)
@@ -70,13 +77,34 @@ export async function listIssueOutcomes(
         inArray(issueWorkProducts.issueId, ids),
         ne(issueWorkProducts.status, "archived"),
       )),
+    options.approvalReadCondition
+      ? db
+        .select({ issueId: issueApprovals.issueId, approvalId: approvals.id })
+        .from(issueApprovals)
+        .innerJoin(approvals, eq(approvals.id, issueApprovals.approvalId))
+        .where(and(
+          eq(issueApprovals.companyId, companyId),
+          eq(approvals.companyId, companyId),
+          inArray(issueApprovals.issueId, ids),
+          inArray(approvals.status, ACTIONABLE_APPROVAL_STATUSES),
+          options.approvalReadCondition,
+        ))
+        .orderBy(asc(approvals.createdAt), asc(approvals.id))
+      : Promise.resolve([] as { issueId: string; approvalId: string }[]),
   ]);
 
   const byId = new Map<string, IssueOutcomeSummary>();
   const row = (issueId: string) => {
     let entry = byId.get(issueId);
     if (!entry) {
-      entry = { issueId, documents: 0, attachments: { images: 0, videos: 0, other: 0 }, workProducts: {}, changes: null };
+      entry = {
+        issueId,
+        documents: 0,
+        attachments: { images: 0, videos: 0, other: 0 },
+        workProducts: {},
+        changes: null,
+        pendingApprovalIds: [],
+      };
       byId.set(issueId, entry);
     }
     return entry;
@@ -114,6 +142,8 @@ export async function listIssueOutcomes(
   // A pull request already contains its commits, so commits only count without one.
   for (const [issueId, changes] of commitChanges) row(issueId).changes = changes;
   for (const [issueId, changes] of prChanges) row(issueId).changes = changes;
+
+  for (const link of approvalRows) row(link.issueId).pendingApprovalIds.push(link.approvalId);
 
   return ids.flatMap((id) => {
     const entry = byId.get(id);

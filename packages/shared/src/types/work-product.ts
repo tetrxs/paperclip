@@ -98,4 +98,6 @@ export interface IssueOutcomeSummary {
   workProducts: Partial<Record<IssueWorkProductType, number>>;
   /** Changed files reported by pull requests (or commits when there is no PR). */
   changes: { changedFiles: number; additions: number; deletions: number } | null;
+  /** Pending or revision-requested approvals linked to the issue, oldest first. Only filled for board users. */
+  pendingApprovalIds: string[];
 }

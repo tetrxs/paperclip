@@ -8,6 +8,7 @@ const base: IssueOutcomeSummary = {
   attachments: { images: 0, videos: 0, other: 0 },
   workProducts: {},
   changes: null,
+  pendingApprovalIds: [],
 };
 
 describe("outcomeParts", () => {
