@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { FilePenLine, Loader2, Terminal, X } from "lucide-react";
+import { FilePenLine, Loader2, Plug, Terminal, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { TaskChatDiffCounts, TaskChatDiffView } from "./TaskChatDiffView";
 import { toolTaxonomy } from "./tool-taxonomy";
-import { toolResultChip, type ToolResultChip } from "./tool-result-chip";
+import { isReadOnlyConnectorCall, toolResultChip, type ToolResultChip } from "./tool-result-chip";
+import { mcpToolIdentity } from "./tool-taxonomy";
 import { TaskChatToolResultChip } from "./TaskChatToolResultChip";
 import type { TaskChatDiffLine, TaskChatToolItem, TaskChatTurnChildItem } from "./task-chat-model";
 
@@ -14,7 +15,8 @@ export const INLINE_CHANGES_LIMIT = 40;
 /** A file change or a shell command, shown in the thread without opening the turn. */
 export type TaskChatInlineChange =
   | { kind: "file"; id: string; path: string; added: number | null; removed: number | null; lines: TaskChatDiffLine[]; truncated: boolean }
-  | { kind: "command"; id: string; command: string; output: string; exitCode: number | null; status: TaskChatToolItem["status"]; chip?: ToolResultChip | null };
+  | { kind: "command"; id: string; command: string; output: string; exitCode: number | null; status: TaskChatToolItem["status"]; chip?: ToolResultChip | null }
+  | { kind: "connector"; id: string; action: string; target: string; error: string; status: TaskChatToolItem["status"]; chip: ToolResultChip | null };
 
 function isCommand(item: TaskChatToolItem): boolean {
   return toolTaxonomy(item.rawName ?? item.name).family === "terminal";
@@ -59,7 +61,26 @@ function splitExitCode(detail: string): { exitCode: number | null; output: strin
   return match ? { exitCode: Number(match[1]), output: detail.slice(match[0].length) } : { exitCode: null, output: detail };
 }
 
+/** Connector calls that change something, and any that failed; plain reads stay in the activity log. */
+function connectorChange(item: TaskChatToolItem): TaskChatInlineChange[] {
+  const raw = item.rawName ?? item.name;
+  if (!mcpToolIdentity(raw)) return [];
+  const failed = item.status === "failed";
+  if (!failed && isReadOnlyConnectorCall(raw)) return [];
+  return [{
+    kind: "connector",
+    id: `${item.id}:connector`,
+    action: item.name,
+    target: item.target ?? "",
+    error: failed ? (item.detail ?? "").split("\n").find((line) => line.trim())?.trim().slice(0, 160) ?? "" : "",
+    status: item.status,
+    chip: toolResultChip(item),
+  }];
+}
+
 function toolChanges(item: TaskChatToolItem): TaskChatInlineChange[] {
+  const connector = connectorChange(item);
+  if (connector.length) return [...connector, ...fileChanges(item)];
   const command = isCommand(item);
   const changes: TaskChatInlineChange[] = command
     ? [{ kind: "command", id: `${item.id}:command`, command: item.target ?? "", ...splitExitCode(item.detail ?? ""), status: item.status, chip: toolResultChip(item) }]
@@ -135,6 +156,33 @@ function CommandCard({ change }: { change: Extract<TaskChatInlineChange, { kind:
   );
 }
 
+function ConnectorCard({ change }: { change: Extract<TaskChatInlineChange, { kind: "connector" }> }) {
+  const failed = change.status === "failed";
+  const running = change.status === "in_progress" || change.status === "pending";
+  return (
+    <div
+      className={cn("min-w-0 overflow-hidden rounded-sm border", failed ? "border-destructive/40" : "border-border")}
+      data-testid="task-chat-inline-connector"
+      data-status={change.status}
+    >
+      <div className="flex min-w-0 items-center gap-2 bg-muted/40 px-2 py-1 text-(length:--text-micro) text-muted-foreground">
+        <Plug className="size-3.5 shrink-0" aria-hidden />
+        <span className="shrink-0 font-medium text-foreground">{change.action}</span>
+        {change.target ? (
+          <span className={cn("min-w-0 flex-1 truncate font-mono", ANALYTICS_MASK_CLASS)} title={change.target}>{change.target}</span>
+        ) : <span className="flex-1" />}
+        {running ? <Loader2 className="size-3.5 shrink-0 animate-spin" aria-label="Running" /> : null}
+        <TaskChatToolResultChip chip={change.chip} />
+      </div>
+      {change.error ? (
+        <p className={cn("truncate border-t border-border px-2 py-1 font-mono text-(length:--text-micro) text-destructive", ANALYTICS_MASK_CLASS)} title={change.error}>
+          {change.error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** File diffs and commands of one agent turn, shown directly in the thread. */
 export function TaskChatInlineChanges({ changes }: { changes: readonly TaskChatInlineChange[] }) {
   const [showAll, setShowAll] = useState(false);
@@ -153,7 +201,9 @@ export function TaskChatInlineChanges({ changes }: { changes: readonly TaskChatI
         </button>
       ) : null}
       {visible.map((change) =>
-        change.kind === "file" ? <FileChangeCard key={change.id} change={change} /> : <CommandCard key={change.id} change={change} />,
+        change.kind === "file" ? <FileChangeCard key={change.id} change={change} />
+          : change.kind === "connector" ? <ConnectorCard key={change.id} change={change} />
+            : <CommandCard key={change.id} change={change} />,
       )}
     </div>
   );

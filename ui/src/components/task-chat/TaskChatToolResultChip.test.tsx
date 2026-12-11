@@ -31,4 +31,28 @@ describe("result chips in the task chat", () => {
     );
     expect(html).not.toContain("data-tool-result-chip");
   });
+
+  it("shows connector actions that change something directly in the thread", () => {
+    const html = renderToStaticMarkup(
+      <TaskChatInlineChanges changes={collectInlineChanges([
+        tool({ id: "r:tool:2", name: "Create page", rawName: "mcp__notion__create_page", target: "Release notes", detail: "{\"id\":\"p7\"}" }),
+        tool({ id: "r:tool:3", name: "Search", rawName: "mcp__notion__search", target: "release", detail: "[]" }),
+        tool({ id: "r:tool:4", name: "Send email", rawName: "mcp__gmail__send_email", target: "team@example.com", detail: "403 insufficient permissions\nretry later", status: "failed" }),
+      ])} />,
+    );
+    expect(html.match(/data-testid="task-chat-inline-connector"/g)).toHaveLength(2);
+    expect(html).toContain("Create page");
+    expect(html).toContain("Notion · done");
+    expect(html).not.toContain("release</");
+    expect(html).toContain("Gmail · failed");
+    expect(html).toContain("403 insufficient permissions");
+    expect(html).not.toContain("retry later");
+  });
+
+  it("also shows a failed read, because a failure always matters", () => {
+    const changes = collectInlineChanges([
+      tool({ name: "Search", rawName: "mcp__notion__search", target: "q", detail: "timeout", status: "failed" }),
+    ]);
+    expect(changes.map((change) => change.kind)).toEqual(["connector"]);
+  });
 });

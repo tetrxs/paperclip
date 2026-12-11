@@ -107,3 +107,27 @@ export function toolResultChip(
   if (status != null) return { kind: "http", tone: status >= 400 ? "failure" : "success", text: `HTTP ${status}` };
   return null;
 }
+
+const READ_VERBS = new Set([
+  "get", "list", "search", "read", "fetch", "find", "query", "view", "lookup", "describe",
+  "retrieve", "show", "check", "count", "browse", "download", "export", "status",
+]);
+
+/**
+ * Whether a connector call only reads (get, list, search…) rather than changes
+ * something. Unknown verbs count as changes, so they stay visible.
+ */
+export function isReadOnlyConnectorCall(rawName: string | undefined | null): boolean {
+  const identity = mcpToolIdentity(rawName ?? "");
+  if (!identity) return false;
+  const words = identity.name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const service = identity.namespace.toLowerCase();
+  const verbs = words.filter((word) => !service.includes(word));
+  return READ_VERBS.has(verbs[0] ?? "");
+}
+
+/** The connector's display name, e.g. "Google Calendar" for mcp__claude_ai_Google_Calendar__…. */
+export function connectorDisplayName(rawName: string | undefined | null): string | null {
+  const identity = mcpToolIdentity(rawName ?? "");
+  return identity ? connectorName(identity.namespace) : null;
+}
