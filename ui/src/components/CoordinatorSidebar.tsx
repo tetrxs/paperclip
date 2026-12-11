@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Inbox, Boxes, Hand, CircleCheck, Compass, Folder, History, LayoutDashboard, MessageCircle, MonitorDot, MoreHorizontal, Network, Plus, Repeat, Search, Settings, SquarePen, Unplug, type LucideIcon } from "lucide-react";
+import { Inbox, Boxes, CircleCheck, Compass, Folder, History, LayoutDashboard, MessageCircle, MonitorDot, MoreHorizontal, Network, Plus, Repeat, Search, Settings, SquarePen, Unplug, type LucideIcon } from "lucide-react";
 import type { Agent, IssueSummary, Project } from "@paperclipai/shared";
 import { useCoordinatorAttentionCount } from "@/hooks/useCoordinatorAttentionCount";
 import { instanceSettingsApi } from "@/api/instanceSettings";
@@ -16,8 +16,6 @@ import { Link, useLocation } from "@/lib/router";
 import { agentRouteRef, projectRouteRef } from "@/lib/utils";
 import { SidebarCompanyMenu } from "./SidebarCompanyMenu";
 import { SidebarNavItem } from "./SidebarNavItem";
-import { useInboxBadge } from "../hooks/useInboxBadge";
-import { pendingApprovalsNav } from "../lib/pending-approval";
 import { RecentTaskNavItem, recentTaskPathRef } from "./RecentTaskNavItem";
 import { SidebarSection } from "./SidebarSection";
 import { TruncatedTextMarqueeProvider } from "./TruncatedText";
@@ -142,7 +140,6 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
   const { openNewIssue } = useDialogActions();
   const attentionCount = useCoordinatorAttentionCount(companyId);
   // Inbox mixes approvals with other decisions; waiting approvals get their own row.
-  const approvalsNav = pendingApprovalsNav(useInboxBadge(companyId).approvals);
   const { data: projects } = useQuery({ ...companyProjectsQuery(companyId!), enabled: !!companyId });
   const orderedPins = useMemo(() => buildPinnedNavigationItems(pinnedNavigation.pins, agents.data ?? [], destinations,
     pinnedTasks, session.isSuccess ? projects : undefined), [pinnedNavigation.pins, agents.data, destinations, pinnedTasks, projects, session.isSuccess]);
@@ -164,7 +161,6 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
             : to === "/decisions"
               ? <SidebarNavItem key={to} className="design-sidebar-item" to={to} label={label} icon={icon} badge={attentionCount} badgeLabel="decisions" />
               : <SidebarNavItem key={to} className="design-sidebar-item" to={to} label={label} icon={icon} />)}
-          {approvalsNav && <SidebarNavItem className="design-sidebar-item" icon={Hand} {...approvalsNav} />}
           {orderedPins.length > 0 && <PinnedNavigationList key={`${companyId}:${userId}`} items={orderedPins} userId={userId} onReorder={pinnedNavigation.reorder} onUnpin={pinnedNavigation.toggle} />}
         </div>
         <Flyout open={moreOpen} onOpenChange={setMoreOpen}>
