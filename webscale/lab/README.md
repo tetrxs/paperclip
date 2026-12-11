@@ -155,3 +155,7 @@ Server und Tests laufen als `lab`. Nach einem Typecheck oder Build als root geh�
 Der geskriptete Agent setzt mit `--resume <id>` eine Sitzung fort und überspringt die Schritte, die in ihr schon fertig waren (`$LAB_HOME/fake-sessions/<id>.json`). Jeder Schritt landet mit Start und Ende in `$LAB_HOME/fake-steps.jsonl`. Sitzungs-IDs sind gültige UUIDs (`1ab00000-…`), sonst verweigert Paperclip das Fortsetzen.
 
 Mia hängt seit LAB-226 im Zustand `pausing` (siehe Messung G1 Stufe B). Für Messungen Paul, Sara oder Lena nehmen.
+
+## agentchat.mjs (G2 Stufe D)
+
+`labrun /home/lab/agentchat.mjs [--only zuarbeit,unteraufgabe,frage,pingpong] [--wait 180]` (Kopie nach /home/lab): Lena braucht Paul während ihrer Aufgabe, je Szenario auf einem anderen Weg: Erwähnung im Kommentar (`zuarbeit`), Unteraufgabe mit Blocker (`unteraufgabe`), Fragekarte an Paul (`frage`), gegenseitiges Erwähnen ohne Ende (`pingpong`). Ausgabe als eine JSON-Zeile: Status, Sekunden bis zur Antwort und bis erledigt, Kommentare und Läufe je Agent, Weckgründe von Lena und Paul.
