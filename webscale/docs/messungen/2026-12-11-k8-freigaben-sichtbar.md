@@ -57,7 +57,7 @@ Tokens und Kosten der Agenten: unverändert, die Mod zeigt nur an.
 
 - Server: `issue-outcomes.test.ts` (offene und zur Überarbeitung zurückgegebene Freigaben, älteste zuerst; entschiedene zählen nicht; ohne Lesebedingung keine Freigaben; die Bedingung wird angewandt), `issue-outcomes-routes.test.ts` (Board-Nutzer sehen sie, Agenten nicht).
 - UI: `pending-approval.test.ts` (2), `IssueApprovalBanner.test.tsx` (2), Kartenmarke in `KanbanBoard.live.test.tsx` (3), Live-Aktualisierung in `LiveUpdatesProvider.test.ts` (2). Alle zuerst rot, dann grün.
-- UI gesamt und Typecheck: siehe Abschnitt unten.
+- UI gesamt: 632 Dateien, 7580 grün, 1 übersprungen (K5: 7571). Typecheck aller Pakete grün. Server: Outcomes-, OpenAPI-, Sidebar-Badges- und Freigabe-Tests 160 von 160 grün.
 
 ## Screenshots
 
