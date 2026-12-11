@@ -714,6 +714,7 @@ export type {
   PullRequestWorkProductState,
   PullRequestWorkProductMetadata,
   CommitWorkProductMetadata,
+  IssueOutcomeSummary,
 } from "./work-product.js";
 export type {
   CompanyArtifact,

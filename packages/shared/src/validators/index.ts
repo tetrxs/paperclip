@@ -427,6 +427,7 @@ export {
   MAX_ISSUE_KV_LABELS,
   createIssueSchema,
   issueSummariesQuerySchema,
+  issueOutcomesQuerySchema,
   issueChatBootstrapQuerySchema,
   setIssueTitleSchema,
   type SetIssueTitle,
