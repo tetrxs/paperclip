@@ -24,6 +24,7 @@ Messungen mit Tabellen und Screenshots: `webscale/docs/messungen/2026-12-11-k*.m
 | M3 „Warum wartet das?“ | `6f068c403` | Grund auf der Karte 8 von 8 (vorher 1 von 8), oben in der Aufgabe 8 von 8 (vorher 2 bis 3), 0 Klicks statt mindestens 1, 1 Anfrage mehr pro Board |
 | M1 Leitstand | `20fb0ea60` | 1 Seite statt 4, Kacheln stimmen 25 von 25 mit der API, 105 Anfragen beim Laden statt 429, Ampel wechselt 0,1 bis 0,4 s nach Laufende, Vollbild |
 | M2 Übergabe-Zeitleiste | `6fa038c58` | 9 von 9 Aufgaben mit Zeitleiste (vorher keine Dauern), 54 von 54 Prüfungen gegen die Datenbank, jede Wartezeit mit Grund, 2 Anfragen mehr pro Aufgabenseite |
+| M4 Medien-Karten | `7f4ce8182` | 5 von 5 Medien ohne Klick sichtbar (vorher 3 von 5, nur Bilder), PDF-Vorschau und Videoplayer im Chat, Vergleich zweier Fassungen mit 0 statt 4 Klicks, etwa 20 KB mehr pro PDF beim Öffnen |
 
 Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `webscale/docs/messungen/2026-12-11-m1-leitstand.md`, `webscale/docs/messungen/2026-12-11-m2-uebergabe-zeitleiste.md`.
 
@@ -54,7 +55,8 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 
 ## Was offen bleibt
 
-- M4, M5 bauen (Pläne liegen vor).
+- M5 bauen (Plan liegt vor).
+- M4: Paarung von Bildfassungen liest nur Dateinamen, weil Anhänge kein Metadatenfeld haben (eine Schemaänderung wäre deine Entscheidung). Die Screenshot-Vorschau am Werkzeugaufruf ist bewusst nicht gebaut, siehe Messung.
 - M3: Laborszenarien für Budget und Monitor fehlen.
 - G1 und G2: Konzepte unter `webscale/docs/konzepte/`, dann auf Vincents Ok warten.
 - K7: Wiederholung bei gescheiterter DM, Entprellung übersteht keinen Neustart.
