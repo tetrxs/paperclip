@@ -200,6 +200,41 @@ export function costService(db: Db, _budgetHooks: BudgetServiceHooks = {}) {
       };
     }),
 
+    /**
+     * Cost per issue including its visible descendants, for many issues in one
+     * query (board cards). Issues without recorded cost are omitted.
+     */
+    byIssues: async (companyId: string, issueIds: readonly string[]) => {
+      const ids = [...new Set(issueIds.filter((id) => isUuidLike(id)))];
+      if (ids.length === 0) return [] as Array<{ issueId: string; costCents: number }>;
+      const childIssues = alias(issues, "child");
+      const rootIds = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+      const result = await db.execute(sql`
+        WITH RECURSIVE issue_tree(root_id, id) AS (
+          SELECT ${issues.id}, ${issues.id}
+          FROM ${issues}
+          WHERE ${issues.companyId} = ${companyId}
+            AND ${issues.id} IN (${rootIds})
+            AND ${issues.hiddenAt} IS NULL
+            AND ${issues.harnessKind} IS NULL
+          UNION ALL
+          SELECT issue_tree.root_id, ${childIssues.id}
+          FROM ${issues} ${childIssues}
+          JOIN issue_tree ON ${childIssues.parentId} = issue_tree.id
+          WHERE ${childIssues.companyId} = ${companyId}
+            AND ${childIssues.hiddenAt} IS NULL
+            AND ${childIssues.harnessKind} IS NULL
+        )
+        SELECT issue_tree.root_id::text AS "issueId", coalesce(sum(${costEvents.costCents}), 0)::double precision AS "costCents"
+        FROM issue_tree
+        JOIN ${costEvents} ON ${costEvents.issueId} = issue_tree.id AND ${costEvents.companyId} = ${companyId}
+        GROUP BY issue_tree.root_id
+        HAVING coalesce(sum(${costEvents.costCents}), 0) > 0
+      `);
+      const rows = (Array.isArray(result) ? result : (result as { rows?: unknown[] }).rows ?? []) as Array<{ issueId: string; costCents: number | string }>;
+      return rows.map((row) => ({ issueId: row.issueId, costCents: Number(row.costCents) }));
+    },
+
     issueTreeSummary: async (
       companyId: string,
       issueId: string,
