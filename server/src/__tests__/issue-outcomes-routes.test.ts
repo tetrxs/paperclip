@@ -55,7 +55,7 @@ describeEmbeddedPostgres("issue outcome summaries route", () => {
     expect(res.body).toEqual([{
       issueId: f.rows[0]!.id,
       documents: 1,
-      attachments: { images: 0, videos: 0, other: 0 },
+      attachments: { images: 0, videos: 0, pdfs: 0, other: 0 },
       workProducts: { pull_request: 1 },
       changes: null,
       pendingApprovalIds: [],

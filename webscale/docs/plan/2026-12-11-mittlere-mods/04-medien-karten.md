@@ -18,3 +18,9 @@ Bilder, Videos, PDFs und Screenshots, die ein Agent erzeugt, stehen im Chat als 
 - Szenario `medien` (neu in `measure.mjs`): Mia lädt zwei Bildfassungen, ein PDF, ein Video und einen Screenshot aus einem Werkzeuglauf hoch.
 - Zahlen: Anteil der Medien, die ohne Klick sichtbar sind (vorher und nachher), Klicks bis zum Vergleich der Fassungen, Ladezeit und übertragene Bytes beim Öffnen des Chats (PDF-Vorschau darf das Laden nicht spürbar bremsen), Konsolenfehler.
 - Prüfskript `webscale/lab/mediacheck.mjs`, Screenshots hell und dunkel, schmal.
+
+## Nachtrag nach der Umsetzung (2026-12-11)
+- Kein `replacesAttachmentId`: Anhänge haben kein Metadatenfeld, ein neues wäre eine Schemaänderung. Die Paarung liest nur Dateinamen.
+- Punkt 3 (Screenshot an der Stelle des Werkzeugaufrufs) nicht gebaut: Der Screenshot steht schon ohne Klick in der Bildgruppe des Laufs, der Werkzeugaufruf ist eingeklappt. Eine zweite Kopie bringt nichts.
+- Video spielt jetzt auch direkt im Chat (vorher nur in der Galerie).
+- Messung: `webscale/docs/messungen/2026-12-11-m4-medien-karten.md`.

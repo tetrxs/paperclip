@@ -102,7 +102,7 @@ describeEmbeddedPostgres("listIssueOutcomes", () => {
     expect(byId.get(ids.social)).toEqual({
       issueId: ids.social,
       documents: 2,
-      attachments: { images: 2, videos: 0, other: 1 },
+      attachments: { images: 2, videos: 0, pdfs: 1, other: 0 },
       workProducts: { preview_url: 1 },
       changes: null,
       pendingApprovalIds: [],
@@ -110,7 +110,7 @@ describeEmbeddedPostgres("listIssueOutcomes", () => {
     expect(byId.get(ids.code)).toEqual({
       issueId: ids.code,
       documents: 0,
-      attachments: { images: 0, videos: 0, other: 0 },
+      attachments: { images: 0, videos: 0, pdfs: 0, other: 0 },
       workProducts: { pull_request: 1, commit: 1 },
       changes: { changedFiles: 4, additions: 120, deletions: 30 },
       pendingApprovalIds: [],
@@ -141,7 +141,7 @@ describeEmbeddedPostgres("listIssueOutcomes", () => {
     expect(byId.get(ids.empty)).toEqual({
       issueId: ids.empty,
       documents: 0,
-      attachments: { images: 0, videos: 0, other: 0 },
+      attachments: { images: 0, videos: 0, pdfs: 0, other: 0 },
       workProducts: {},
       changes: null,
       pendingApprovalIds: [older, revision],

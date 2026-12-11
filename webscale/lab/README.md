@@ -135,3 +135,7 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 ## Rechte
 
 Server und Tests laufen als `lab`. Nach einem Typecheck oder Build als root gehören `packages/*/dist` und `*/node_modules/.cache` root, dann scheitert der Serverstart mit EACCES. Abhilfe: `chown -R lab` auf diese Ordner.
+
+## mediacheck.mjs (M4)
+
+`labrun /home/lab/mediacheck.mjs --task LAB-190 [--theme dark] [--width 420] [--shot prefix]` (Kopie nach /home/lab): zählt, welche Anhänge der Aufgabe im Chat ohne Klick zu sehen sind (Bild, Videoplayer, PDF-Vorschau), die Klicks bis zum Vergleich zweier Fassungen, ob der Vergleichsregler auf die Tastatur reagiert, Ladezeit, Bytes der Anhänge, Anfragen und Konsolenfehler. Nutzt den neuen Headless-Modus (`channel: "chromium"`) wegen des PDF-Betrachters. Daten dafür: `measure.mjs medien` (echte Dateien aus `fixtures/`).

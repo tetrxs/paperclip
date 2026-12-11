@@ -58,6 +58,7 @@ export async function listIssueOutcomes(
         issueId: issueAttachments.issueId,
         images: sql<number>`count(*) filter (where ${assets.contentType} like 'image/%')`,
         videos: sql<number>`count(*) filter (where ${assets.contentType} like 'video/%')`,
+        pdfs: sql<number>`count(*) filter (where ${assets.contentType} = 'application/pdf')`,
         total: sql<number>`count(*)`,
       })
       .from(issueAttachments)
@@ -100,7 +101,7 @@ export async function listIssueOutcomes(
       entry = {
         issueId,
         documents: 0,
-        attachments: { images: 0, videos: 0, other: 0 },
+        attachments: { images: 0, videos: 0, pdfs: 0, other: 0 },
         workProducts: {},
         changes: null,
         pendingApprovalIds: [],
@@ -117,8 +118,9 @@ export async function listIssueOutcomes(
   for (const att of attachmentRows) {
     const images = count(att.images);
     const videos = count(att.videos);
+    const pdfs = count(att.pdfs);
     const total = count(att.total);
-    if (total > 0) row(att.issueId).attachments = { images, videos, other: Math.max(0, total - images - videos) };
+    if (total > 0) row(att.issueId).attachments = { images, videos, pdfs, other: Math.max(0, total - images - videos - pdfs) };
   }
 
   const prChanges = new Map<string, NonNullable<IssueOutcomeSummary["changes"]>>();

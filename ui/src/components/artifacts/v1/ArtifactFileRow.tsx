@@ -12,6 +12,7 @@ import { isTextAttachment } from "@/lib/issue-attachments";
 import { isImageLikeOutput, isVideoLikeOutput } from "@/lib/issue-output";
 import type { FileRowSource } from "./adapters";
 import { ArtifactRow } from "./ArtifactRow";
+import { PdfPreview, VideoPreview } from "@/components/media/InlinePreviews";
 import type { ArtifactSubject } from "./kinds";
 
 /** A small control beside a row, as the shipped rows draw theirs. */
@@ -49,6 +50,9 @@ export function ArtifactFileRow({
   const picture = Boolean(contentPath) && (isImageLikeOutput(contentType, filename) || isVideoLikeOutput(contentType, filename));
   const textTab = Boolean(openTextAttachment && attachmentId && isTextAttachment({ contentType, originalFilename: filename }));
   const csv = contentType.split(";")[0] === "text/csv" || /\.csv$/i.test(filename);
+  // PDFs and videos preview in place (M4 media cards); images get their own grid.
+  const video = Boolean(contentPath) && isVideoLikeOutput(contentType, filename);
+  const pdf = Boolean(contentPath) && (contentType.split(";")[0].trim().toLowerCase() === "application/pdf" || /\.pdf$/i.test(filename));
   const tooLarge = byteSize !== null && byteSize > CSV_PREVIEW_MAX_BYTES;
   const localCsv = csv && /^\/api\/attachments\/[a-zA-Z0-9-]+\/content$/.test(contentPath);
   const data = useQuery({
@@ -91,6 +95,8 @@ export function ArtifactFileRow({
   return (
     <div className="flex flex-col gap-2">
       {row}
+      {pdf ? <PdfPreview contentPath={contentPath} filename={filename} /> : null}
+      {video ? <VideoPreview contentPath={contentPath} filename={filename} /> : null}
       {picture && galleryOpen ? (
         <ImageGalleryModal items={[{ id, contentPath, contentType, originalFilename: filename, downloadPath }]} initialIndex={0} open onOpenChange={setGalleryOpen} />
       ) : null}
