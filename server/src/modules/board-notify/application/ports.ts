@@ -1,7 +1,8 @@
 import type { NotifyEvent, NotifyKind } from "../domain/classify.js";
 import type { NotifyMessageContext } from "../domain/message.js";
 
-export type NotifyPreferences = Record<NotifyKind, boolean>;
+/** Kinds without a stored switch count as on. */
+export type NotifyPreferences = Partial<Record<NotifyKind, boolean>>;
 
 /** Where a person receives messages. Discord DMs first; other channels can follow. */
 export interface DeliveryTarget {
@@ -18,5 +19,7 @@ export interface BoardNotifyPorts {
   send(target: DeliveryTarget, text: string): Promise<void>;
   log(level: "info" | "warn", message: string, fields: Record<string, unknown>): void;
   now(): number;
+  /** Runs a held message later; defaults to a timer. */
+  later?(ms: number, run: () => void): void;
   baseUrl: string | null;
 }

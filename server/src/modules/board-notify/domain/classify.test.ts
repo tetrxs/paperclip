@@ -77,3 +77,40 @@ describe("classifyNotifyEvent", () => {
     expect(classifyNotifyEvent({ ...base, companyId: null, eventType: "approval.created", entityId: "a", payload: {} })).toBeNull();
   });
 });
+
+describe("classifyNotifyEvent for agent messages and open questions", () => {
+  const comment = (payload: Record<string, unknown>, actorType = "agent") => ({
+    ...base, actorType, eventType: "issue.comment.created", entityId: "i1", entityType: "issue",
+    payload: { commentId: "cm-1", responsibleUserId: "u1", ...payload },
+  });
+
+  it("turns an agent comment marked as a message into an agent message", () => {
+    expect(classifyNotifyEvent(comment({ messageKind: "result" }))).toEqual({
+      kind: "agent_message", companyId: "c1", entityId: "cm-1", issueId: "i1", recipientUserId: "u1",
+      dedupeKey: "agent_message:cm-1", detail: null, messageKind: "result",
+    });
+  });
+
+  it("ignores ordinary comments, unknown kinds and messages from people", () => {
+    expect(classifyNotifyEvent(comment({}))).toBeNull();
+    expect(classifyNotifyEvent(comment({ messageKind: "gossip" }))).toBeNull();
+    expect(classifyNotifyEvent(comment({ messageKind: "result" }, "user"))).toBeNull();
+  });
+
+  it("turns an agent's question card for a person into an open question", () => {
+    const event = {
+      ...base, eventType: "issue.interaction.created", entityId: "i1", entityType: "issue",
+      payload: { interactionId: "ix-1", interactionKind: "ask_user_questions", addresseeUserId: "u2", responsibleUserId: "u1" },
+    };
+    expect(classifyNotifyEvent(event)).toMatchObject({
+      kind: "question_open", entityId: "ix-1", issueId: "i1", recipientUserId: "u2", dedupeKey: "question_open:ix-1",
+    });
+    expect(classifyNotifyEvent({ ...event, payload: { ...event.payload, addresseeUserId: null } })).toMatchObject({ recipientUserId: "u1" });
+  });
+
+  it("leaves questions for agents and other interaction kinds to Paperclip", () => {
+    const event = { ...base, eventType: "issue.interaction.created", entityId: "i1", entityType: "issue" };
+    expect(classifyNotifyEvent({ ...event, payload: { interactionId: "ix-1", interactionKind: "ask_user_questions", addresseeAgentId: "a2" } })).toBeNull();
+    expect(classifyNotifyEvent({ ...event, payload: { interactionId: "ix-1", interactionKind: "suggest_tasks" } })).toBeNull();
+  });
+});

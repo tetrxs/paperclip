@@ -26,6 +26,8 @@ const ACTIVITY_ACTION_TO_PLUGIN_EVENT: Readonly<Record<string, PluginEventType>>
   issue_document_updated: "issue.document.updated",
   issue_document_deleted: "issue.document.deleted",
   issue_blockers_updated: "issue.relations.updated",
+  // A question card or other interaction an agent or person opened on a task.
+  issue_thread_interaction_created: "issue.interaction.created",
   // Recovery sets the task to blocked and hands it to the board: a status change like any other.
   issue_disposition_repair_escalated: "issue.updated",
   approval_approved: "approval.decided",

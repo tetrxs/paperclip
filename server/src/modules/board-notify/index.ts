@@ -21,9 +21,10 @@ export type BoardNotifyDeps = {
 };
 
 /**
- * Composes board notifications: approval needed, task blocked, task done and
- * run failed reach the responsible person as a Discord DM from the company's
- * bot, each kind switchable. `app.ts` feeds it every core domain event.
+ * Composes board notifications: approval needed, task blocked, task done, run
+ * failed, an agent's message and an agent's open question reach the
+ * responsible person as a Discord DM from the company's bot. The first four
+ * are switchable; agent messages are paced and capped. `app.ts` feeds it every core domain event.
  */
 export function createBoardNotify(db: Db, host: BoardNotifyHost, deps: BoardNotifyDeps = {}) {
   const store = createBoardNotifyStore(db);

@@ -21,3 +21,21 @@ describe("buildNotifyMessage", () => {
     expect(text.length).toBeLessThanOrEqual(400);
   });
 });
+
+describe("buildNotifyMessage for agent messages and questions", () => {
+  const context = { issue: { identifier: "LAB-7", title: "Plan the launch post", issuePrefix: "LAB" }, approvalTitle: null, agentName: "Mia", baseUrl: "https://pc.example.com" };
+
+  it("says who writes about which task, then the message itself", () => {
+    expect(buildNotifyMessage(
+      { kind: "agent_message", entityId: "cm-1", detail: null, messageKind: "problem" },
+      { ...context, messageText: "I cannot reach the image library.\nThe key was revoked." },
+    )).toBe("Mia, problem on LAB-7 Plan the launch post:\nI cannot reach the image library.\nThe key was revoked.\nhttps://pc.example.com/LAB/issues/LAB-7");
+  });
+
+  it("lists the question and its options", () => {
+    expect(buildNotifyMessage(
+      { kind: "question_open", entityId: "ix-1", detail: null },
+      { ...context, question: { prompt: "Which tone fits?", options: ["Playful", "Serious"] } },
+    )).toBe("Mia asks on LAB-7 Plan the launch post:\nWhich tone fits?\n1. Playful\n2. Serious\nhttps://pc.example.com/LAB/issues/LAB-7");
+  });
+});

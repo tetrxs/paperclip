@@ -278,6 +278,31 @@ describeEmbeddedPostgres("issue comment attribution and patch audit routes", () 
     ]));
   }, 30_000);
 
+  it("carries an agent's message kind into the comment activity so the person can be told", async () => {
+    const fixture = await seed();
+    const agentApp = await createApp(db, agentActor(fixture));
+    const response = await request(agentApp)
+      .post(`/api/issues/${fixture.issue.id}/comments`)
+      .send({ body: "The draft is ready for review.", messageKind: "result" });
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
+    const [event] = await db.select().from(activityLog)
+      .where(and(eq(activityLog.entityId, fixture.issue.id), eq(activityLog.action, "issue.comment_added")))
+      .orderBy(desc(activityLog.createdAt)).limit(1);
+    expect(event?.details).toMatchObject({ commentId: response.body.id, messageKind: "result" });
+
+    const boardApp = await createApp(db, {
+      type: "board", userId: fixture.boardUserId, companyIds: [fixture.company.id], source: "local_implicit", isInstanceAdmin: false,
+    });
+    const human = await request(boardApp)
+      .post(`/api/issues/${fixture.issue.id}/comments`)
+      .send({ body: "Thanks", messageKind: "result" });
+    expect(human.status, JSON.stringify(human.body)).toBe(201);
+    const [humanEvent] = await db.select().from(activityLog)
+      .where(and(eq(activityLog.entityId, fixture.issue.id), eq(activityLog.action, "issue.comment_added")))
+      .orderBy(desc(activityLog.createdAt)).limit(1);
+    expect(humanEvent?.details).not.toHaveProperty("messageKind");
+  });
+
   it("rejects and audits an agent-supplied onBehalfOfUserId", async () => {
     const fixture = await seed();
     const response = await request(await createApp(db, agentActor(fixture)))

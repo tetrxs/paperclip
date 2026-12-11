@@ -1299,6 +1299,12 @@ export const addIssueCommentSchema = z.object({
   authorType: issueCommentAuthorTypeSchema.optional(),
   presentation: issueCommentPresentationSchema.nullable().optional(),
   metadata: issueCommentMetadataSchema.nullable().optional(),
+  /**
+   * An agent marks a comment as a message for the responsible person: a
+   * result, a problem or a status update. Paperclip then also delivers it on
+   * the person's channel. Ignored for other authors.
+   */
+  messageKind: z.enum(["result", "problem", "status"]).optional(),
   reopen: z.boolean().optional(),
   resume: z.boolean().optional(),
   interrupt: z.boolean().optional(),
