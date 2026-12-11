@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import type { TaskChatToolItem } from "./task-chat-model";
 import { toolTaxonomy } from "./tool-taxonomy";
+import { toolResultChip } from "./tool-result-chip";
+import { TaskChatToolResultChip } from "./TaskChatToolResultChip";
 import { useTaskChatShimmer } from "./TaskChatShimmer";
 import { TaskChatDiffCounts, TaskChatDiffView } from "./TaskChatDiffView";
 import { useTaskReferenceLabel, withTaskReference } from "./task-reference";
@@ -96,6 +98,7 @@ export function TaskChatToolCard({ item, progress: givenProgress }: {
           ) : null}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2">
+          <TaskChatToolResultChip chip={toolResultChip(item)} />
           {item.diff && (item.diff.added > 0 || item.diff.removed > 0) ? (
             <TaskChatDiffCounts
               added={item.diff.added}

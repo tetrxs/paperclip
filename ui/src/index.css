@@ -381,6 +381,11 @@
   --diff-remove-fg: var(--status-task-icon-blocked);
   --diff-add-bg: color-mix(in oklab, var(--status-task-icon-done) 12%, transparent);
   --diff-remove-bg: color-mix(in oklab, var(--status-task-icon-blocked) 12%, transparent);
+  /* Tool result chips in the task chat (tests, HTTP status, connector actions). */
+  --tool-result-success-fg: var(--status-task-icon-done);
+  --tool-result-success-bg: color-mix(in oklab, var(--status-task-icon-done) 12%, transparent);
+  --tool-result-failure-fg: var(--destructive);
+  --tool-result-failure-bg: color-mix(in oklab, var(--destructive) 12%, transparent);
   --patch-add-fg: #116329;
   --patch-remove-fg: #9a1c1c;
   --patch-meta-fg: color-mix(in oklab, var(--foreground) 85%, var(--background));

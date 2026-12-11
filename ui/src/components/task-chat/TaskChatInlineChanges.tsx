@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { TaskChatDiffCounts, TaskChatDiffView } from "./TaskChatDiffView";
 import { toolTaxonomy } from "./tool-taxonomy";
+import { toolResultChip, type ToolResultChip } from "./tool-result-chip";
+import { TaskChatToolResultChip } from "./TaskChatToolResultChip";
 import type { TaskChatDiffLine, TaskChatToolItem, TaskChatTurnChildItem } from "./task-chat-model";
 
 /** Most recent changes shown inline; older ones sit behind one control. */
@@ -12,7 +14,7 @@ export const INLINE_CHANGES_LIMIT = 40;
 /** A file change or a shell command, shown in the thread without opening the turn. */
 export type TaskChatInlineChange =
   | { kind: "file"; id: string; path: string; added: number | null; removed: number | null; lines: TaskChatDiffLine[]; truncated: boolean }
-  | { kind: "command"; id: string; command: string; output: string; exitCode: number | null; status: TaskChatToolItem["status"] };
+  | { kind: "command"; id: string; command: string; output: string; exitCode: number | null; status: TaskChatToolItem["status"]; chip?: ToolResultChip | null };
 
 function isCommand(item: TaskChatToolItem): boolean {
   return toolTaxonomy(item.rawName ?? item.name).family === "terminal";
@@ -60,7 +62,7 @@ function splitExitCode(detail: string): { exitCode: number | null; output: strin
 function toolChanges(item: TaskChatToolItem): TaskChatInlineChange[] {
   const command = isCommand(item);
   const changes: TaskChatInlineChange[] = command
-    ? [{ kind: "command", id: `${item.id}:command`, command: item.target ?? "", ...splitExitCode(item.detail ?? ""), status: item.status }]
+    ? [{ kind: "command", id: `${item.id}:command`, command: item.target ?? "", ...splitExitCode(item.detail ?? ""), status: item.status, chip: toolResultChip(item) }]
     : [];
   return [...changes, ...fileChanges(item)];
 }
@@ -111,6 +113,7 @@ function CommandCard({ change }: { change: Extract<TaskChatInlineChange, { kind:
           $ {change.command}
         </span>
         {running ? <Loader2 className="size-3.5 shrink-0 animate-spin" aria-label="Running" /> : null}
+        <TaskChatToolResultChip chip={change.chip ?? null} />
         {failed ? (
           <span className="flex shrink-0 items-center gap-1 text-destructive">
             <X className="size-3.5" aria-hidden />
