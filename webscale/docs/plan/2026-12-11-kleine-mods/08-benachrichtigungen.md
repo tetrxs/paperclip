@@ -14,3 +14,11 @@ Eine Nachricht an Vincent bei: Freigabe nötig, Aufgabe blockiert, Lauf fehlgesc
 
 ## Wie prüfen
 - Tests grün, Labor mit Test-Webhook, danach echte DM nach Vincents Go.
+
+## Umsetzung (2026-12-11), Abweichungen
+- Paperclip konnte es nicht: Der Discord-Bot antwortet nur, er schreibt nie von sich aus. Darum ein eigenes Modul `server/src/modules/board-notify/` (nicht `notify/`, weil es um Meldungen an Menschen im Board geht).
+- Es nutzt Paperclips vorhandenen Bot (Token aus den Firmengeheimnissen, Empfänger aus der Kontoverknüpfung) und schickt die DM über Discords REST-Schnittstelle. Kein Webhook, weil ein Webhook keine DM an eine Person schicken kann.
+- Die Schalter brauchen Speicher: neue Tabelle `user_notification_preferences`, rein additiv, mit `DROP TABLE` rückbaubar. Ohne Zeile ist alles an.
+- Im Labor ein nachgebautes Discord (`webscale/lab/fake-discord.mjs`) statt eines Test-Webhooks.
+- Dabei einen Fehler in Paperclip gefunden und behoben: Die Eskalation der Wiederherstellung auf blockiert löste kein Ereignis aus.
+- Messung: `webscale/docs/messungen/2026-12-11-k7-benachrichtigungen.md`. Echte DM erst nach Vincents Go.

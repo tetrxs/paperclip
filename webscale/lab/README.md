@@ -72,7 +72,7 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 
 `labrun webscale/lab/board.mjs --hold 300` legt ein festes Board an: drei Aufgaben mit laufendem Lauf (Mia, Emil, Sara, je so lange wie `--hold` Sekunden), drei erledigte, zwei offene ohne Zuständigen. Die Titel tragen eine Kennung, damit Paperclip sie nicht als Duplikate zusammenlegt.
 
-`labrun webscale/lab/shoot.mjs <ordner> board=/LAB/issues chat=/LAB/issues/LAB-1` macht Screenshots hell und dunkel, Desktop (1440x900) und schmal (390x844), mit doppelter Pixeldichte. Ausgabe als JSON: Datei, Konsolenfehler und Zahl der API-Anfragen pro Bild. `--only desktop` beschränkt auf eine Breite, `--wait 2500` ist die Wartezeit nach dem Laden.
+`labrun webscale/lab/shoot.mjs <ordner> board=/LAB/issues chat=/LAB/issues/LAB-1` macht Screenshots hell und dunkel, Desktop (1440x900) und schmal (390x844), mit doppelter Pixeldichte. Ausgabe als JSON: Datei, Konsolenfehler und Zahl der API-Anfragen pro Bild. `--only desktop` beschränkt auf eine Breite, `--wait 2500` ist die Wartezeit nach dem Laden, `--scroll '<css>'` scrollt vor dem Bild zu einem Element.
 
 `labrun` und `labsql` sind kleine Hilfen außerhalb des Repos (`/usr/local/bin`), die Befehle als Benutzer `lab` mit Node 24 ausführen. Ohne sie: `runuser -u lab -- env PATH=/opt/node24/bin:$PATH node <skript>`.
 
@@ -88,6 +88,9 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 | `freigabe` | Mia bittet um Freigabe, ein Mensch gibt frei, Mia veröffentlicht |
 | `mix` | alle vier abwechselnd |
 | `ergebnisse` | Social-Media-Aufgabe (Mia: Dokumente, Bilder, Vorschau-Link) und Code-Aufgabe (Emil: Pull Request) im Wechsel |
+| `blockiert` | Sara kommt nicht weiter und setzt die Aufgabe mit Grund auf blockiert |
+| `absturz` | Emils Lauf bricht mit Fehler ab, Paperclip wiederholt ihn |
+| `meldungen` | `einfach`, `freigabe`, `blockiert`, `absturz` abwechselnd (für K7) |
 | `chips` | Paul ruft Tests (grün und rot), HTTP mit 404, einen Build und drei Verbindungen auf (ändernd, scheiternd, nur lesend) |
 
 ## costcheck.mjs
@@ -106,9 +109,15 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 
 `labrun /home/lab/approvalcheck.mjs --task LAB-104 [--approve] [--theme dark] [--width 420] [--shot prefix]` (Kopie nach /home/lab): prüft jede Karte unter Tasks gegen die offenen Freigaben der API, liest die Seitenleiste, öffnet die Aufgabe und zählt die Klicks bis zur Freigabe. Mit `--approve` gibt es die Freigabe der Aufgabe frei und misst, wann das Banner verschwindet. Daten dafür: `measure.mjs freigabe --hold-approvals` (niemand gibt frei, das Skript endet, sobald alle Aufgaben warten).
 
+## Discord im Labor (K7)
+
+- `labrun webscale/lab/fake-discord.mjs [--status 403]` startet ein nachgebautes Discord auf Port 3299. Jede DM landet als Zeile in `~/.paperclip-lab/discord-dms.jsonl`. `lab.sh` lenkt den Server per `PAPERCLIP_DISCORD_API_URL` dorthin, nichts geht an das echte Discord.
+- `labrun webscale/lab/discord-link.mjs [--status paused] [--unlink]` gibt der Laborfirma einen Bot und verknüpft das Board-Konto mit einem Discord-Konto. Ein zweiter Aufruf ändert nichts.
+- Schalter setzen: `PUT /api/companies/:id/notification-preferences/me` mit z. B. `{"issue_done": false}`. Aus Node aufrufen, curl wird von local_trusted abgewiesen.
+
 ## Neue Schritte der geskripteten Agenten
 
-`{"document": {...}}`, `{"attachment": {...}}`, `{"workProduct": {...}}`, siehe Kopf von `fake-claude.mjs`.
+`{"document": {...}}`, `{"attachment": {...}}`, `{"workProduct": {...}}`, `{"fail": "Fehlertext"}` (Lauf bricht mit Exit 1 ab), `{"status": "blocked", "unblock": "Grund"}`, siehe Kopf von `fake-claude.mjs`.
 
 ## Rechte
 
