@@ -1,0 +1,79 @@
+# Labor
+
+Eine eigene Paperclip-Instanz nur zum Messen. Sie läuft aus diesem Checkout, mit eigenem `PAPERCLIP_HOME`, eigenem Port und eingebetteter Datenbank im Modus `local_trusted`. Die echte Instanz wird nie berührt.
+
+## Ein Befehl
+
+```bash
+webscale/lab/lab.sh up          # frische Instanz, Server starten, Testfirma anlegen
+webscale/lab/lab.sh up --real   # zusätzlich zwei echte Claude-Agenten (kosten Geld)
+webscale/lab/lab.sh status      # läuft es, welche IDs
+webscale/lab/lab.sh stop
+webscale/lab/lab.sh start       # vorhandene Laborinstanz wieder starten
+webscale/lab/lab.sh logs        # Serverprotokoll mitlesen
+```
+
+Danach: Oberfläche unter `http://127.0.0.1:3199`, IDs in `/home/lab/.paperclip-lab/lab.json`.
+
+## Was das Skript tut
+
+- Läuft als Benutzer `lab`, weil die eingebettete PostgreSQL nicht als root startet. Wird es als root aufgerufen, legt es den Benutzer an und wechselt selbst.
+- Nutzt Node 24 aus `/opt/node24/bin` (Paperclip verlangt mindestens 24.11), sonst `LAB_NODE_DIR`.
+- Daten unter `LAB_HOME` (Standard `/home/lab/.paperclip-lab`): Instanz `lab`, Datenbank auf Port 54329, Server auf `LAB_PORT` (Standard 3199).
+- `up` löscht `LAB_HOME` und fängt bei null an. `start` und `stop` behalten die Daten.
+- Die Oberfläche läuft über den Vite-Entwicklungsserver: UI-Änderungen im Checkout erscheinen sofort, Serveränderungen brauchen `stop` und `start`.
+
+## Testfirma
+
+"Labor GmbH" mit einer Struktur wie bei uns:
+
+| Agent | Rolle | Aufgabe |
+|---|---|---|
+| Lena | Leitung (ceo) | teilt Arbeit auf, schließt ab |
+| Mia | Social Media | Posts, Entwürfe |
+| Paul | Prüfung | prüft vor dem Rausgehen |
+| Emil | Technik | Code, Tests |
+| Sara | Verwaltung | Mail, Rechnungen, Dokumente |
+
+Alle vier berichten an Lena. Zeitgesteuerte Heartbeats sind aus: Agenten laufen nur, wenn Paperclip sie weckt (Zuweisung, Kommentar, Freigabe). So sind Abläufe reproduzierbar.
+
+## Zwei Arten von Agenten
+
+**Geskriptet** (Standard): `fake-claude.mjs` ersetzt die Claude-CLI. Er spricht dasselbe Protokoll (stream-json), ruft die echte Paperclip-API mit dem Lauf-Token auf und meldet Tokens und Kosten wie Claude. Was er tut, steht in der Aufgabenbeschreibung als eine Zeile `lab: {...}` (Aufbau im Kopf der Datei). Ohne Zeile erledigt er eine kleine Standardarbeit. Kostet nichts und läuft jedes Mal gleich: für Abläufe, Zählungen, Screenshots.
+
+**Echt** (`up --real`): Clara und Ben mit der richtigen Claude-CLI (`LAB_REAL_CLAUDE`, Modell `LAB_REAL_MODEL`, Standard Haiku). Für Fragen der Qualität. Kostet Geld, deshalb nur gezielt.
+
+## Messen
+
+```bash
+node webscale/lab/measure.mjs einfach  --count 10 --label vorher
+node webscale/lab/measure.mjs pruefung --count 10 --label vorher
+node webscale/lab/measure.mjs leitung  --count 5  --label vorher
+node webscale/lab/measure.mjs freigabe --count 5  --label vorher
+node webscale/lab/measure.mjs mix      --count 12 --label vorher
+```
+
+Das Skript legt die Aufgaben an, erteilt Freigaben wie ein Mensch und wartet, bis alles fertig ist oder die Zeit (`--timeout`, Sekunden) abläuft. Gemessen wird nur über Paperclips eigene Daten (Datenbank der Laborinstanz):
+
+| Zahl | Bedeutung |
+|---|---|
+| `done` | Aufgaben, die ohne Eingriff fertig wurden |
+| `subtasksDone` | Teilaufgaben, die fertig wurden |
+| `stuck` | was hängen blieb, mit Status |
+| `medianSecondsToDone`, `maxSecondsToDone` | Zeit von Anlage bis "erledigt" |
+| `runs`, `runsPerTask`, `failedRuns` | Läufe insgesamt und je Aufgabe |
+| `duplicateConcurrentRuns` | gleichzeitige doppelte Läufe desselben Agenten an derselben Aufgabe |
+| `wakeups` | Weckrufe nach Status (z. B. `skipped`, `coalesced`, `failed`) |
+| `tokens`, `costUsd`, `costUsdPerTask` | aus `cost_events` |
+
+Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das Muster aus `webscale/docs/laborbericht-2026-12-10.md`: mehrere Durchläufe, Ausreißer und Fehlschläge nennen.
+
+## Szenarien
+
+| Name | Ablauf |
+|---|---|
+| `einfach` | Mia liest, ruft ein Connector-Werkzeug und einen Testbefehl auf, schließt ab |
+| `pruefung` | Mia arbeitet und gibt an Paul ab, Paul prüft und schließt ab |
+| `leitung` | Lena legt drei Teilaufgaben für Mia, Emil und Sara an und schließt, sobald alle fertig sind |
+| `freigabe` | Mia bittet um Freigabe, ein Mensch gibt frei, Mia veröffentlicht |
+| `mix` | alle vier abwechselnd |

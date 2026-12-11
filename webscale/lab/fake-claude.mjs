@@ -1,0 +1,252 @@
+#!/usr/bin/env node
+// Scripted stand-in for the Claude CLI, used only by the webscale lab.
+//
+// It speaks the same stream-json protocol as `claude -p --output-format stream-json`
+// and talks to the real Paperclip API with the run token Paperclip injects, so
+// heartbeats, wakes, runs, transcripts and cost events are all real. What the
+// agent "does" is read from the task description, which keeps every scenario
+// reproducible and free.
+//
+// Task description directive (one line, JSON after `lab:`):
+//   lab: {"Mia": [steps...], "Paul": [steps...], "*": [steps...]}
+// The agent runs the step list under its own name (or "*") each time it wakes
+// for that task. Steps:
+//   {"tool": "Bash", "input": {...}, "output": "text", "isError": false}
+//   {"text": "assistant prose"}
+//   {"sleepMs": 500}
+//   {"comment": "markdown"}
+//   {"status": "done" | "in_review" | "blocked" | "in_progress"}
+//   {"handoff": "AgentName", "status": "todo", "comment": "..."}   (in_review needs a real review path)
+//   {"subtasks": [{"title": "...", "assignee": "Name", "description": "..."}]}
+//   {"approval": {"title": "...", "summary": "..."}}
+//   {"ifNoChildren": [steps]}, {"ifChildrenDone": [steps]}, {"ifApproved": [steps]},
+//   {"ifNoApproval": [steps]}
+// Without a directive the agent does a small generic piece of work and closes the task.
+
+import fs from "node:fs";
+
+if (process.argv.includes("--version")) {
+  console.log("2.1.286 (Claude Code)");
+  process.exit(0);
+}
+if (process.argv.includes("--help")) {
+  console.log("Usage: claude [options]\n  --effort <level>");
+  process.exit(0);
+}
+
+let prompt = "";
+try { prompt = fs.readFileSync(0, "utf8"); } catch { /* no prompt on stdin */ }
+if (process.env.LAB_TRACE_FILE) {
+  try {
+    fs.appendFileSync(process.env.LAB_TRACE_FILE, JSON.stringify({
+      at: new Date().toISOString(), argv: process.argv.slice(2), cwd: process.cwd(),
+      runId: process.env.PAPERCLIP_RUN_ID ?? null, taskId: process.env.PAPERCLIP_TASK_ID ?? null, prompt: prompt.slice(0, 300),
+    }) + "\n");
+  } catch { /* tracing is best effort */ }
+}
+
+const env = process.env;
+const api = (env.PAPERCLIP_API_URL || "").replace(/\/$/, "");
+const key = env.PAPERCLIP_API_KEY || "";
+const runId = env.PAPERCLIP_RUN_ID || "";
+const agentId = env.PAPERCLIP_AGENT_ID || "";
+const companyId = env.PAPERCLIP_COMPANY_ID || "";
+const taskId = env.PAPERCLIP_TASK_ID || "";
+const sessionId = "lab00000-0000-4000-8000-" + (runId.replace(/-/g, "").slice(0, 12) || "000000000000");
+const model = env.LAB_FAKE_MODEL || "claude-sonnet-4-5";
+
+let toolSeq = 0;
+let inputTokens = 0;
+let outputTokens = 0;
+const emit = (obj) => process.stdout.write(JSON.stringify({ session_id: sessionId, ...obj }) + "\n");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function call(method, path, body) {
+  const res = await fetch(api + "/api" + path, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${key}`,
+      "x-paperclip-run-id": runId,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { json = { raw: text }; }
+  return { ok: res.ok, status: res.status, json };
+}
+
+function toolUse(name, input, output, isError = false) {
+  const id = `toolu_lab_${++toolSeq}`;
+  inputTokens += 900;
+  outputTokens += 60;
+  emit({ type: "assistant", message: { model, content: [{ type: "tool_use", id, name, input }] } });
+  emit({
+    type: "user",
+    message: { content: [{ type: "tool_result", tool_use_id: id, content: String(output ?? ""), is_error: Boolean(isError) }] },
+  });
+}
+
+function text(t) {
+  inputTokens += 400;
+  outputTokens += Math.ceil(t.length / 4);
+  emit({ type: "assistant", message: { model, content: [{ type: "text", text: t }] } });
+}
+
+async function apiTool(method, path, body) {
+  const res = await call(method, path, body);
+  const detail = res.ok ? "" : ` ${JSON.stringify(res.json).slice(0, 400)}`;
+  toolUse("Bash", { command: `curl -X ${method} $PAPERCLIP_API_URL/api${path}` }, `HTTP ${res.status}${detail}`, !res.ok);
+  return res;
+}
+
+let agentsByName = null;
+async function agentIdByName(name) {
+  if (!agentsByName) {
+    const res = await call("GET", `/companies/${companyId}/agents`);
+    agentsByName = new Map((Array.isArray(res.json) ? res.json : []).map((a) => [a.name.toLowerCase(), a.id]));
+  }
+  return agentsByName.get(String(name).toLowerCase()) ?? null;
+}
+
+async function children(issue) {
+  const res = await call("GET", `/companies/${companyId}/issues?parentIds=${issue.id}&view=rows`);
+  const list = Array.isArray(res.json) ? res.json : res.json?.items ?? res.json?.issues ?? [];
+  return list.filter((c) => c.parentId === issue.id);
+}
+
+async function linkedApprovals(issue) {
+  const res = await call("GET", `/issues/${issue.id}/approvals`);
+  return Array.isArray(res.json) ? res.json : [];
+}
+
+async function runSteps(steps, issue) {
+  for (const step of steps) {
+    if (step.sleepMs) await sleep(Number(step.sleepMs));
+    if (step.text) text(step.text);
+    if (step.tool) {
+      await sleep(Number(step.delayMs ?? 150));
+      toolUse(step.tool, step.input ?? {}, step.output ?? "ok", step.isError);
+    }
+    if (step.comment && !step.status && !step.handoff) {
+      await apiTool("POST", `/issues/${issue.id}/comments`, { body: step.comment });
+    }
+    if (step.subtasks) {
+      for (const sub of step.subtasks) {
+        const assigneeAgentId = sub.assignee ? await agentIdByName(sub.assignee) : null;
+        await apiTool("POST", `/companies/${companyId}/issues`, {
+          title: sub.title,
+          description: sub.description ?? "",
+          parentId: issue.id,
+          status: "todo",
+          assigneeAgentId,
+        });
+      }
+    }
+    if (step.approval) {
+      await apiTool("POST", `/companies/${companyId}/approvals`, {
+        type: "request_board_approval",
+        requestedByAgentId: agentId,
+        issueIds: [issue.id],
+        payload: { title: step.approval.title, summary: step.approval.summary ?? "", recommendedAction: step.approval.recommendedAction ?? "Approve" },
+      });
+    }
+    if (step.handoff) {
+      const target = await agentIdByName(step.handoff);
+      await apiTool("PATCH", `/issues/${issue.id}`, {
+        assigneeAgentId: target,
+        status: step.status ?? "todo",
+        comment: step.comment ?? `Handing over to ${step.handoff}.`,
+      });
+    } else if (step.status) {
+      await apiTool("PATCH", `/issues/${issue.id}`, { status: step.status, ...(step.comment ? { comment: step.comment } : {}) });
+    }
+    if (step.ifNoChildren && (await children(issue)).length === 0) await runSteps(step.ifNoChildren, issue);
+    if (step.ifChildrenDone) {
+      const kids = await children(issue);
+      if (kids.length > 0 && kids.every((k) => k.status === "done" || k.status === "cancelled")) await runSteps(step.ifChildrenDone, issue);
+    }
+    if (step.ifNoApproval && (await linkedApprovals(issue)).length === 0) await runSteps(step.ifNoApproval, issue);
+    if (step.ifApproved && (await linkedApprovals(issue)).some((a) => a.status === "approved")) await runSteps(step.ifApproved, issue);
+  }
+}
+
+const DEFAULT_STEPS = [
+  { text: "Reading the task and planning the work." },
+  { tool: "Read", input: { file_path: "brief.md" }, output: "Brief: write a short summary." },
+  { tool: "Bash", input: { command: "pnpm test" }, output: "Test Files  3 passed (3)\n     Tests  12 passed (12)" },
+  { status: "done", comment: "Done. Summary written and checked." },
+];
+
+function parseDirective(description, myName) {
+  const line = String(description ?? "").split("\n").find((l) => l.trim().startsWith("lab:"));
+  if (!line) return DEFAULT_STEPS;
+  try {
+    const spec = JSON.parse(line.trim().slice(4));
+    return spec[myName] ?? spec["*"] ?? [];
+  } catch {
+    return DEFAULT_STEPS;
+  }
+}
+
+async function main() {
+  emit({ type: "system", subtype: "init", model, tools: ["Bash", "Read", "Edit", "Write"], mcp_servers: [] });
+  // Paperclip's harness check before an agent goes live.
+  if (/respond with hello/i.test(prompt) && !process.env.PAPERCLIP_TASK_ID) {
+    text("hello");
+    return finish(false, "hello");
+  }
+  if (!api || !key) {
+    text("No Paperclip API available; nothing to do.");
+    return finish(false);
+  }
+  const me = await call("GET", "/agents/me");
+  const myName = me.json?.name ?? "";
+  let issueId = taskId;
+  if (!issueId) {
+    const inbox = await call("GET", "/agents/me/inbox-lite");
+    const items = Array.isArray(inbox.json) ? inbox.json : inbox.json?.items ?? [];
+    issueId = items.find((i) => ["todo", "in_progress", "in_review"].includes(i.status))?.id ?? "";
+  }
+  if (!issueId) {
+    text("Inbox is empty.");
+    return finish(false);
+  }
+  const issueRes = await call("GET", `/issues/${issueId}`);
+  const issue = issueRes.json;
+  if (!issueRes.ok || !issue) {
+    text(`Could not read task ${issueId} (HTTP ${issueRes.status}).`);
+    return finish(true);
+  }
+  if (["done", "cancelled"].includes(issue.status) || issue.assigneeAgentId !== me.json?.id) {
+    text(`Task ${issue.identifier ?? issueId} is not mine to work on right now.`);
+    return finish(false);
+  }
+  const checkout = await call("POST", `/issues/${issueId}/checkout`, {
+    agentId: me.json.id,
+    expectedStatuses: ["todo", "backlog", "blocked", "in_review", "in_progress"],
+  });
+  toolUse("Bash", { command: `curl -X POST $PAPERCLIP_API_URL/api/issues/${issue.identifier ?? issueId}/checkout` }, `HTTP ${checkout.status}`, !checkout.ok);
+  if (!checkout.ok && checkout.status === 409) return finish(false);
+  await runSteps(parseDirective(issue.description, myName), issue);
+  return finish(false);
+}
+
+function finish(isError, resultText) {
+  const cost = Number(((inputTokens * 3 + outputTokens * 15) / 1_000_000).toFixed(6));
+  emit({
+    type: "result",
+    subtype: isError ? "error_during_execution" : "success",
+    is_error: isError,
+    result: resultText ?? (isError ? "failed" : "finished"),
+    total_cost_usd: cost,
+    usage: { input_tokens: inputTokens, cache_read_input_tokens: 0, output_tokens: outputTokens },
+  });
+  process.exit(0);
+}
+
+main().catch((err) => {
+  text(`Lab agent crashed: ${err?.message ?? err}`);
+  finish(true);
+});
