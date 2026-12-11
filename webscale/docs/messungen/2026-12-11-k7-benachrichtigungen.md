@@ -34,9 +34,9 @@ Vorher: Server aus `0b2991e4a` (Stand nach K8), Bot verknüpft, gleiches Szenari
 | DMs bei Aufgabe blockiert | 0 | 2 von 2 nach Eskalation, 1 von 1 direkt (LAB-123, siehe unten) |
 | DMs bei Absturz | 0 | 1 pro Aufgabe, bei je 3 Fehlläufen |
 | Doppelte DMs | 0 | 0 |
-| Zeit Ereignis bis DM | – | 19 bis 134 ms (Median 32 ms, 12 DMs) |
-| Schalter „Task done“ aus, 2 fertige Aufgaben | – | 0 DMs (mit Schalter an: 2) |
-| Discord antwortet 403 | – | 0 DMs, je eine Warnung „board notification not delivered“ im Log, Aufgaben trotzdem 2/2 fertig, Token nicht im Log |
+| Zeit Ereignis bis DM | nicht vorhanden | 19 bis 134 ms (Median 32 ms, 12 DMs) |
+| Schalter „Task done“ aus, 2 fertige Aufgaben | nicht vorhanden | 0 DMs (mit Schalter an: 2) |
+| Discord antwortet 403 | nicht vorhanden | 0 DMs, je eine Warnung „board notification not delivered“ im Log, Aufgaben trotzdem 2/2 fertig, Token nicht im Log |
 | Läufe, Tokens, Kosten pro Lauf mit 4 Aufgaben | 8 Läufe, 0,0858 $ | 8 Läufe, 0,0894 $ |
 
 Der Unterschied bei den Kosten kommt vom Szenario. Das Fake-Claude meldet feste Tokens, K7 selbst ruft kein Modell auf. Die DM kostet nichts.
