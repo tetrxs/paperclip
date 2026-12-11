@@ -1,5 +1,6 @@
 import type { TranscriptEntry } from "@paperclipai/adapter-utils";
 import { parseAcpxStdoutLine } from "@paperclipai/adapter-utils/acpx-engine/ui";
+import { claudeEditDiffEntries } from "./edit-diffs.js";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
@@ -115,6 +116,7 @@ export function parseClaudeStdoutLine(line: string, ts: string): TranscriptEntry
           text = parts.join("\n");
         }
         entries.push({ kind: "tool_result", ts, toolUseId, content: text, isError });
+        entries.push(...claudeEditDiffEntries(parsed.tool_use_result, toolUseId, ts));
       }
     }
     if (entries.length > 0) return entries;

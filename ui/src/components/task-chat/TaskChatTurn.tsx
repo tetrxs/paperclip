@@ -1,5 +1,5 @@
 import { groupImageResources } from "./image-resources";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { TaskChatRunHealthBanner } from "./TaskChatRunHealthBanner";
 import { useStreamlinedTaskChatPresentation } from "./presentation-mode";
@@ -9,6 +9,7 @@ import type {
   TaskChatTurnItem,
   TaskChatTurnChildItem,
 } from "./task-chat-model";
+import { TaskChatInlineChanges, collectInlineChanges } from "./TaskChatInlineChanges";
 import { TaskChatStatusPill } from "./TaskChatStatusPill";
 import { TaskChatAgentIdentity } from "./TaskChatBubble";
 
@@ -179,6 +180,8 @@ export function TaskChatTurn({
   }
 
   const expandable = foldedItems.length > 0;
+  // File diffs and commands stay visible in the thread while the turn is folded.
+  const inlineChanges = useMemo(() => collectInlineChanges(foldedItems), [foldedItems]);
   const folded = (item.settled || parentRow) && !open;
   const SummaryIcon = item.summary.failed ? X : Check;
 
@@ -271,6 +274,7 @@ export function TaskChatTurn({
         header
       )}
       <TaskChatRunHealthBanner failures={item.mcpStartupFailures ?? []} />
+      {!open ? <TaskChatInlineChanges changes={inlineChanges} /> : null}
       <div
         className="tc-turn-fold"
         data-folded={folded ? "true" : "false"}
