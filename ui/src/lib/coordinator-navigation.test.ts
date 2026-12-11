@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coordinatorMoreDestinations, coordinatorPrimaryDestinations } from "./coordinator-navigation";
+import { approvalsListTarget, coordinatorMoreDestinations, coordinatorPrimaryDestinations } from "./coordinator-navigation";
 
 describe("coordinator navigation", () => {
   it("shows exactly Dashboard, Tasks and Inbox at the top", () => {
@@ -24,5 +24,10 @@ describe("coordinator navigation", () => {
     const labels = (cases: boolean) => coordinatorMoreDestinations({ responsibilitiesHome: false, cases }).flat().map((item) => item.label);
     expect(labels(false)).not.toContain("Cases");
     expect(labels(true)).toContain("Cases");
+  });
+
+  it("sends the approval lists to the Inbox in the coordinator, and keeps them in the classic workspace", () => {
+    expect(approvalsListTarget({ coordinator: true })).toBe("/decisions");
+    expect(approvalsListTarget({ coordinator: false })).toBeNull();
   });
 });

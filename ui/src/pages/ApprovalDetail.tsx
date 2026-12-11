@@ -19,6 +19,8 @@ import type { ApprovalComment } from "@paperclipai/shared";
 import { MarkdownBody } from "../components/MarkdownBody";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { cn } from "@/lib/utils";
+import { useCoordinatorWorkspaceEnabled } from "../hooks/useCoordinatorWorkspaceEnabled";
+import { approvalsListTarget } from "../lib/coordinator-navigation";
 
 export function ApprovalDetail() {
   const { approvalId } = useParams<{ approvalId: string }>();
@@ -30,6 +32,10 @@ export function ApprovalDetail() {
   const [commentBody, setCommentBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showRawPayload, setShowRawPayload] = useState(false);
+  // In the coordinator approvals live in the Inbox (M7); the way back leads there.
+  const { enabled: coordinator } = useCoordinatorWorkspaceEnabled();
+  const listPath = approvalsListTarget({ coordinator }) ?? "/approvals";
+  const listLabel = coordinator ? "Inbox" : "Approvals";
 
   const { data: approval, isLoading } = useQuery({
     queryKey: queryKeys.approvals.detail(approvalId!),
@@ -69,10 +75,10 @@ export function ApprovalDetail() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Approvals", href: "/approvals" },
+      { label: listLabel, href: listPath },
       { label: approval?.id?.slice(0, 8) ?? approvalId ?? "Approval" },
     ]);
-  }, [setBreadcrumbs, approval, approvalId]);
+  }, [setBreadcrumbs, approval, approvalId, listLabel, listPath]);
 
   const refresh = () => {
     if (!approvalId) return;
@@ -140,7 +146,7 @@ export function ApprovalDetail() {
     onSuccess: () => {
       setError(null);
       refresh();
-      navigate("/approvals");
+      navigate(listPath);
     },
     onError: (err) => setError(err instanceof Error ? err.message : "Delete failed"),
   });
@@ -170,8 +176,8 @@ export function ApprovalDetail() {
             to: `/agents/${linkedAgentId}`,
           }
         : {
-            label: "Back to approvals",
-            to: "/approvals",
+            label: coordinator ? "Back to Inbox" : "Back to approvals",
+            to: listPath,
           };
 
   return (

@@ -35,3 +35,11 @@ export function coordinatorMoreDestinations({ cases }: { responsibilitiesHome: b
     [{ label: "Settings", to: "/settings", icon: Settings }],
   ];
 }
+
+/**
+ * Approvals live in the Inbox in the coordinator workspace (M7), so the old
+ * list pages lead there. The classic workspace keeps its own list.
+ */
+export function approvalsListTarget({ coordinator }: { coordinator: boolean }): string | null {
+  return coordinator ? "/decisions" : null;
+}

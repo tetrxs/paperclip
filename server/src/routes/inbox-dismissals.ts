@@ -5,7 +5,7 @@ import { validate } from "../middleware/validate.js";
 import { assertCompanyAccess, getActorInfo } from "./authz.js";
 import { inboxDismissalService, logActivity } from "../services/index.js";
 
-const ITEM_KEY_RE = /^(approval|join|run|attention):.+$/;
+const ITEM_KEY_RE = /^(approval|join|run|attention|update):.+$/;
 
 const inboxDismissalSchema = z.object({
   itemKey: z.string().trim().min(1).regex(ITEM_KEY_RE, "Unsupported inbox item key"),
@@ -15,8 +15,8 @@ const inboxDismissalSchema = z.object({
   // presentation state only: a wrong value just lets the card return.
   fingerprint: z.string().trim().min(1).max(200).optional(),
 }).superRefine((value, ctx) => {
-  if (value.fingerprint != null && !value.itemKey.startsWith("attention:")) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["fingerprint"], message: "Only attention items carry a fingerprint" });
+  if (value.fingerprint != null && !value.itemKey.startsWith("attention:") && !value.itemKey.startsWith("update:")) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["fingerprint"], message: "Only attention and update items carry a fingerprint" });
   }
   if (value.kind === "dismiss") {
     if (value.snoozedUntil != null) {
