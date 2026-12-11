@@ -37,6 +37,7 @@ import { useLocation, useNavigate, useSearchParams } from "@/lib/router";
 import { loadTaskListView, saveTaskListView, taskListViews, taskListViewStorageKey, type TaskListView } from "@/lib/task-list-views";
 import { normalizeTaskViewKey, ORGANIZATION_SCOPED_PARAMS, taskView } from "@/lib/task-views";
 import type { Issue } from "@paperclipai/shared";
+import { loadTaskLayout, saveTaskLayout, taskLayoutStorageKey, type TaskLayout } from "@/lib/task-layout-preference";
 
 const pageSize = 200;
 
@@ -52,7 +53,13 @@ export function CoordinatorTasks({ viewControl }: { viewControl?: ReactNode } = 
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [layout, setLayout] = useState<"list" | "board">("list");
+  const layoutKey = taskLayoutStorageKey(companyId);
+  const [layoutState, setLayoutState] = useState(() => ({ key: layoutKey, layout: loadTaskLayout(layoutKey) }));
+  const layout: TaskLayout = layoutState.key === layoutKey ? layoutState.layout : loadTaskLayout(layoutKey);
+  const setLayout = (next: TaskLayout) => {
+    saveTaskLayout(layoutKey, next);
+    setLayoutState({ key: layoutKey, layout: next });
+  };
   const urlAssignee = JSON.stringify(params.getAll("assignee"));
   const urlStatuses = JSON.stringify(params.getAll("status"));
   const urlLabels = JSON.stringify(params.getAll("label").filter(Boolean));
