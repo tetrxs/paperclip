@@ -17,3 +17,13 @@ describe("cost labels", () => {
     }
   });
 });
+
+describe("runCostLabel", () => {
+  it("reads the cost a run reported in its usage", async () => {
+    const { runCostLabel } = await import("./cost-label");
+    expect(runCostLabel({ inputTokens: 10, costUsd: 0.0193 })).toBe("$0.02");
+    expect(runCostLabel({ costUsd: 0 })).toBeUndefined();
+    expect(runCostLabel({ costUsd: "0.5" })).toBeUndefined();
+    expect(runCostLabel(null)).toBeUndefined();
+  });
+});

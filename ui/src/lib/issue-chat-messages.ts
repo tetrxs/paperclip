@@ -65,6 +65,8 @@ export interface IssueChatLinkedRun {
   scheduledRetryAt?: string | null;
   nextAction?: string | null;
   resultJson?: Record<string, unknown> | null;
+  /** Adapter-reported usage; `costUsd` is the run's reported cost. */
+  usageJson?: Record<string, unknown> | null;
 }
 
 export interface IssueChatTranscriptEntry {

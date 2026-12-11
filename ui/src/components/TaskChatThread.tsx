@@ -4,6 +4,7 @@ import {
   presentationDecisionCommentId,
   semanticProgressCommentIds,
 } from "@/lib/run-answer-visibility";
+import { runCostLabel } from "@/lib/cost-label";
 import { preparationReceiptIds, runFileCardAttachments } from "./task-chat/image-resources";
 import { RunFileCardsContext } from "./task-chat/RunFileCardsContext";
 import type { ScrollingHistory } from "@/components/task-chat/TaskMessageScroller";
@@ -906,6 +907,15 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     return map;
   }, [linkedRuns, overviewRunId]);
 
+  const costLabelByRunId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const run of linkedRuns ?? []) {
+      const label = runCostLabel(run.usageJson);
+      if (label) map.set(run.runId, label);
+    }
+    return map;
+  }, [linkedRuns]);
+
   // Historical placeholder comments remain untouched in storage. Projection
   // prefers the accepted semantic result so runs such as DOT-20 recover their
   // real upstream response without a data migration.
@@ -945,6 +955,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
         currentUserId,
         issueAssigneeAgentId,
         verificationCaveatsByRunId,
+        costLabelByRunId,
       }),
     [
       projectedComments,
@@ -954,6 +965,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
       currentUserId,
       issueAssigneeAgentId,
       verificationCaveatsByRunId,
+      costLabelByRunId,
     ],
   );
 

@@ -153,6 +153,8 @@ export interface TaskChatMessageItem {
   queueTargetRunId?: string | null;
   /** Run that wrote this agent reply; its MCP Apps views show with the reply. */
   sourceRunId?: string;
+  /** Reported cost of the run that wrote this reply, e.g. "$0.02". */
+  costLabel?: string;
   /** Non-blocking verification limitations attached to the run's durable reply. */
   verificationCaveats?: Array<{
     commandOrCheck: string;
