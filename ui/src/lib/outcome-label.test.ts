@@ -5,7 +5,7 @@ import { outcomeParts } from "./outcome-label";
 const base: IssueOutcomeSummary = {
   issueId: "i1",
   documents: 0,
-  attachments: { images: 0, videos: 0, other: 0 },
+  attachments: { images: 0, videos: 0, pdfs: 0, other: 0 },
   workProducts: {},
   changes: null,
   pendingApprovalIds: [],
@@ -16,7 +16,7 @@ describe("outcomeParts", () => {
     expect(outcomeParts({
       ...base,
       documents: 3,
-      attachments: { images: 2, videos: 1, other: 0 },
+      attachments: { images: 2, videos: 1, pdfs: 0, other: 0 },
       workProducts: { preview_url: 1 },
     })).toEqual(["3 docs", "2 images", "1 video", "1 preview"]);
   });
@@ -33,9 +33,15 @@ describe("outcomeParts", () => {
     expect(outcomeParts({
       ...base,
       documents: 1,
-      attachments: { images: 0, videos: 0, other: 1 },
+      attachments: { images: 0, videos: 0, pdfs: 0, other: 1 },
       workProducts: { document: 1, artifact: 2, branch: 1, runtime_service: 1 },
     })).toEqual(["2 docs", "1 attachment", "2 artifacts", "1 branch", "1 service"]);
+  });
+
+  it("names PDFs on their own", () => {
+    expect(outcomeParts({ ...base, attachments: { images: 1, videos: 0, pdfs: 2, other: 1 } }))
+      .toEqual(["1 image", "2 PDFs", "1 attachment"]);
+    expect(outcomeParts({ ...base, attachments: { images: 0, videos: 0, pdfs: 1, other: 0 } })).toEqual(["1 PDF"]);
   });
 
   it("returns nothing for an empty or missing summary", () => {

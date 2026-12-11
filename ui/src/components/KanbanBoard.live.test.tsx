@@ -78,7 +78,7 @@ describe("KanbanBoard outcome summary", () => {
     const outcome = {
       issueId: "1",
       documents: 3,
-      attachments: { images: 2, videos: 0, other: 0 },
+      attachments: { images: 2, videos: 0, pdfs: 0, other: 0 },
       workProducts: { pull_request: 1 },
       changes: { changedFiles: 4, additions: 120, deletions: 30 },
       pendingApprovalIds: [],
@@ -102,7 +102,7 @@ describe("KanbanBoard pending approvals", () => {
   const summary = (pendingApprovalIds: string[]) => ({
     issueId: "1",
     documents: 0,
-    attachments: { images: 0, videos: 0, other: 0 },
+    attachments: { images: 0, videos: 0, pdfs: 0, other: 0 },
     workProducts: {},
     changes: null,
     pendingApprovalIds,
@@ -161,7 +161,7 @@ describe("KanbanBoard waiting reasons", () => {
         issues={[issue("1"), issue("2")]}
         agents={agents}
         liveIssueIds={new Set(["2"])}
-        outcomesByIssue={new Map([["1", { issueId: "1", documents: 0, attachments: { images: 0, videos: 0, other: 0 }, workProducts: {}, changes: null, pendingApprovalIds: ["ap1"] }]])}
+        outcomesByIssue={new Map([["1", { issueId: "1", documents: 0, attachments: { images: 0, videos: 0, pdfs: 0, other: 0 }, workProducts: {}, changes: null, pendingApprovalIds: ["ap1"] }]])}
         waitingReasonsByIssue={reasons([["1", { kind: "approval", approvalId: "ap1" }], ["2", { kind: "queued", agentName: "Mia" }]])}
         onUpdateIssue={() => {}}
       />,

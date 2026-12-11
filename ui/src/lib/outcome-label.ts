@@ -21,8 +21,11 @@ export function outcomeParts(summary: IssueOutcomeSummary | null | undefined): s
   const docs = summary.documents + (summary.workProducts.document ?? 0);
   if (docs > 0) parts.push(plural(docs, "doc", "docs"));
   const { images, videos, other } = summary.attachments;
+  // Older servers do not send a PDF count; their PDFs stay under "attachments".
+  const pdfs = summary.attachments.pdfs ?? 0;
   if (images > 0) parts.push(plural(images, "image", "images"));
   if (videos > 0) parts.push(plural(videos, "video", "videos"));
+  if (pdfs > 0) parts.push(plural(pdfs, "PDF", "PDFs"));
   if (other > 0) parts.push(plural(other, "attachment", "attachments"));
   for (const [type, one, many] of WORK_PRODUCT_LABELS) {
     const n = summary.workProducts[type] ?? 0;
