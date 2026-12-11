@@ -6,6 +6,7 @@
  * only showing a response after the turn settles.
  */
 import { foldApprovedAutoReviews } from "./fold-auto-reviews";
+import { formatCostUsdLabel } from "../../lib/cost-label";
 import { isFatalProviderError, isStatusNotice, isStatusNoticePayload, statusNoticeCategory } from "./status-notice-presentation";
 import type { TranscriptEntry } from "@/adapters";
 import { formatContextTokens } from "@/lib/context-tokens";
@@ -2370,6 +2371,7 @@ export function buildTurnSummary(
   let added = 0;
   let removed = 0;
   let tokens = 0;
+  let costUsd = 0;
   for (const [i, entry] of entries.entries()) {
     // Each status change of a call logs its own tool_call entry sharing the
     // toolUseId; count unique calls so the folded summary matches the rows the
@@ -2386,6 +2388,7 @@ export function buildTurnSummary(
       // transcript, but they can include earlier runs. Only run-scoped usage
       // belongs in this turn (and therefore in a merged-turn total).
       tokens += (entry.inputTokens || 0) + (entry.outputTokens || 0);
+      if (Number.isFinite(entry.costUsd) && entry.costUsd > 0) costUsd += entry.costUsd;
     }
   }
   const durationMs = opts.durationMs ?? transcriptSpanMs(entries);
@@ -2396,6 +2399,7 @@ export function buildTurnSummary(
     added,
     removed,
     tokensLabel: formatTokensLabel(tokens),
+    costLabel: formatCostUsdLabel(costUsd),
     failed: opts.failed || undefined,
   };
 }

@@ -43,6 +43,7 @@ export function turnSummaryMetrics(
   if (summary.added > 0 || summary.removed > 0)
     parts.push(`+${summary.added} −${summary.removed}`);
   if (summary.tokensLabel) parts.push(summary.tokensLabel);
+  if (summary.costLabel) parts.push(summary.costLabel);
   return parts.join(" · ");
 }
 

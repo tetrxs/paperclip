@@ -665,6 +665,8 @@ export interface TaskChatTurnItem {
     removed: number;
     /** e.g. "12.3k tokens" — omitted when unknown. */
     tokensLabel?: string;
+    /** e.g. "$0.42" — omitted when the run reported no cost. */
+    costLabel?: string;
     /** Failed/interrupted turns get a ✗ affordance instead of ✓. */
     failed?: boolean;
   };
