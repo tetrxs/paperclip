@@ -22,3 +22,10 @@ Ein Ergebnis außerhalb von Paperclip steht als Karte mit aktuellem Zustand und 
 - Szenarien: `code` (Emil öffnet einen PR, Fake-GitHub), `social` mit geplantem Beitrag (Mia legt ein Ergebnis mit `scheduledAt` an und reagiert auf "Jetzt veröffentlichen").
 - Zahlen: Klicks und Werkzeugwechsel vom Ergebnis bis zum erledigten nächsten Schritt (vorher: GitHub öffnen bzw. dem Agenten schreiben), Zeit bis der Zustand auf der Karte stimmt, Fehlerfall (GitHub lehnt ab: verständliche Meldung, nichts halb erledigt), Anfragen pro Minute durch das Neuholen, Kosten des Agentenlaufs für "Jetzt veröffentlichen".
 - Prüfskript `webscale/lab/resultcardcheck.mjs`, Screenshots hell und dunkel, schmal.
+
+## Nachtrag nach der Umsetzung (2026-12-11)
+- Kein direktes Mergen durch den Server: Die GitHub-Zugangsdaten gibt Paperclip nur innerhalb eines aktiven Agentenlaufs heraus. Ein eigener Schreibweg für Menschen ist Vincents Entscheidung. Jetzt führt der Agent jede Aktion aus, auch das Mergen. Deshalb braucht es kein nachgebautes GitHub.
+- PR-Zustand wird nicht beim Lesen gespeichert. Die UI holt ihn jede Minute neu, solange ein PR offen ist. Nach einer Aktion meldet der Agent den neuen Zustand selbst.
+- Der Aktionslauf ist nicht an die Aufgabe gebunden (wie ein Erwähnungs-Weckruf), weil Paperclip Weckrufe zu erledigten Aufgaben abbricht.
+- Szenarien heißen `pr`, `prrot`, `beitrag` (Gruppe `aktionen`).
+- Messung: `webscale/docs/messungen/2026-12-11-m5-ergebnis-karten.md`.

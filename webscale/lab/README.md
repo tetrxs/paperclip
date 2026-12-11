@@ -139,3 +139,7 @@ Server und Tests laufen als `lab`. Nach einem Typecheck oder Build als root geh�
 ## mediacheck.mjs (M4)
 
 `labrun /home/lab/mediacheck.mjs --task LAB-190 [--theme dark] [--width 420] [--shot prefix]` (Kopie nach /home/lab): zählt, welche Anhänge der Aufgabe im Chat ohne Klick zu sehen sind (Bild, Videoplayer, PDF-Vorschau), die Klicks bis zum Vergleich zweier Fassungen, ob der Vergleichsregler auf die Tastatur reagiert, Ladezeit, Bytes der Anhänge, Anfragen und Konsolenfehler. Nutzt den neuen Headless-Modus (`channel: "chromium"`) wegen des PDF-Betrachters. Daten dafür: `measure.mjs medien` (echte Dateien aus `fixtures/`).
+
+## resultcardcheck.mjs (M5)
+
+`labrun /home/lab/resultcardcheck.mjs --task LAB-200 [--act merge] [--label Merge] [--note "Text"] [--idle 65] [--theme dark] [--width 390] [--shot prefix]` (Kopie nach /home/lab): liest die Knöpfe unter der Ergebnis-Karte. Mit `--act` klickt es die Aktion und "Confirm", zählt die Klicks und misst die Zeit, bis die Karte das Ergebnis zeigt (`data-last-action`). Mit `--idle` zählt es die Anfragen, während die Seite ruht. Erfasst Konsolenfehler und Screenshots (Karte, Bestätigen, läuft, Ergebnis). Daten dafür: `measure.mjs aktionen` (Szenarien `pr`, `prrot`, `beitrag`). Im geskripteten Agenten beschreibt `onAction` die Schritte für eine Ergebnis-Aktion, `reportAction` meldet das Ergebnis zurück.

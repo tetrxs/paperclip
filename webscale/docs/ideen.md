@@ -27,7 +27,7 @@ Plan: `plan/2026-12-11-kleine-mods/`. K1 ist erledigt.
 | M2 | ✅ erledigt 2026-12-11: Übergabe-Zeitleiste | Balken pro Aufgabe: wer hatte sie wann, wo hat sie gewartet | Patch |
 | M3 | ✅ erledigt 2026-12-11: "Warum wartet das?" | Blockierte Aufgaben nennen ihren Grund: Teilaufgabe, Freigabe, Budget, Termin | Patch |
 | M4 | ✅ erledigt 2026-12-11: Medien-Karten (vorher Screenshot-Galerie) | Bilder, Videos, PDFs, Screenshots, die ein Agent erzeugt, erscheinen im Chat als Vorschau. Vorher/Nachher-Regler bei Bildern und Oberflächen | Patch |
-| M5 | Ergebnis-Karten (vorher PR-Karte) | Ein Ergebnis außerhalb von Paperclip als Karte mit Live-Status und Knopf: Pull Request (Mergen), geplanter Post (Jetzt posten, Verschieben), versendete Mail, veröffentlichte Seite | Patch, Abfrage per Plugin |
+| M5 | ✅ erledigt 2026-12-11: Ergebnis-Karten (vorher PR-Karte) | Ein Ergebnis außerhalb von Paperclip als Karte mit Live-Status und Knopf: Pull Request (Mergen), geplanter Post (Jetzt posten, Verschieben), versendete Mail, veröffentlichte Seite | Patch, Abfrage per Plugin |
 
 ## Groß, Auswahl Vincent 2026-12-11
 
