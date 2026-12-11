@@ -386,6 +386,8 @@
   --tool-result-success-bg: color-mix(in oklab, var(--status-task-icon-done) 12%, transparent);
   --tool-result-failure-fg: var(--destructive);
   --tool-result-failure-bg: color-mix(in oklab, var(--destructive) 12%, transparent);
+  --approval-waiting-fg: var(--status-task-icon-todo);
+  --approval-waiting-bg: color-mix(in oklab, var(--status-task-icon-todo) 12%, transparent);
   --patch-add-fg: #116329;
   --patch-remove-fg: #9a1c1c;
   --patch-meta-fg: color-mix(in oklab, var(--foreground) 85%, var(--background));

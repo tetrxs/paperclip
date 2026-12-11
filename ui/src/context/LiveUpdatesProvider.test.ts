@@ -126,6 +126,20 @@ describe("LiveUpdatesProvider issue invalidation", () => {
       client.clear();
     });
 
+    it.each(["approval.created", "approval.approved"])("refreshes approval markers on cards and tasks after %s", action => {
+      const client = new QueryClient();
+      const board = ["issue-outcomes", "company-1", "a,b", ""];
+      const otherCompany = ["issue-outcomes", "company-2", "c", ""];
+      seed(client, [board, otherCompany, queryKeys.issues.approvals("issue-1")]);
+      __liveUpdatesTestUtils.invalidateActivityQueries(client, "company-1", {
+        entityType: "approval", entityId: "approval-1", action,
+      }, { userId: "user-2", agentId: null });
+      expect(invalidated(client, board)).toBe(true);
+      expect(invalidated(client, queryKeys.issues.approvals("issue-1"))).toBe(true);
+      expect(invalidated(client, otherCompany)).toBe(false);
+      client.clear();
+    });
+
     it("refreshes an open decision, whose detail key sits outside the company prefix", () => {
       const client = new QueryClient();
       seed(client, [queryKeys.decisions.detail("decision-1"), queryKeys.decisions.detail("decision-2")]);

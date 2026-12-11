@@ -3,6 +3,7 @@ import { agentAccentVar } from "@/lib/agent-accent";
 import type { LiveStep } from "@/lib/live-step";
 import { formatCostCentsLabel } from "@/lib/cost-label";
 import { outcomeParts } from "@/lib/outcome-label";
+import { approvalPath, pendingApprovalLabel } from "@/lib/pending-approval";
 import { useMemo, useState } from "react";
 import { Link } from "@/lib/router";
 import {
@@ -27,7 +28,7 @@ import { PriorityIcon } from "./PriorityIcon";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { Identity } from "./Identity";
 import type { AgentAppearance, Issue, IssueDisplayStatus, IssueOutcomeSummary, IssueStatus } from "@paperclipai/shared";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Hand } from "lucide-react";
 import { isSuccessfulRunHandoffRequired } from "../lib/successful-run-handoff";
 import { collectSubtreeLiveCounts } from "../lib/liveIssueIds";
 import { cn } from "../lib/utils";
@@ -267,6 +268,7 @@ function KanbanColumn({
               liveStep={liveIssueIds?.has(issue.id) ? liveSteps?.get(issue.id) : undefined}
               costLabel={formatCostCentsLabel(costCentsByIssue?.get(issue.id))}
               outcome={outcomeParts(outcomesByIssue?.get(issue.id)).join(" · ") || undefined}
+              pendingApprovalIds={outcomesByIssue?.get(issue.id)?.pendingApprovalIds}
               subtreeLiveCount={subtreeLiveCounts?.get(issue.id) ?? 0}
               compact={compactCards}
               className={tone.card}
@@ -311,6 +313,7 @@ function KanbanCard({
   liveStep,
   costLabel,
   outcome,
+  pendingApprovalIds,
   subtreeLiveCount = 0,
   isOverlay,
   compact = false,
@@ -322,6 +325,7 @@ function KanbanCard({
   liveStep?: LiveStep;
   costLabel?: string;
   outcome?: string;
+  pendingApprovalIds?: readonly string[];
   subtreeLiveCount?: number;
   isOverlay?: boolean;
   compact?: boolean;
@@ -365,6 +369,17 @@ function KanbanCard({
         className,
       )}
     >
+      {pendingApprovalIds && pendingApprovalIds.length > 0 ? (
+        // A sibling of the card link: one click opens the approval itself.
+        <Link
+          to={approvalPath(pendingApprovalIds[0]!)}
+          data-pending-approval=""
+          className={`${compact ? "mb-1.5" : "mb-2"} flex items-center gap-1.5 rounded-md bg-(--approval-waiting-bg) px-1.5 py-1 text-xs font-medium text-(--approval-waiting-fg) no-underline hover:underline`}
+        >
+          <Hand className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">{pendingApprovalLabel(pendingApprovalIds.length)}</span>
+        </Link>
+      ) : null}
       <Link
         to={`/issues/${issue.identifier ?? issue.id}`}
         disableIssueQuicklook
