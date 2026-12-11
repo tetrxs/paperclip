@@ -22,8 +22,9 @@ Messungen mit Tabellen und Screenshots: `webscale/docs/messungen/2026-12-11-k*.m
 | Mod | Merge | Ergebnis in Kürze |
 |---|---|---|
 | M3 „Warum wartet das?“ | `6f068c403` | Grund auf der Karte 8 von 8 (vorher 1 von 8), oben in der Aufgabe 8 von 8 (vorher 2 bis 3), 0 Klicks statt mindestens 1, 1 Anfrage mehr pro Board |
+| M1 Leitstand | `20fb0ea60` | 1 Seite statt 4, Kacheln stimmen 25 von 25 mit der API, 105 Anfragen beim Laden statt 429, Ampel wechselt 0,1 bis 0,4 s nach Laufende, Vollbild |
 
-Messung: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`.
+Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `webscale/docs/messungen/2026-12-11-m1-leitstand.md`.
 
 ## Entscheidungen, die ich getroffen habe
 
@@ -52,7 +53,7 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 
 ## Was offen bleibt
 
-- M1, M2, M4, M5 bauen (Pläne liegen vor).
+- M2, M4, M5 bauen (Pläne liegen vor).
 - M3: Laborszenarien für Budget und Monitor fehlen.
 - G1 und G2: Konzepte unter `webscale/docs/konzepte/`, dann auf Vincents Ok warten.
 - K7: Wiederholung bei gescheiterter DM, Entprellung übersteht keinen Neustart.
