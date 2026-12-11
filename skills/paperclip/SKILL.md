@@ -579,6 +579,16 @@ POST /api/issues/{issueId}/interactions
 
 The responder submits verdicts with `POST /api/issues/{issueId}/interactions/{interactionId}/verdicts`. Partial submissions keep the interaction `pending` and wake the assignee once with `newlyResolvedItemIds`; when every item has a verdict, the interaction becomes `answered`.
 
+## Freezing A Report's Work
+
+A leader may freeze an agent that reports to it, directly or further down its chain, when that agent's work must stop now (wrong direction, runaway cost, a decision pending). Freezing pauses the agent and stops its running run; its tasks keep their state and its session is kept.
+
+- Freeze: `POST /api/agents/{agentId}/pause` with `{ "reason": "<why, shown to the board>" }`. The reason is required for agents.
+- Continue: `POST /api/agents/{agentId}/resume`. Each frozen task then wakes once and continues in its session.
+- You may resume only an agent you froze yourself. Anything the board paused stays for the board.
+- You cannot freeze yourself, peers, your own leaders or agents in another company; those calls return 403.
+- Prefer a comment or a reassignment when the work only needs a nudge. Freeze when it must stop.
+
 ## Niche Workflow Pointers
 
 Load `references/workflows.md` when the task matches one of these:
