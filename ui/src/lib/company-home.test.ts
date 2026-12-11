@@ -6,8 +6,11 @@ describe("resolveCompanyHomePath", () => {
     expect(resolveCompanyHomePath({ enabled: false, loaded: true })).toBe(DASHBOARD_HOME_PATH);
   });
 
-  it("is Responsibilities while the flag is on", () => {
-    expect(resolveCompanyHomePath({ enabled: true, loaded: true })).toBe(RESPONSIBILITIES_HOME_PATH);
+  // Webscale M8: agent-built dashboards are parked under More; the fixed
+  // dashboard stays home even while the flag is on.
+  it("stays Dashboard while the flag is on", () => {
+    expect(resolveCompanyHomePath({ enabled: true, loaded: true })).toBe(DASHBOARD_HOME_PATH);
+    expect(RESPONSIBILITIES_HOME_PATH).toBe("/responsibilities");
   });
 
   it("is unknown while the flag is loading, so callers wait instead of redirecting twice", () => {

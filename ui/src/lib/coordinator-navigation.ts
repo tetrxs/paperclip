@@ -3,19 +3,20 @@ import { Boxes, CircleCheck, Compass, Folder, History, Inbox, LayoutDashboard, M
 export type CoordinatorDestination = { label: string; to: string; icon: LucideIcon };
 
 /** The three fixed entries at the top of the sidebar. Everything else lives in More. */
-export function coordinatorPrimaryDestinations({ responsibilitiesHome }: { responsibilitiesHome: boolean }): CoordinatorDestination[] {
+// Dashboard is always the fixed dashboard (M8); agent dashboards sit in More.
+export function coordinatorPrimaryDestinations(_options: { responsibilitiesHome: boolean }): CoordinatorDestination[] {
   return [
-    responsibilitiesHome
-      ? { label: "Dashboard", to: "/responsibilities", icon: Compass }
-      : { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
+    { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
     { label: "Tasks", to: "/issues", icon: CircleCheck },
     { label: "Inbox", to: "/decisions", icon: Inbox },
   ];
 }
 
-/** More, in groups that the menu separates with a line. */
-// responsibilitiesHome is kept in the signature: More must never show a second Dashboard.
-export function coordinatorMoreDestinations({ cases }: { responsibilitiesHome: boolean; cases: boolean }): CoordinatorDestination[][] {
+/**
+ * More, in groups that the menu separates with a line. With the
+ * Responsibilities flag on, the agent-built dashboards are parked here.
+ */
+export function coordinatorMoreDestinations({ responsibilitiesHome, cases }: { responsibilitiesHome: boolean; cases: boolean }): CoordinatorDestination[][] {
   return [
     [
       { label: "Chat", to: "/chats", icon: MessageCircle },
@@ -25,6 +26,7 @@ export function coordinatorMoreDestinations({ cases }: { responsibilitiesHome: b
       { label: "Routines", to: "/routines", icon: Repeat },
       { label: "Artifacts", to: "/artifacts", icon: Boxes },
       ...(cases ? [{ label: "Cases", to: "/cases", icon: Boxes }] : []),
+      ...(responsibilitiesHome ? [{ label: "Agent dashboards", to: "/responsibilities", icon: Compass }] : []),
     ],
     [
       { label: "Agents", to: "/agents/all", icon: Network },
