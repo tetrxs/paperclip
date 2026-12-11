@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+*.log
+.paperclip-sdk/
+.worktrees/
+e2e/.harness/
+test-results/
+playwright-report/
