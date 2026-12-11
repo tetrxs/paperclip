@@ -40,7 +40,7 @@ Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `-m1-leitsta
 | G2 Stufe | Merge | Ergebnis |
 |---|---|---|
 | A Agenten schreiben von sich aus | `125737f60` | Ergebnis, Problem, Lagebericht (`messageKind` am Kommentar) und Fragekarten mit Optionen kommen als DM an (vorher: Frage gar nicht, Texte gar nicht), 0,04 bis 0,25 s, Lageberichte einmal pro 10 Minuten plus Bündel, Flut auf 6 pro Stunde gedeckelt, kein zusätzlicher Lauf, Links in allen DMs |
-| B Antworten zurück in die Aufgabe | MERGEHASH | Antwort auf eine DM landet als Kommentar des Menschen in der ursprünglichen Aufgabe und weckt den Agenten (vorher: keine Verbindung zur Aufgabe), Auswahlfragen haben Knöpfe und sind mit einem Klick beantwortet, gleiche Prüfung wie in der Weboberfläche, jede DM steht in `board_notify_messages` |
+| B Antworten zurück in die Aufgabe | `41883c906` | Antwort auf eine DM landet als Kommentar des Menschen in der ursprünglichen Aufgabe und weckt den Agenten (vorher: keine Verbindung zur Aufgabe), Auswahlfragen haben Knöpfe und sind mit einem Klick beantwortet, gleiche Prüfung wie in der Weboberfläche, jede DM steht in `board_notify_messages` |
 
 Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-leiter-einfrieren.md`, `-g2a-nachrichten.md`, `-g2b-antworten.md`.
 
