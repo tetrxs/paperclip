@@ -121,6 +121,8 @@ import { createChatConfirmationActions } from "./confirmation-actions.js";
 type ResourceRow = typeof chatEndpointResources.$inferSelect;
 type PrincipalResolution = { principal: typeof chatExternalPrincipals.$inferSelect; userId: string | null; linkedDenied: boolean };
 type InteractionCallbacksOptions = {
+  /** Webscale (G2): answer buttons on the board notifier's DMs. */
+  boardNotifyAnswers?: { button(input: import("../../../modules/board-notify/index.js").ButtonInput): Promise<boolean> };
   withCredentialMutationLease?: ReturnType<typeof import("../../chat-credential-mutation-lease.js").chatCredentialMutationLease>;
   heartbeat: import("../../issue-assignment-wakeup.js").IssueAssignmentWakeupDeps;
   CAPABILITIES: Record<ChatProvider, ChatAdapterCapabilities>;
@@ -619,6 +621,18 @@ export function createChatInteractionCallbacks(db: Db, options: InteractionCallb
     ) {
       return deny({ principalId: principal.principal.id });
     }
+    if (
+      event.provider === "discord" &&
+      options.boardNotifyAnswers &&
+      (await options.boardNotifyAnswers.button({
+        endpointId: record.endpoint.id,
+        externalUserId: event.event.user.userId,
+        userId: principal.userId,
+        actionId: event.event.actionId,
+        messageId: event.event.messageId,
+      }))
+    )
+      return;
     const isCorrection = isDiscordQuestionFormCorrectionId(
       event.event.actionId,
     );

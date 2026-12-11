@@ -1,4 +1,4 @@
-# Übergabe 2026-12-11: Labor, kleine Mods K2 bis K8, mittlere Mods M1 bis M5, Konzepte G1 und G2
+# Übergabe 2026-12-11: Labor, kleine Mods K2 bis K8, mittlere Mods M1 bis M5, G1 und G2 (Konzepte und erste Stufen)
 
 ## Was gemacht wurde
 
@@ -40,8 +40,9 @@ Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `-m1-leitsta
 | G2 Stufe | Merge | Ergebnis |
 |---|---|---|
 | A Agenten schreiben von sich aus | `125737f60` | Ergebnis, Problem, Lagebericht (`messageKind` am Kommentar) und Fragekarten mit Optionen kommen als DM an (vorher: Frage gar nicht, Texte gar nicht), 0,04 bis 0,25 s, Lageberichte einmal pro 10 Minuten plus Bündel, Flut auf 6 pro Stunde gedeckelt, kein zusätzlicher Lauf, Links in allen DMs |
+| B Antworten zurück in die Aufgabe | MERGEHASH | Antwort auf eine DM landet als Kommentar des Menschen in der ursprünglichen Aufgabe und weckt den Agenten (vorher: keine Verbindung zur Aufgabe), Auswahlfragen haben Knöpfe und sind mit einem Klick beantwortet, gleiche Prüfung wie in der Weboberfläche, jede DM steht in `board_notify_messages` |
 
-Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-leiter-einfrieren.md`, `-g2a-nachrichten.md`.
+Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-leiter-einfrieren.md`, `-g2a-nachrichten.md`, `-g2b-antworten.md`.
 
 ## Entscheidungen, die ich getroffen habe
 
@@ -53,6 +54,8 @@ Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-lei
 - M5: Der Aktionslauf ist nicht an die Aufgabe gebunden (wie ein Erwähnungs-Weckruf), weil Paperclip Weckrufe zu erledigten Aufgaben abbricht. Folge: keine Live-Pille auf der Aufgabe für diesen Lauf.
 - G1 C: Vincent hat mir die Frage überlassen, ob Agenten Pausen aufheben dürfen. Ich habe es enger gefasst: Ein Agent setzt sich nie selbst fort, Pausen durch Menschen heben nur Menschen auf, Leitungsstopps nur die Leitung, ihre Leitungen und das Board. Pausen durch das System (Budget) bleiben wie bei Paperclip.
 - G2 A: Kein eigener Nachrichtenweg, sondern ein Feld `messageKind` am normalen Kommentar. So gelten alle Rechte und die Anzeige des Kommentarwegs, und die Nachricht steht immer auch in der Aufgabe. Fragen laufen über die vorhandenen Fragekarten.
+- G2 B: Neue Tabelle `board_notify_messages` (Migration 0515), rein additiv, mit `DROP TABLE` rückbaubar, deshalb nicht vorher gefragt. Bestätigungsanfragen bekommen keine Knöpfe, weil an ihnen Werkzeugfreigaben und Geheimnisse hängen, die Paperclip nur auf dem vollen Weg prüft. Antworten per Reply gehen trotzdem als Kommentar in die Aufgabe.
+- G2 B: Den Rückweg kann das Labor nicht fahren, weil Paperclip die Gateway-Adresse von Discord fest eingebaut hat. Gemessen wird er mit Paperclips eigenem Testaufbau für Chat-Kanäle (echte Datenbank, echter Chat-Eingang).
 - Links in DMs: Das Labor setzt `PAPERCLIP_PUBLIC_URL`. Für Vincents Server steht in `webscale/ops/README.md`, wie man es prüft.
 - Echte Claude-Agenten habe ich noch nicht eingesetzt. Alle Mods bisher betreffen Anzeige und Abläufe, keine Qualität der Agentenarbeit, und die geskripteten Agenten messen das reproduzierbar und ohne Kosten.
 
@@ -70,7 +73,7 @@ Messungen: `-g1a-wartung-neustart.md`, `-g1b-pausieren-einfrieren.md`, `-g1c-lei
 - Ein Kommentar auf eine erledigte Aufgabe öffnet sie wieder (`issue_reopened_via_comment`), auch wenn man nur um einen Handgriff bittet.
 - Die Aufgabenseite fragt bei jeder Aufgabe nach dem Plan-Dokument und bekommt 404, wenn es keins gibt (das ist der bekannte Konsolenfehler).
 - Paperclip erlaubt jedem Agenten mit `canCreateAgents`, jeden Agenten fortzusetzen (in unserem Fork jetzt enger, siehe Entscheidungen).
-- Eine Antwort auf eine DM des Bots landet heute in einer neuen Discord-Aufgabe statt in der Aufgabe, um die es ging. Bestätigungsanfragen haben auf Discord keine Knöpfe.
+- Eine Antwort auf eine DM des Bots landet bei Paperclip in einer neuen Discord-Aufgabe statt in der Aufgabe, um die es ging (in unserem Fork für Antworten auf Benachrichtigungen gelöst, G2 B). Bestätigungsanfragen haben auf Discord keine Knöpfe.
 - Weckrufe zu erledigten Aufgaben werden abgebrochen, selbst mit `resumeIntent` (`continuation_task_ownership_changed`).
 - curl gegen die Laborinstanz wird von local_trusted mit 401 abgewiesen, Node-fetch nicht.
 - Ein Lauf, der abgebrochen wird, bevor ein Prozess startet, kann eine Pause für immer in `pausing` festhalten (`legacy_stop_unproven`). Im Labor betrifft das Mia.
@@ -85,8 +88,7 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 - M4: Paarung von Bildfassungen liest nur Dateinamen, weil Anhänge kein Metadatenfeld haben (eine Schemaänderung wäre deine Entscheidung). Die Screenshot-Vorschau am Werkzeugaufruf ist bewusst nicht gebaut, siehe Messung.
 - M3: Laborszenarien für Budget und Monitor fehlen.
 - G1: sichere Stelle für laufende Werkzeuge (120 s) braucht einen Adapter-Haken.
-- G2 Stufe B (als Nächstes): Antworten aus Discord zurück in die Aufgabe. Plan: neue Tabelle `board_notify_messages` (rein additiv, `DROP TABLE` rückbaubar) merkt sich, welche DM zu welcher Aufgabe und Frage gehört. Eine Antwort per Reply auf diese DM wird ganz am Anfang von `processMessage` (`server/src/services/chat-channels.ts`) abgefangen und als Kommentar unter dem verknüpften Menschen in die Aufgabe gelegt, danach wird der Zuständige geweckt (Muster: `plugin-host-services.ts` um Zeile 2720). Fragen bekommen Knöpfe (`custom_id` `pcbn:<interactionId>:<index>`), abgefangen am Anfang von `handleAction` (`chat-channels/interactions/callbacks.ts:563`) nach der Prüfung des verknüpften Menschen, beantwortet mit `answerQuestions`, `acceptInteraction`, `rejectInteraction`. Das Gateway lässt sich nicht auf ein nachgebautes Discord umlenken; Labortest über die Testumgebung `server/src/__tests__/chat-channels/` (FakeChatSdkRuntime, Rückrufe direkt aufrufen).
-- G2 Stufe C: bevorzugter Kanal und Ruhezeiten (freigegebene Spalte), Chat in Paperclip, Mail über AgentMail. Stufe D: Nachrichten zwischen Agenten. Takt und Bündel leben bisher nur im Speicher.
+- G2 Stufe C (als Nächstes): bevorzugter Kanal und Ruhezeiten (freigegebene Spalte), Chat in Paperclip, Mail über AgentMail. Stufe D: Nachrichten zwischen Agenten. Takt und Bündel leben bisher nur im Speicher.
 - Vincents Nachricht vom 2026-12-11 abends: M6 Navigation (drei feste Punkte, kein "New task", Projekte statt Recents), M7 ein Eingang, M8 globales Dashboard mit Voreinstellungen und geparkten Agenten-Dashboards, G3 Verbund zwischen Paperclip-Servern (erst Konzept und Laborversuche). Alles in `webscale/docs/ideen.md`. Erst die laufenden Sachen fertig machen.
 - K7: Wiederholung bei gescheiterter DM, Entprellung übersteht keinen Neustart.
 
@@ -97,7 +99,8 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 - Server-Typecheck: `cd server && runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab PAPERCLIP_TYPECHECK_LOW_MEMORY=1 node scripts/typecheck-layers.mjs`. Die Gesamtprüfung bricht am fehlenden cargo ab.
 - G1 B prüfen: `freezecheck.mjs --agent Paul` (siehe Labor-README). Mia hängt in `pausing`, nicht für Messungen nehmen.
 - G1 C prüfen: `leaderfreeze.mjs` (legt API-Schlüssel an und widerruft sie wieder).
-- G2 prüfen: nachgebautes Discord starten (`fake-discord.mjs`, läuft nicht von selbst), `discord-link.mjs`, dann `messagecheck.mjs [--bundle-wait 630]`.
+- G2 prüfen: nachgebautes Discord starten (`fake-discord.mjs`, läuft nicht von selbst), `discord-link.mjs`, dann `messagecheck.mjs [--bundle-wait 630] [--only frage,ergebnis]`. Knöpfe und Nachrichten-IDs stehen im DM-Protokoll, gespeicherte DMs mit `PGPASSWORD=paperclip psql -h 127.0.0.1 -p 54329 -U paperclip -d paperclip -c 'select * from board_notify_messages'`.
+- G2 B Rückweg prüfen: `server/src/__tests__/chat-channels/board-notify-answers.integration.test.ts`.
 - Das M3-Szenario `waiting.mjs` pausiert Paul. Für M2 habe ich ihn wieder aufgenommen. Wer `waiting.mjs` neu laufen lässt, muss ihn danach wieder aufnehmen (`POST /api/agents/<id>/resume`).
 - „Vorher“ messen: `git checkout <commit> -- ui/src` (UI lädt live) oder Server auf altem Stand neu starten. Achtung: neue Dateien bleiben dabei liegen.
 - M5 prüfen: `measure.mjs aktionen`, dann `resultcardcheck.mjs --task LAB-… --act merge`. Eine Aktion verbraucht die Aufgabe (danach kein Knopf mehr), also für jede Messung frische Aufgaben anlegen.

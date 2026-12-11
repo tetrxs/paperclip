@@ -15,6 +15,7 @@ import {
   type Db,
 } from "@paperclipai/db";
 import { secretService } from "../../../services/secrets.js";
+import { buttonsForQuestion, type AnswerButton } from "../domain/answers.js";
 import type { NotifyEvent } from "../domain/classify.js";
 import type { DeliveryTarget, NotifyPreferences } from "../application/ports.js";
 
@@ -141,10 +142,12 @@ export function createBoardNotifyStore(db: Db) {
       agentName = comment?.authorAgentId ? await nameOf(comment.authorAgentId) ?? agentName : agentName;
     }
     let question: { prompt: string; options: string[] } | null = null;
+    let answers: AnswerButton[] = [];
     if (event.kind === "question_open") {
-      const [interaction] = await db.select({ payload: issueThreadInteractions.payload }).from(issueThreadInteractions)
+      const [interaction] = await db.select({ kind: issueThreadInteractions.kind, payload: issueThreadInteractions.payload }).from(issueThreadInteractions)
         .where(and(eq(issueThreadInteractions.id, event.entityId), eq(issueThreadInteractions.companyId, event.companyId)));
       question = questionOf(interaction?.payload);
+      answers = interaction ? buttonsForQuestion(interaction) : [];
     }
     return {
       issue: issue ? { identifier: issue.identifier, title: issue.title, issuePrefix: issue.issuePrefix } : null,
@@ -152,6 +155,7 @@ export function createBoardNotifyStore(db: Db) {
       agentName,
       messageText,
       question,
+      answers,
     };
   }
 

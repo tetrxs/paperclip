@@ -127,3 +127,40 @@ describe("board notify for agent messages", () => {
     expect(logs.some((log) => log.message.includes("held back"))).toBe(true);
   });
 });
+
+describe("board notify, answers", () => {
+  const question = {
+    eventType: "issue.interaction.created", companyId: "c1", entityId: "i1", entityType: "issue", actorType: "agent", actorId: "a1",
+    payload: { interactionId: "q-1", interactionKind: "ask_user_questions", responsibleUserId: "u1" },
+  };
+
+  it("gives a question its answer buttons and remembers the message for the answer", async () => {
+    const options: unknown[] = [];
+    const recorded: unknown[] = [];
+    const { handle } = setup({
+      readContext: async () => ({
+        issue: { identifier: "LAB-1", title: "Write the post", issuePrefix: "LAB" }, approvalTitle: null, agentName: "Mia",
+        question: { prompt: "Tone?", options: ["Playful", "Serious"] },
+        answers: [{ label: "Playful", questionId: "tone", optionId: "a" }, { label: "Serious", questionId: "tone", optionId: "b" }],
+      }),
+      send: async (_target, _text, sendOptions) => { options.push(sendOptions); return { channelId: "dm-9", messageId: "msg-1" }; },
+      recordSent: async (record) => { recorded.push(record); },
+    });
+    await handle(question);
+    expect(options).toEqual([{ buttons: [{ customId: "pcbn:q-1:0", label: "Playful" }, { customId: "pcbn:q-1:1", label: "Serious" }] }]);
+    expect(recorded).toEqual([{
+      companyId: "c1", endpointId: "e1", recipientUserId: "u1", providerChannelId: "dm-9", providerMessageId: "msg-1",
+      kind: "question_open", issueId: "i1", interactionId: "q-1", optionIds: ["a", "b"],
+    }]);
+  });
+
+  it("remembers every message about a task, so a reply finds its way back", async () => {
+    const recorded: { kind: string; issueId: string | null; interactionId: string | null }[] = [];
+    const { handle } = setup({
+      send: async () => ({ channelId: "dm-9", messageId: "msg-2" }),
+      recordSent: async (record) => { recorded.push(record); },
+    });
+    await handle(done());
+    expect(recorded).toMatchObject([{ kind: "issue_done", issueId: "i1", interactionId: null, optionIds: [] }]);
+  });
+});

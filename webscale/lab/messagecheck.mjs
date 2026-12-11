@@ -12,7 +12,7 @@
 // Counts the DMs per task, the seconds from comment or question to DM, the runs per
 // task, and whether each DM carries the task link and the options. With
 // --bundle-wait <seconds> it waits that long afterwards for the bundled status DM.
-// Prints one JSON line.
+// --only frage,ergebnis runs just those scenarios. Prints one JSON line.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -51,7 +51,9 @@ const agent = agents.find((a) => a.name === agentName);
 const tag = Date.now().toString(36).slice(-5);
 const startedAt = new Date();
 const tasks = {};
+const only = opt("only", null)?.split(",") ?? null;
 for (const [name, steps] of Object.entries(scenarios)) {
+  if (only && !only.includes(name)) continue;
   tasks[name] = await api("POST", `/companies/${lab.companyId}/issues`, {
     title: `Nachricht ${name} (${tag})`,
     description: `Laborszenario G2.\n\nlab: ${JSON.stringify({ [agentName]: steps })}`,
@@ -87,6 +89,9 @@ for (const [name, issue] of Object.entries(tasks)) {
     secondsToFirstDm: firstSource && mine[0] ? (new Date(mine[0].at) - new Date(firstSource)) / 1000 : null,
     linkInEveryDm: mine.every((d) => d.content.includes(`/issues/${issue.identifier}`)),
     optionsInDm: name === "frage" ? mine.some((d) => d.content.includes("1. Locker") && d.content.includes("2. Sachlich")) : undefined,
+    buttons: name === "frage" ? mine.flatMap((d) => d.buttons ?? []).map((b) => b.label) : undefined,
+    buttonsNameTheQuestion: name === "frage" ? mine.flatMap((d) => d.buttons ?? []).every((b, i) => b.id === `pcbn:${ixList[0]?.id}:${i}`) : undefined,
+    dmIds: mine.map((d) => d.id ?? null),
     runs: (Array.isArray(runs) ? runs : []).length,
   };
 }

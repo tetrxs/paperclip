@@ -1,3 +1,4 @@
+import type { AnswerButton } from "./answers.js";
 import type { NotifyEvent } from "./classify.js";
 
 const MAX_LENGTH = 400;
@@ -13,6 +14,8 @@ export interface NotifyMessageContext {
   messageText?: string | null;
   /** The open question and its options. */
   question?: { prompt: string; options: string[] } | null;
+  /** One-click answers to the question, when it takes only one click. */
+  answers?: AnswerButton[];
   /** Earlier status updates folded into this one. */
   bundledCount?: number;
   /** Public URL of the instance; links are left out without one. */
