@@ -114,6 +114,10 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 `labrun webscale/lab/waiting.mjs [--settle 90]` legt je Ursache eine wartende Aufgabe an (Freigabe, Frage, Teilaufgabe, blockiert mit Grund, Absturz, niemand zugewiesen, blockiert durch Aufgabe, Agent pausiert) und schreibt die Ground Truth nach `$LAB_HOME/results/waiting-<tag>.json`. Achtung: Paul bleibt danach pausiert (`POST /api/agents/<id>/resume`).
 `labrun /home/lab/waitcheck.mjs --truth <datei> [--theme dark] [--width 390] [--shot prefix]` (Kopie nach /home/lab) prüft Karte und Aufgabenseite gegen die Ground Truth und gibt `cardNamed`, `pageNamed`, `boardRequests` und Konsolenfehler aus.
 
+## controlroomcheck.mjs (M1)
+
+`labrun /home/lab/controlroomcheck.mjs --mode before|after [--theme dark] [--width 390] [--fullscreen] [--watch 120] [--shot prefix]` (Kopie nach /home/lab): vergleicht Status, Aufgabe, Kosten heute und Freigaben jedes Agenten mit der API, vorher über die vier alten Seiten, nachher über den Leitstand. `--watch` zählt Anfragen pro Minute und Ampelwechsel. Daten dafür: `board.mjs --hold 300`.
+
 ## Discord im Labor (K7)
 
 - `labrun webscale/lab/fake-discord.mjs [--status 403]` startet ein nachgebautes Discord auf Port 3299. Jede DM landet als Zeile in `~/.paperclip-lab/discord-dms.jsonl`. `lab.sh` lenkt den Server per `PAPERCLIP_DISCORD_API_URL` dorthin, nichts geht an das echte Discord.

@@ -23,7 +23,7 @@ Plan: `plan/2026-12-11-kleine-mods/`. K1 ist erledigt.
 
 | Nr | Idee | Was man sieht | Wo |
 |---|---|---|---|
-| M1 | Leitstand | Vollbild, eine Kachel pro Agent: was er gerade tut, Ampel, Kosten heute, offene Freigaben. Für den zweiten Monitor | Plugin (eigene Seite) oder Patch |
+| M1 | ✅ erledigt 2026-12-11: Leitstand | Vollbild, eine Kachel pro Agent: was er gerade tut, Ampel, Kosten heute, offene Freigaben. Für den zweiten Monitor | Plugin (eigene Seite) oder Patch |
 | M2 | Übergabe-Zeitleiste | Balken pro Aufgabe: wer hatte sie wann, wo hat sie gewartet | Patch |
 | M3 | ✅ erledigt 2026-12-11: "Warum wartet das?" | Blockierte Aufgaben nennen ihren Grund: Teilaufgabe, Freigabe, Budget, Termin | Patch |
 | M4 | Medien-Karten (vorher Screenshot-Galerie) | Bilder, Videos, PDFs, Screenshots, die ein Agent erzeugt, erscheinen im Chat als Vorschau. Vorher/Nachher-Regler bei Bildern und Oberflächen | Patch |
