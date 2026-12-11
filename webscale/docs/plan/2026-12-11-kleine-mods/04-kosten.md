@@ -14,3 +14,10 @@ Paperclip zeigt die Kosten einer Aufgabe schon auf der Aufgabenseite. Neu: am Ko
 
 ## Wie prüfen
 - Tests grün, Labor mit erzeugten Kostenereignissen.
+
+## Notiz nach der Umsetzung (2026-12-11)
+
+- Anzeige in US-Dollar statt Euro, weil Paperclip in USD bucht und keinen Kurs kennt.
+- Der Betrag im Chat steht im Kopf der Agentenantwort, weil fertige Läufe hinter „More run output“ eingeklappt sind.
+- Kartensumme einschließlich Unteraufgaben, über eine neue reine Leseroute `costs/by-issue` (eine Anfrage für alle Karten).
+- Messung: `webscale/docs/messungen/2026-12-11-k6-kosten.md`.

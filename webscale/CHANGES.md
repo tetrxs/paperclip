@@ -12,6 +12,7 @@ Basis: Paperclip `2026.1207.0`, Commit `89c6e38ad` (`webscale/BASE_COMMIT`). Arb
 | Erwähnte Agenten antworten | Funktion | `server/src/modules/mention-wake/` | noch nicht vorgeschlagen |
 | Jeder Agent hat einen lesbaren Akzentton seiner Palette: Name im Task-Chat und linke Kante der Board-Karte (K3) | Funktion | `ui/src/lib/agent-accent.ts`, `ui/src/index.css` (`--agent-accent-*`), `TaskChatBubble.tsx`, `KanbanBoard.tsx` | noch nicht vorgeschlagen |
 | Board-Karten zeigen laufende Arbeit: Punkt in Agentenfarbe und aktueller Schritt aus dem Laufprotokoll, für jeden Adapter (K2) | Funktion | `ui/src/lib/live-step.ts`, `ui/src/hooks/useBoardLiveSteps.ts`, `KanbanBoard.tsx` | noch nicht vorgeschlagen |
+| Kosten sichtbar: Betrag pro Antwort im Task-Chat und Summe pro Aufgabe (mit Unteraufgaben) auf der Board-Karte, über eine neue Leseroute `costs/by-issue` (K6) | Funktion | `server/src/services/costs.ts` (`byIssues`), `server/src/routes/costs.ts`, `ui/src/lib/cost-label.ts`, `ui/src/hooks/useIssueCosts.ts`, `KanbanBoard.tsx`, `TaskChatBubble.tsx` | noch nicht vorgeschlagen |
 | Testlabor: eigene Instanz, Testfirma, geskriptete Agenten, Messskripte | Betrieb | `webscale/lab/` | nicht vorgesehen |
 | Betriebsskripte, Doku | Betrieb | `webscale/` | nicht vorgesehen |
 

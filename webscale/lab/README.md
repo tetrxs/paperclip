@@ -87,3 +87,7 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 | `leitung` | Lena legt drei Teilaufgaben für Mia, Emil und Sara an und schließt, sobald alle fertig sind |
 | `freigabe` | Mia bittet um Freigabe, ein Mensch gibt frei, Mia veröffentlicht |
 | `mix` | alle vier abwechselnd |
+
+## costcheck.mjs
+
+`labrun /home/lab/costcheck.mjs [--task LAB-89]` (Kopie nach /home/lab wie bei den anderen Skripten): öffnet das Board unter Tasks, vergleicht jeden Kostenbetrag auf einer Karte mit `/api/issues/:id/cost-summary` und zählt Anfragen. Mit `--task` öffnet es danach die Aufgabe und sammelt die Dollarbeträge im Chat. Ausgabe als JSON.
