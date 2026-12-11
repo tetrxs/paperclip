@@ -1,0 +1,80 @@
+export const NOTIFY_KINDS = ["approval_needed", "issue_blocked", "issue_done", "run_failed"] as const;
+export type NotifyKind = (typeof NOTIFY_KINDS)[number];
+
+/** The core domain event fields the notifier reads. */
+export interface DomainEventLike {
+  eventType: string;
+  companyId?: string | null;
+  entityId?: string | null;
+  entityType?: string | null;
+  actorType?: string | null;
+  actorId?: string | null;
+  payload?: unknown;
+}
+
+export interface NotifyEvent {
+  kind: NotifyKind;
+  companyId: string;
+  /** The approval, issue or run the event is about. */
+  entityId: string;
+  issueId: string | null;
+  /** From the event; null means "use the company's default responsible person". */
+  recipientUserId: string | null;
+  /** Same key, same news: the second one within the dedupe window is dropped. */
+  dedupeKey: string;
+  detail: string | null;
+}
+
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
+
+function firstLine(value: unknown): string | null {
+  const line = text(value)?.split("\n").map((part) => part.trim()).find(Boolean);
+  return line ? line.slice(0, 240) : null;
+}
+
+/**
+ * Picks the four moments a person wants to hear about from the core domain
+ * events: an approval is needed, a task got blocked or finished, a run failed.
+ * Everything else, and what the person did themselves, returns null.
+ */
+export function classifyNotifyEvent(event: DomainEventLike): NotifyEvent | null {
+  const companyId = text(event.companyId);
+  const entityId = text(event.entityId);
+  if (!companyId || !entityId) return null;
+  const payload = record(event.payload);
+  const recipientUserId = text(payload.responsibleUserId);
+
+  let kind: NotifyKind;
+  let issueId: string | null = null;
+  let detail: string | null = null;
+  switch (event.eventType) {
+    case "approval.created": {
+      kind = "approval_needed";
+      const issueIds = Array.isArray(payload.issueIds) ? payload.issueIds : [];
+      issueId = text(issueIds[0]) ?? text(payload.issueId);
+      break;
+    }
+    case "issue.updated": {
+      // Route updates carry status and _previous; native status decisions carry toStatus and fromStatus.
+      const to = text(payload.toStatus) ?? text(payload.status);
+      const from = text(payload.fromStatus) ?? text(record(payload._previous).status);
+      if ((to !== "blocked" && to !== "done") || from === to) return null;
+      kind = to === "blocked" ? "issue_blocked" : "issue_done";
+      issueId = entityId;
+      break;
+    }
+    case "agent.run.failed": {
+      kind = "run_failed";
+      issueId = text(payload.issueId);
+      detail = firstLine(payload.error) ?? text(payload.errorCode);
+      break;
+    }
+    default:
+      return null;
+  }
+
+  if (event.actorType === "user" && recipientUserId && event.actorId === recipientUserId) return null;
+  return { kind, companyId, entityId, issueId, recipientUserId, dedupeKey: `${kind}:${entityId}`, detail };
+}
