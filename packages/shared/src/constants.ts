@@ -4,6 +4,8 @@ export const COMPANY_STATUSES = ["active", "paused", "archived"] as const;
  * list is one request; callers split longer lists into parallel chunks.
  */
 export const ISSUE_SUMMARIES_MAX_IDS = 50;
+/** A whole task board in one outcome-summary read. */
+export const ISSUE_OUTCOMES_MAX_IDS = 200;
 /** Tasks per chat bootstrap request. The list preloads larger sets in chunks. */
 export const ISSUE_CHAT_BOOTSTRAP_MAX_IDS = 10;
 /** Tasks per keyed bulk document read; keeps a routine's case inventory in one request. */

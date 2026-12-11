@@ -72,3 +72,27 @@ describe("KanbanBoard cost", () => {
     expect(html).not.toContain("$");
   });
 });
+
+describe("KanbanBoard outcome summary", () => {
+  it("shows what the task produced in one footer line", () => {
+    const outcome = {
+      issueId: "1",
+      documents: 3,
+      attachments: { images: 2, videos: 0, other: 0 },
+      workProducts: { pull_request: 1 },
+      changes: { changedFiles: 4, additions: 120, deletions: 30 },
+    };
+    const html = renderToStaticMarkup(
+      <KanbanBoard issues={[issue("1", { status: "done" })]} agents={agents} outcomesByIssue={new Map([["1", outcome]])} onUpdateIssue={() => {}} />,
+    );
+    expect(html).toContain("data-outcome-summary");
+    expect(html).toContain("3 docs · 2 images · 1 PR · 4 files +120 −30");
+  });
+
+  it("leaves the footer out when nothing was produced", () => {
+    const html = renderToStaticMarkup(
+      <KanbanBoard issues={[issue("1", { status: "done" })]} agents={agents} outcomesByIssue={new Map()} onUpdateIssue={() => {}} />,
+    );
+    expect(html).not.toContain("data-outcome-summary");
+  });
+});

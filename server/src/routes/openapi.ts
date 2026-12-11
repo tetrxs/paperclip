@@ -4700,6 +4700,19 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/api/companies/{companyId}/issues/outcomes",
+  tags: ["issues"],
+  summary: "Summarize what each task produced",
+  description: "Accepts one to 200 comma-separated task UUIDs. For each readable, visible task that produced something, returns counts of non-system documents, attachments by kind (images, videos, other), work products by type (archived ones and attachment artifacts excluded) and changed files from pull requests or commits. Unavailable and empty tasks are omitted. Private, no-store.",
+  request: {
+    params: z.object({ companyId: z.string() }),
+    query: z.object({ ids: z.string().min(1).describe("One to 200 comma-separated task UUIDs.") }),
+  },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/api/companies/{companyId}/issues/chat-bootstrap",
   tags: ["issues"],
   summary: "Read what the task chat needs before its first frame, for up to ten tasks",

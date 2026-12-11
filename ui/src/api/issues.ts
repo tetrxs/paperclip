@@ -1,8 +1,8 @@
 import type { IssueInboxArchiveFilter, SetIssueTitle } from "@paperclipai/shared";
-import { ISSUE_CHAT_BOOTSTRAP_MAX_IDS, ISSUE_SUMMARIES_MAX_IDS, type IssueChatBootstrap } from "@paperclipai/shared";
+import { ISSUE_CHAT_BOOTSTRAP_MAX_IDS, ISSUE_OUTCOMES_MAX_IDS, ISSUE_SUMMARIES_MAX_IDS, type IssueChatBootstrap } from "@paperclipai/shared";
 import type { RunForIssue } from "./activity";
 import type { ActiveRunForIssue, LiveRunForIssue } from "./heartbeats";
-import type { IssueSummary } from "@paperclipai/shared";
+import type { IssueOutcomeSummary, IssueSummary } from "@paperclipai/shared";
 import type { ExecutionReconciliation } from "@paperclipai/shared";
 import type { IssueContextUsage } from "@paperclipai/shared";
 import type {
@@ -310,6 +310,15 @@ export const issuesApi = {
     // never join a request sent with the previous account's cookie.
     detachInflightGet(path);
     return api.get<IssueSummary[]>(path, { ...options, cache: "no-store" });
+  },
+  /** What up to 200 tasks produced; tasks without output are omitted. */
+  outcomes: async (companyId: string, issueIds: readonly string[]): Promise<IssueOutcomeSummary[]> => {
+    if (issueIds.length > ISSUE_OUTCOMES_MAX_IDS) throw new Error("Too many issue outcome IDs");
+    const ids = [...new Set(issueIds.map((id) => id.trim().toLowerCase()))].sort();
+    if (ids.length === 0) return [];
+    const path = `/companies/${companyId}/issues/outcomes?${new URLSearchParams({ ids: ids.join(",") })}`;
+    detachInflightGet(path);
+    return api.get<IssueOutcomeSummary[]>(path, { cache: "no-store" });
   },
   /**
    * The task chat's first-frame reads for up to ten tasks in one request. Each

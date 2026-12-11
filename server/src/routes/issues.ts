@@ -16,12 +16,13 @@ import { getHeartbeatRunReadDecisions, redactHeartbeatRunListRow } from "../serv
 import { taskInterruptionPresentation, taskInterruptionPresentations, taskRetryRefusal } from "../services/task-interruption-presentation.js";
 import { parseObject } from "../adapters/utils.js";
 import { prepareRestrictedWorkspaceRetry } from "../services/restricted-workspace-retry.js";
-import { ISSUE_SUMMARIES_MAX_IDS, issueChatBootstrapQuerySchema, issueSummariesQuerySchema, type IssueSummary } from "@paperclipai/shared";
+import { ISSUE_OUTCOMES_MAX_IDS, ISSUE_SUMMARIES_MAX_IDS, issueChatBootstrapQuerySchema, issueSummariesQuerySchema, issueOutcomesQuerySchema, type IssueSummary } from "@paperclipai/shared";
 import { readIssueChatBootstrapItems } from "../services/issue-chat-bootstrap.js";
 import { registerIssueDocumentBatchRoute } from "./issue-document-batch.js";
 import { issueRunPresenceService } from "../services/issue-run-presence.js";
 import { activityService } from "../services/activity.js";
 import { listIssueNavigationState, listIssueSummaries } from "../services/issue-summaries.js";
+import { listIssueOutcomes } from "../services/issue-outcomes.js";
 import { listIssueStatusBlockerAttention } from "../services/issue-status-presentation.js";
 import { assertNoCaseHandoffMutation } from "../services/heartbeat/case-handoff-lifecycle.js";
 import { assertHandedOffRunTaskOwnership } from "../run-task-ownership.js";
@@ -8496,6 +8497,30 @@ export function issueRoutes(
       projectReadCondition: await projectReadSqlCondition(db, req.actor),
     });
     res.json(result);
+  });
+
+  // Bounded per-issue output summary (documents, attachments, work products,
+  // changed files) so task boards can show what each task produced in one read.
+  router.get("/companies/:companyId/issues/outcomes", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    if (isTaskBridgeKeyActor(req)) {
+      res.status(403).json({ error: "Task bridge keys cannot use company-wide issue list APIs" });
+      return;
+    }
+    const parsed = issueOutcomesQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: `ids must contain one to ${ISSUE_OUTCOMES_MAX_IDS} comma-separated UUIDs` });
+      return;
+    }
+    const readCondition = await issueReadSqlCondition(db, req.actor);
+    const visibleIds: string[] = [];
+    for (let offset = 0; offset < parsed.data.ids.length; offset += ISSUE_SUMMARIES_MAX_IDS) {
+      const rows = await listIssueSummaries(db, companyId, parsed.data.ids.slice(offset, offset + ISSUE_SUMMARIES_MAX_IDS), readCondition);
+      for (const row of await filterIssuesForActor(req, rows)) visibleIds.push(row.id);
+    }
+    res.set("Cache-Control", "private, no-store");
+    res.json(await listIssueOutcomes(db, companyId, visibleIds));
   });
 
   router.get("/companies/:companyId/issues/summaries", async (req, res) => {

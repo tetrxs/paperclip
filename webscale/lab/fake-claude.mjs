@@ -19,6 +19,9 @@
 //   {"handoff": "AgentName", "status": "todo", "comment": "..."}   (in_review needs a real review path)
 //   {"subtasks": [{"title": "...", "assignee": "Name", "description": "..."}]}
 //   {"approval": {"title": "...", "summary": "..."}}
+//   {"document": {"key": "draft", "title": "...", "body": "markdown"}}
+//   {"attachment": {"name": "post.png", "contentType": "image/png", "text": "file body"}}
+//   {"workProduct": {"type": "pull_request", "provider": "github", "title": "...", "url": "...", "metadata": {...}}}
 //   {"ifNoChildren": [steps]}, {"ifChildrenDone": [steps]}, {"ifApproved": [steps]},
 //   {"ifNoApproval": [steps]}
 // Without a directive the agent does a small generic piece of work and closes the task.
@@ -101,6 +104,19 @@ async function apiTool(method, path, body) {
   return res;
 }
 
+async function uploadAttachment(issue, a) {
+  const form = new FormData();
+  const type = a.contentType ?? "text/plain";
+  form.append("file", new Blob([a.text ?? "lab"], { type }), a.name ?? "file.txt");
+  const res = await fetch(`${api}/api/companies/${companyId}/issues/${issue.id}/attachments`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "x-paperclip-run-id": runId },
+    body: form,
+  });
+  toolUse("Bash", { command: `curl -F file=@${a.name ?? "file.txt"} $PAPERCLIP_API_URL/api/companies/.../attachments` }, `HTTP ${res.status}`, !res.ok);
+  return res;
+}
+
 let agentsByName = null;
 async function agentIdByName(name) {
   if (!agentsByName) {
@@ -151,6 +167,16 @@ async function runSteps(steps, issue) {
         issueIds: [issue.id],
         payload: { title: step.approval.title, summary: step.approval.summary ?? "", recommendedAction: step.approval.recommendedAction ?? "Approve" },
       });
+    }
+    if (step.document) {
+      const d = step.document;
+      await apiTool("PUT", `/issues/${issue.id}/documents/${d.key}`, { title: d.title ?? d.key, format: "markdown", body: d.body ?? "" });
+    }
+    if (step.attachment) {
+      await uploadAttachment(issue, step.attachment);
+    }
+    if (step.workProduct) {
+      await apiTool("POST", `/issues/${issue.id}/work-products`, { status: "active", ...step.workProduct });
     }
     if (step.handoff) {
       const target = await agentIdByName(step.handoff);

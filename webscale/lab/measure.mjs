@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs a lab scenario and reports Paperclip's own numbers.
 // Usage: node webscale/lab/measure.mjs <scenario> [--count N] [--timeout 300] [--label text]
-// Scenarios: einfach, pruefung, leitung, freigabe, mix
+// Scenarios: einfach, pruefung, leitung, freigabe, social, code, mix, ergebnisse (social and code)
 // Writes a JSON result to $LAB_HOME/results/<label>-<scenario>-<time>.json and prints a summary.
 
 import fs from "node:fs";
@@ -82,6 +82,34 @@ const SCENARIOS = {
       ],
     },
   }),
+  social: () => ({
+    assignee: "Mia",
+    title: "Instagram-Woche vorbereiten",
+    lab: {
+      Mia: [
+        { text: "Ich schreibe drei Entwürfe und lege die Bilder an." },
+        { document: { key: "entwurf-montag", title: "Entwurf Montag", body: "Neue Woche, neue Ideen." } },
+        { document: { key: "entwurf-mittwoch", title: "Entwurf Mittwoch", body: "Hinter den Kulissen." } },
+        { document: { key: "entwurf-freitag", title: "Entwurf Freitag", body: "Wochenrückblick." } },
+        { attachment: { name: "montag.png", contentType: "image/png", text: "png" } },
+        { attachment: { name: "freitag.png", contentType: "image/png", text: "png" } },
+        { workProduct: { type: "preview_url", provider: "custom", title: "Vorschau im Planer", url: "https://planner.example.com/week/1" } },
+        { status: "done", comment: "Drei Entwürfe und zwei Bilder liegen bereit." },
+      ],
+    },
+  }),
+  code: () => ({
+    assignee: "Emil",
+    title: "Login-Fehler beheben",
+    lab: {
+      Emil: [
+        { tool: "Bash", input: { command: "pnpm test auth" }, output: "Tests  14 passed (14)" },
+        { workProduct: { type: "pull_request", provider: "github", title: "Fix login redirect", url: "https://github.com/example/app/pull/7",
+          metadata: { repo: "example/app", number: 7, baseRef: "main", headRef: "fix/login", additions: 120, deletions: 30, changedFiles: 4, state: "open", draft: false } } },
+        { status: "done", comment: "PR ist offen, Tests grün." },
+      ],
+    },
+  }),
 };
 
 function dbUrl() {
@@ -94,7 +122,8 @@ function dbUrl() {
 const agents = await api("GET", `/companies/${lab.companyId}/agents`);
 const agentId = (name) => agents.find((a) => a.name === name)?.id;
 
-const names = scenario === "mix" ? ["einfach", "pruefung", "leitung", "freigabe"] : [scenario];
+const names = scenario === "mix" ? ["einfach", "pruefung", "leitung", "freigabe"]
+  : scenario === "ergebnisse" ? ["social", "code"] : [scenario];
 const created = [];
 const t0 = Date.now();
 // Paperclip returns the existing task for an identical create, so every run tags its titles.

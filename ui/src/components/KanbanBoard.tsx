@@ -2,6 +2,7 @@ import { AgentIdentity } from "@/components/AgentIdentity";
 import { agentAccentVar } from "@/lib/agent-accent";
 import type { LiveStep } from "@/lib/live-step";
 import { formatCostCentsLabel } from "@/lib/cost-label";
+import { outcomeParts } from "@/lib/outcome-label";
 import { useMemo, useState } from "react";
 import { Link } from "@/lib/router";
 import {
@@ -25,7 +26,7 @@ import { StatusIcon } from "./StatusIcon";
 import { PriorityIcon } from "./PriorityIcon";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { Identity } from "./Identity";
-import type { AgentAppearance, Issue, IssueDisplayStatus, IssueStatus } from "@paperclipai/shared";
+import type { AgentAppearance, Issue, IssueDisplayStatus, IssueOutcomeSummary, IssueStatus } from "@paperclipai/shared";
 import { AlertTriangle } from "lucide-react";
 import { isSuccessfulRunHandoffRequired } from "../lib/successful-run-handoff";
 import { collectSubtreeLiveCounts } from "../lib/liveIssueIds";
@@ -162,6 +163,8 @@ interface KanbanBoardProps {
   liveSteps?: ReadonlyMap<string, LiveStep>;
   /** Recorded cost per task (with sub-tasks), in cents; absent means unknown. */
   costCentsByIssue?: ReadonlyMap<string, number>;
+  /** What each task produced (documents, media, work products, changed files). */
+  outcomesByIssue?: ReadonlyMap<string, IssueOutcomeSummary>;
   compactCards?: boolean;
   collapsedStatuses?: string[];
   initialVisibleCount?: number;
@@ -180,6 +183,7 @@ function KanbanColumn({
   liveIssueIds,
   liveSteps,
   costCentsByIssue,
+  outcomesByIssue,
   subtreeLiveCounts,
   compactCards = false,
   collapsed = false,
@@ -193,6 +197,7 @@ function KanbanColumn({
   liveIssueIds?: Set<string>;
   liveSteps?: ReadonlyMap<string, LiveStep>;
   costCentsByIssue?: ReadonlyMap<string, number>;
+  outcomesByIssue?: ReadonlyMap<string, IssueOutcomeSummary>;
   subtreeLiveCounts?: ReadonlyMap<string, number>;
   compactCards?: boolean;
   collapsed?: boolean;
@@ -261,6 +266,7 @@ function KanbanColumn({
               isLive={liveIssueIds?.has(issue.id)}
               liveStep={liveIssueIds?.has(issue.id) ? liveSteps?.get(issue.id) : undefined}
               costLabel={formatCostCentsLabel(costCentsByIssue?.get(issue.id))}
+              outcome={outcomeParts(outcomesByIssue?.get(issue.id)).join(" · ") || undefined}
               subtreeLiveCount={subtreeLiveCounts?.get(issue.id) ?? 0}
               compact={compactCards}
               className={tone.card}
@@ -304,6 +310,7 @@ function KanbanCard({
   isLive,
   liveStep,
   costLabel,
+  outcome,
   subtreeLiveCount = 0,
   isOverlay,
   compact = false,
@@ -314,6 +321,7 @@ function KanbanCard({
   isLive?: boolean;
   liveStep?: LiveStep;
   costLabel?: string;
+  outcome?: string;
   subtreeLiveCount?: number;
   isOverlay?: boolean;
   compact?: boolean;
@@ -432,6 +440,15 @@ function KanbanCard({
             </span>
           ) : null}
         </div>
+        {outcome ? (
+          <p
+            className={`${compact ? "mt-1.5" : "mt-2"} truncate border-t border-border pt-1.5 text-xs text-muted-foreground`}
+            title={`Produced: ${outcome}`}
+            data-outcome-summary=""
+          >
+            {outcome}
+          </p>
+        ) : null}
       </Link>
     </Card>
   );
@@ -445,6 +462,7 @@ export function KanbanBoard({
   liveIssueIds,
   liveSteps,
   costCentsByIssue,
+  outcomesByIssue,
   compactCards = false,
   collapsedStatuses = [],
   initialVisibleCount = KANBAN_COLUMN_INITIAL_VISIBLE_LIMIT,
@@ -524,6 +542,7 @@ export function KanbanBoard({
       liveIssueIds={liveIssueIds}
       liveSteps={liveSteps}
       costCentsByIssue={costCentsByIssue}
+      outcomesByIssue={outcomesByIssue}
       subtreeLiveCounts={subtreeLiveCounts}
       compactCards={compactCards}
       // Compact mode also collapses empty lanes to labeled rails.

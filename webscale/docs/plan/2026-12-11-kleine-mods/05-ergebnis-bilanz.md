@@ -17,3 +17,10 @@ Eine Fußzeile auf der Karte fasst zusammen, was die Aufgabe hervorgebracht hat,
 
 ## Wie prüfen
 - Tests grün, Labor-Screenshot mit einer Social-Media-Aufgabe und einer Code-Aufgabe.
+
+## Notiz nach der Umsetzung (2026-12-11)
+
+- Sammelroute `issues/outcomes` (bis 200 Ids, Sichtbarkeit wie `issues/summaries`), eine Anfrage pro Board.
+- Dateizahlen kommen aus den Metadaten von PR und Commit, ohne Protokoll-Download. Fehlen sie, bleibt der Teil weg.
+- Kosten stehen seit K6 schon auf der Karte, Freigaben folgen mit K8. Die Fußzeile zeigt nur Ergebnisse, und nur die eigenen der Aufgabe.
+- Messung: `webscale/docs/messungen/2026-12-11-k4-ergebnis-bilanz.md`.
