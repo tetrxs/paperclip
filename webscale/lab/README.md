@@ -118,6 +118,10 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 
 `labrun /home/lab/controlroomcheck.mjs --mode before|after [--theme dark] [--width 390] [--fullscreen] [--watch 120] [--shot prefix]` (Kopie nach /home/lab): vergleicht Status, Aufgabe, Kosten heute und Freigaben jedes Agenten mit der API, vorher über die vier alten Seiten, nachher über den Leitstand. `--watch` zählt Anfragen pro Minute und Ampelwechsel. Daten dafür: `board.mjs --hold 300`.
 
+## timeline-truth.mjs und timelinecheck.mjs (M2)
+
+`labrun webscale/lab/timeline-truth.mjs LAB-173:pruefung LAB-185:blockiert …` schreibt die Wahrheit aus der Datenbank (Läufe, Prüf- und Blockiert-Zeit) nach `$LAB_HOME/results/timeline-truth-<tag>.json`. `labrun /home/lab/timelinecheck.mjs --truth <datei> [--expand] [--theme dark] [--width 390] [--shot prefix]` (Kopie nach /home/lab) vergleicht die Zeitleiste jeder Aufgabe damit.
+
 ## Discord im Labor (K7)
 
 - `labrun webscale/lab/fake-discord.mjs [--status 403]` startet ein nachgebautes Discord auf Port 3299. Jede DM landet als Zeile in `~/.paperclip-lab/discord-dms.jsonl`. `lab.sh` lenkt den Server per `PAPERCLIP_DISCORD_API_URL` dorthin, nichts geht an das echte Discord.
