@@ -50,7 +50,7 @@ function turnChildren(): TaskChatTurnChildItem[] {
 describe("inline file changes and commands", () => {
   it("lists edits, commands and files changed by commands in order, and leaves out reads", () => {
     const changes = collectInlineChanges(turnChildren());
-    expect(changes.map((change) => (change.kind === "file" ? `file ${change.path}` : `command ${change.command}`))).toEqual([
+    expect(changes.map((change) => (change.kind === "file" ? `file ${change.path}` : change.kind === "command" ? `command ${change.command}` : `connector ${change.action}`))).toEqual([
       "file /w/src/a.ts",
       "command pnpm lint",
       "command sed -i 's/x/y/' b.yaml c.md",
