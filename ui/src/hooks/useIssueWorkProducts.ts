@@ -16,12 +16,16 @@ export function useIssueWorkProducts(issueId: string | null | undefined) {
   });
   const pullRequests = stored.data?.filter((product) => product.type === "pull_request") ?? [];
   const hasPullRequests = Boolean(issueId) && pullRequests.length > 0;
+  // An open PR can be merged or closed outside Paperclip; check GitHub again once a minute (M5).
+  const hasOpenPullRequest = pullRequests.some((product) => product.metadata?.state === "open" || product.metadata?.state === "draft");
   const provider = useQuery({
     // A saved PR change gets its own refresh; adding an artifact does not restart GitHub.
     queryKey: [...queryKeys.issues.workProductPullRequestRefresh(issueId ?? "__none__"), pullRequests],
     queryFn: ({ signal }) => issuesApi.listWorkProducts(issueId!, { refreshPullRequests: true, signal, fresh: true }),
     enabled: hasPullRequests,
     refetchOnMount: "always",
+    refetchInterval: hasOpenPullRequest ? 60_000 : false,
+    refetchIntervalInBackground: false,
   });
   const data = useMemo(() => {
     const refreshed = new Map(provider.data?.map((product) => [product.id, product]));

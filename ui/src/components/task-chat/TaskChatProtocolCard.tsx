@@ -52,6 +52,7 @@ import type {
 import { QuestionForm, QuestionResponseSummary } from "./QuestionForm";
 import { TaskChatComposerTakeoverHeader, TaskChatRequestHistoryContext } from "./TaskChatComposerTakeoverContext";
 import { RichWorkProductCard } from "./RichWorkProductCard";
+import { WorkProductActionBar } from "@/components/work-product/WorkProductActionBar";
 import { planPreviewContent, TaskChatPlanPreviewCard } from "./TaskChatPlanPreviewCard";
 import { TaskChatDiffCounts, TaskChatDiffView } from "./TaskChatDiffView";
 import { parseUnifiedDiffLines } from "./diff-lines";
@@ -1107,7 +1108,13 @@ function ResourceCard({
       if (file) {
         return <ArtifactFileRow subject={subjectFromWorkProduct(workProduct)} source={file} statusBadge={statusBadge} updatedAtLabel={item.timestamp ?? ""} testId={testId} />;
       }
-      return <ArtifactRow subject={subjectFromWorkProduct(workProduct)} href={href} external trailing={statusBadge} testId={testId} />;
+      // M5 result cards: an external result keeps its row and gains its next step below.
+      return (
+        <div className="flex flex-col gap-1.5">
+          <ArtifactRow subject={subjectFromWorkProduct(workProduct)} href={href} external trailing={statusBadge} testId={testId} />
+          <WorkProductActionBar workProduct={workProduct} />
+        </div>
+      );
     }
     if (item.resourceKind === "attachment" && item.attachment) {
       return <ArtifactFileRow subject={subjectFromAttachment(item.attachment)} source={fileRowSourceFromAttachment(item.attachment)} updatedAtLabel={item.timestamp ?? ""} testId={testId} />;
@@ -1118,7 +1125,12 @@ function ResourceCard({
     return <ArtifactRow subject={subject} href={href} external={item.resourceKind === "attachment"} testId={testId} />;
   }
   if (item.resourceKind === "deliverable" && item.workProduct) {
-    return <RichWorkProductCard workProduct={item.workProduct} href={item.href} />;
+    return (
+      <div className="flex flex-col gap-1.5">
+        <RichWorkProductCard workProduct={item.workProduct} href={item.href} />
+        <WorkProductActionBar workProduct={item.workProduct} />
+      </div>
+    );
   }
   const Icon =
     item.resourceKind === "document"

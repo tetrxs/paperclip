@@ -892,6 +892,11 @@ export const issuesApi = {
     api.post<IssueWorkProduct>(`/issues/${id}/work-products`, data),
   updateWorkProduct: (id: string, data: Record<string, unknown>) =>
     api.patch<IssueWorkProduct>(`/work-products/${id}`, data),
+  requestWorkProductAction: (id: string, action: string, note?: string | null) =>
+    api.post<{ workProduct: IssueWorkProduct; runId: string }>(
+      `/work-products/${id}/actions/${encodeURIComponent(action)}`,
+      note ? { note } : {},
+    ),
   deleteWorkProduct: (id: string) =>
     api.delete<IssueWorkProduct>(`/work-products/${id}`),
 };
