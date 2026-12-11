@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { canAgentFreezeAgent, canAgentResumeFrozenAgent } from "./agent-freeze-authority.js";
+
+const company = "company-1";
+const agent = (id: string, reportsTo: string | null, extra: Record<string, unknown> = {}) => ({
+  id, companyId: company, reportsTo, status: "idle", permissions: {}, ...extra,
+});
+const lena = agent("lena", null);
+const paul = agent("paul", "lena");
+const mia = agent("mia", "lena");
+const intern = agent("intern", "paul");
+const roster = [lena, paul, mia, intern];
+
+describe("canAgentFreezeAgent", () => {
+  it("lets a leader freeze a direct report", () => {
+    expect(canAgentFreezeAgent({ actor: lena, target: paul, agents: roster }).allowed).toBe(true);
+  });
+
+  it("lets a leader freeze someone further down the reporting line", () => {
+    expect(canAgentFreezeAgent({ actor: lena, target: intern, agents: roster }).allowed).toBe(true);
+  });
+
+  it("refuses peers, superiors and the agent itself", () => {
+    expect(canAgentFreezeAgent({ actor: paul, target: mia, agents: roster }).allowed).toBe(false);
+    expect(canAgentFreezeAgent({ actor: paul, target: lena, agents: roster }).allowed).toBe(false);
+    expect(canAgentFreezeAgent({ actor: paul, target: paul, agents: roster }).allowed).toBe(false);
+  });
+
+  it("refuses another company's agent", () => {
+    const outsider = { ...agent("x", "lena"), companyId: "company-2" };
+    expect(canAgentFreezeAgent({ actor: lena, target: outsider, agents: [...roster, outsider] }).allowed).toBe(false);
+  });
+
+  it("respects a leader whose freeze right was switched off", () => {
+    const strictLena = { ...lena, permissions: { canFreezeReports: false } };
+    const result = canAgentFreezeAgent({ actor: strictLena, target: paul, agents: [strictLena, paul] });
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toMatch(/switched off/i);
+  });
+
+  it("stops at a reporting cycle instead of looping", () => {
+    const a = agent("a", "b");
+    const b = agent("b", "a");
+    expect(canAgentFreezeAgent({ actor: lena, target: a, agents: [lena, a, b] }).allowed).toBe(false);
+  });
+});
+
+describe("canAgentResumeFrozenAgent", () => {
+  it("lets a leader resume only what it froze itself", () => {
+    expect(canAgentResumeFrozenAgent({ actor: lena, target: paul, agents: roster,
+      lastPause: { actorType: "agent", actorId: "lena" } }).allowed).toBe(true);
+    expect(canAgentResumeFrozenAgent({ actor: lena, target: paul, agents: roster,
+      lastPause: { actorType: "user", actorId: "board" } }).allowed).toBe(false);
+    expect(canAgentResumeFrozenAgent({ actor: lena, target: paul, agents: roster, lastPause: null }).allowed).toBe(false);
+  });
+});
