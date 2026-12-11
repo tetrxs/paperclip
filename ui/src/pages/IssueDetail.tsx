@@ -37,6 +37,7 @@ import { trackRecentProject } from "@/lib/recent-projects";
 import { ExecutionBlockerNotice } from "../components/ExecutionBlockerNotice";
 import { IssueApprovalBanner } from "../components/IssueApprovalBanner";
 import { IssueWaitingReasonNotice } from "../components/IssueWaitingReasonNotice";
+import { HandoffTimelineSection } from "../components/HandoffTimeline";
 import type { TaskComposerPause } from "../components/task-chat/TaskChatPausedTakeover";
 import { TaskDetailTasksPanel } from "@/components/task-detail/TaskDetailTasksPanel";
 import { IssueCreatedFromNote } from "@/components/task-detail/IssueCreatedFromNote";
@@ -8463,6 +8464,11 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
                 ...(issue.blockedBy?.length ? ["blocker" as const] : []),
                 ...(issue.interruption ? ["retry" as const, "budget" as const] : []),
               ]}
+              className={cn(shellSectionClass, "mt-3")} />
+          )}
+          {resolvedDetailTab === "chat" && (
+            <HandoffTimelineSection key={`handoffs:${issue.id}`} companyId={issue.companyId} issueId={issue.id}
+              current={{ status: issue.status, assigneeAgentId: issue.assigneeAgentId ?? null, assigneeUserId: issue.assigneeUserId ?? null, createdAt: issue.createdAt }}
               className={cn(shellSectionClass, "mt-3")} />
           )}
           {resolvedDetailTab === "chat" && (
