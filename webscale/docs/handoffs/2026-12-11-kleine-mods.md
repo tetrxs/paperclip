@@ -1,4 +1,4 @@
-# Übergabe 2026-12-11: Labor, kleine Mods K2 bis K8, mittlere Mods
+# Übergabe 2026-12-11: Labor, kleine Mods K2 bis K8, mittlere Mods M1 bis M5, Konzepte G1 und G2
 
 ## Was gemacht wurde
 
@@ -25,8 +25,11 @@ Messungen mit Tabellen und Screenshots: `webscale/docs/messungen/2026-12-11-k*.m
 | M1 Leitstand | `20fb0ea60` | 1 Seite statt 4, Kacheln stimmen 25 von 25 mit der API, 105 Anfragen beim Laden statt 429, Ampel wechselt 0,1 bis 0,4 s nach Laufende, Vollbild |
 | M2 Übergabe-Zeitleiste | `6fa038c58` | 9 von 9 Aufgaben mit Zeitleiste (vorher keine Dauern), 54 von 54 Prüfungen gegen die Datenbank, jede Wartezeit mit Grund, 2 Anfragen mehr pro Aufgabenseite |
 | M4 Medien-Karten | `7f4ce8182` | 5 von 5 Medien ohne Klick sichtbar (vorher 3 von 5, nur Bilder), PDF-Vorschau und Videoplayer im Chat, Vergleich zweier Fassungen mit 0 statt 4 Klicks, etwa 20 KB mehr pro PDF beim Öffnen |
+| M5 Ergebnis-Karten | `70ab7f54f` | Nächster Schritt auf der Karte mit 2 Klicks statt Werkzeugwechsel oder Kommentar (der die erledigte Aufgabe wieder öffnet), Ergebnis nach 2,3 bis 3,0 s auf der Karte, Fehlschlag mit lesbarem Grund und nichts halb erledigt, 1 Lauf mit 0,0108 $ je Aktion, 1 Anfrage pro Minute mehr bei offenem PR |
 
-Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `webscale/docs/messungen/2026-12-11-m1-leitstand.md`, `webscale/docs/messungen/2026-12-11-m2-uebergabe-zeitleiste.md`.
+Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `-m1-leitstand.md`, `-m2-uebergabe-zeitleiste.md`, `-m4-medien-karten.md`, `-m5-ergebnis-karten.md`.
+
+- Konzepte für G1 Einfrieren und G2 Gespräch statt Funkstille: `webscale/docs/konzepte/g1-einfrieren.md` und `g2-gespraech.md`, jeweils mit Bestandsaufnahme im Code, Stufen, Messplan und offenen Fragen. **Kein Code dafür, bis Vincent Ok sagt.**
 
 ## Entscheidungen, die ich getroffen habe
 
@@ -34,6 +37,8 @@ Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `webscale/do
 - K7 nutzt Paperclips vorhandenen Discord-Bot und schickt per REST. Ein Webhook kann keine DMs an Personen schicken.
 - Echte DMs an Vincent gibt es noch nicht. Dafür braucht es sein Bot-Token in Paperclip und sein Go (Plan 08).
 - M3 bekam eine eigene Leseroute statt eines Felds an `issues/outcomes`, weil die Bilanz Aufgaben ohne Ergebnis weglässt.
+- M5: Paperclip mergt nicht selbst, der Agent führt jede Aktion aus, auch das Mergen. Grund: GitHub-Zugangsdaten gibt Paperclip nur innerhalb eines Agentenlaufs heraus. Ein eigener Schreibweg zu GitHub im Namen eines Menschen ist **deine Entscheidung**. Keine neue Tabelle, alles in den Metadaten des Ergebnisses.
+- M5: Der Aktionslauf ist nicht an die Aufgabe gebunden (wie ein Erwähnungs-Weckruf), weil Paperclip Weckrufe zu erledigten Aufgaben abbricht. Folge: keine Live-Pille auf der Aufgabe für diesen Lauf.
 - Echte Claude-Agenten habe ich noch nicht eingesetzt. Alle Mods bisher betreffen Anzeige und Abläufe, keine Qualität der Agentenarbeit, und die geskripteten Agenten messen das reproduzierbar und ohne Kosten.
 
 ## Was aufgefallen ist (Paperclip, nicht behoben)
@@ -47,6 +52,9 @@ Messungen: `webscale/docs/messungen/2026-12-11-m3-warum-wartet.md`, `webscale/do
 - Ein Agent kann eine Aufgabe nur mit sich selbst als Verantwortlichem blockieren, nie mit „board“. Wer Hilfe vom Menschen braucht, muss eine Freigabe anfragen.
 - Abgestürzte Läufe wiederholt Paperclip ohne Ende (LAB-110 lief über 15 Minuten weiter).
 - Zwischen zwei Wiederholungsrunden ist für eine abgestürzte Aufgabe kein neuer Versuch geplant. Sie hängt dann ohne Hinweis. M3 nennt das jetzt („Emil's last run failed“).
+- Ein Kommentar auf eine erledigte Aufgabe öffnet sie wieder (`issue_reopened_via_comment`), auch wenn man nur um einen Handgriff bittet.
+- `skills/paperclip/SKILL.md` Zeile 120 sagt, Erwähnungen wecken nicht. In unserem Fork tun sie das (mention-wake). Das gehört bei G2 korrigiert.
+- Weckrufe zu erledigten Aufgaben werden abgebrochen, selbst mit `resumeIntent` (`continuation_task_ownership_changed`).
 - curl gegen die Laborinstanz wird von local_trusted mit 401 abgewiesen, Node-fetch nicht.
 
 ## Kandidaten für Paperclip
@@ -55,10 +63,10 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 
 ## Was offen bleibt
 
-- M5 bauen (Plan liegt vor).
+- M5: "is on it" bleibt bis 15 Minuten stehen, wenn der Agent nie antwortet; danach kommen die Knöpfe ohne Hinweis zurück. Mit echtem Claude-Agent noch nicht gemessen. Leiste nur im Chat, nicht auf der Board-Karte.
 - M4: Paarung von Bildfassungen liest nur Dateinamen, weil Anhänge kein Metadatenfeld haben (eine Schemaänderung wäre deine Entscheidung). Die Screenshot-Vorschau am Werkzeugaufruf ist bewusst nicht gebaut, siehe Messung.
 - M3: Laborszenarien für Budget und Monitor fehlen.
-- G1 und G2: Konzepte unter `webscale/docs/konzepte/`, dann auf Vincents Ok warten.
+- G1 und G2: Konzepte liegen vor und warten auf Vincents Ok und seine Antworten auf die offenen Fragen am Ende jedes Konzepts.
 - K7: Wiederholung bei gescheiterter DM, Entprellung übersteht keinen Neustart.
 
 ## Für die nächste Sitzung
@@ -68,3 +76,4 @@ In `webscale/CHANGES.md`: Board bekam laufende Aufgaben nicht (K2), Eskalation a
 - Server-Typecheck: `cd server && runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab PAPERCLIP_TYPECHECK_LOW_MEMORY=1 node scripts/typecheck-layers.mjs`. Die Gesamtprüfung bricht am fehlenden cargo ab.
 - Das M3-Szenario `waiting.mjs` pausiert Paul. Für M2 habe ich ihn wieder aufgenommen. Wer `waiting.mjs` neu laufen lässt, muss ihn danach wieder aufnehmen (`POST /api/agents/<id>/resume`).
 - „Vorher“ messen: `git checkout <commit> -- ui/src` (UI lädt live) oder Server auf altem Stand neu starten. Achtung: neue Dateien bleiben dabei liegen.
+- M5 prüfen: `measure.mjs aktionen`, dann `resultcardcheck.mjs --task LAB-… --act merge`. Eine Aktion verbraucht die Aufgabe (danach kein Knopf mehr), also für jede Messung frische Aufgaben anlegen.
