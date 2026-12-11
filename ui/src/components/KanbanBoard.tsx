@@ -27,7 +27,8 @@ import { StatusIcon } from "./StatusIcon";
 import { PriorityIcon } from "./PriorityIcon";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { Identity } from "./Identity";
-import type { AgentAppearance, Issue, IssueDisplayStatus, IssueOutcomeSummary, IssueStatus } from "@paperclipai/shared";
+import type { AgentAppearance, Issue, IssueDisplayStatus, IssueOutcomeSummary, IssueStatus, IssueWaitingReason } from "@paperclipai/shared";
+import { WaitingReasonLine } from "./WaitingReasonLine";
 import { AlertTriangle, Hand } from "lucide-react";
 import { isSuccessfulRunHandoffRequired } from "../lib/successful-run-handoff";
 import { collectSubtreeLiveCounts } from "../lib/liveIssueIds";
@@ -166,6 +167,8 @@ interface KanbanBoardProps {
   costCentsByIssue?: ReadonlyMap<string, number>;
   /** What each task produced (documents, media, work products, changed files). */
   outcomesByIssue?: ReadonlyMap<string, IssueOutcomeSummary>;
+  /** Why each task waits; absent for tasks that are working, closed or simply next in line. */
+  waitingReasonsByIssue?: ReadonlyMap<string, IssueWaitingReason>;
   compactCards?: boolean;
   collapsedStatuses?: string[];
   initialVisibleCount?: number;
@@ -185,6 +188,7 @@ function KanbanColumn({
   liveSteps,
   costCentsByIssue,
   outcomesByIssue,
+  waitingReasonsByIssue,
   subtreeLiveCounts,
   compactCards = false,
   collapsed = false,
@@ -199,6 +203,7 @@ function KanbanColumn({
   liveSteps?: ReadonlyMap<string, LiveStep>;
   costCentsByIssue?: ReadonlyMap<string, number>;
   outcomesByIssue?: ReadonlyMap<string, IssueOutcomeSummary>;
+  waitingReasonsByIssue?: ReadonlyMap<string, IssueWaitingReason>;
   subtreeLiveCounts?: ReadonlyMap<string, number>;
   compactCards?: boolean;
   collapsed?: boolean;
@@ -269,6 +274,7 @@ function KanbanColumn({
               costLabel={formatCostCentsLabel(costCentsByIssue?.get(issue.id))}
               outcome={outcomeParts(outcomesByIssue?.get(issue.id)).join(" · ") || undefined}
               pendingApprovalIds={outcomesByIssue?.get(issue.id)?.pendingApprovalIds}
+              waitingReason={waitingReasonsByIssue?.get(issue.id)}
               subtreeLiveCount={subtreeLiveCounts?.get(issue.id) ?? 0}
               compact={compactCards}
               className={tone.card}
@@ -314,6 +320,7 @@ function KanbanCard({
   costLabel,
   outcome,
   pendingApprovalIds,
+  waitingReason,
   subtreeLiveCount = 0,
   isOverlay,
   compact = false,
@@ -326,6 +333,7 @@ function KanbanCard({
   costLabel?: string;
   outcome?: string;
   pendingApprovalIds?: readonly string[];
+  waitingReason?: IssueWaitingReason;
   subtreeLiveCount?: number;
   isOverlay?: boolean;
   compact?: boolean;
@@ -436,6 +444,10 @@ function KanbanCard({
             {liveStep.text}
           </p>
         ) : null}
+        {!isLive && waitingReason && !(waitingReason.kind === "approval" && pendingApprovalIds?.length) ? (
+          // The approval already has its own marker above the card link.
+          <WaitingReasonLine reason={waitingReason} className={compact ? "mb-1.5" : "mb-2"} />
+        ) : null}
         <div className="flex items-center gap-2 min-w-0">
           {/* PAP-411: priority UI hidden behind SHOW_TASK_PRIORITY_UI. */}
           {SHOW_TASK_PRIORITY_UI && <PriorityIcon priority={issue.priority} />}
@@ -478,6 +490,7 @@ export function KanbanBoard({
   liveSteps,
   costCentsByIssue,
   outcomesByIssue,
+  waitingReasonsByIssue,
   compactCards = false,
   collapsedStatuses = [],
   initialVisibleCount = KANBAN_COLUMN_INITIAL_VISIBLE_LIMIT,
@@ -558,6 +571,7 @@ export function KanbanBoard({
       liveSteps={liveSteps}
       costCentsByIssue={costCentsByIssue}
       outcomesByIssue={outcomesByIssue}
+      waitingReasonsByIssue={waitingReasonsByIssue}
       subtreeLiveCounts={subtreeLiveCounts}
       compactCards={compactCards}
       // Compact mode also collapses empty lanes to labeled rails.

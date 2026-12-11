@@ -1,4 +1,5 @@
 import { LiveTranscriptInterests, DISCONNECTED_TRANSCRIPT_STREAM } from "../lib/live-transcript-interests";
+import { WAITING_REASONS_KEY } from "../hooks/useWaitingReasons";
 import { RUN_STARTUP_STAGES, resolveAgentAppearance, TASK_IDENTITY_CHANGED_FIELD, issueActivityChangesTaskIdentity, type RunStartupStage } from "@paperclipai/shared";
 import { getPageVisibility, usePageVisibility } from "../lib/page-visibility";
 import { createLiveQueryRecovery } from "../lib/live-query-recovery";
@@ -1605,6 +1606,10 @@ function invalidateActivityQueries(
   }
   queryClient.invalidateQueries({ queryKey: queryKeys.dashboard(companyId) });
   queryClient.invalidateQueries({ queryKey: queryKeys.sidebarBadges(companyId) });
+  if (entityType === "issue" || entityType === "approval" || entityType === "agent" || entityType === "budget_incident") {
+    // A task's waiting reason follows its status, relations, questions, approvals and its agent.
+    queryClient.invalidateQueries({ queryKey: [WAITING_REASONS_KEY, companyId] });
+  }
   const decisionProjectionChanged = entityType === "decision" ||
     // Approvals are cards too: a decision by another person must leave every open list.
     entityType === "approval" ||

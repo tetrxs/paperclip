@@ -1150,6 +1150,8 @@ export type {
   IssueWorkProduct,
   IssueWorkProductType,
   IssueOutcomeSummary,
+  IssueWaitingReason,
+  IssueWaitingReasonKind,
   IssueWorkProductProvider,
   IssueWorkProductStatus,
   IssueWorkProductReviewState,

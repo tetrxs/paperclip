@@ -109,6 +109,11 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 
 `labrun /home/lab/approvalcheck.mjs --task LAB-104 [--approve] [--theme dark] [--width 420] [--shot prefix]` (Kopie nach /home/lab): prüft jede Karte unter Tasks gegen die offenen Freigaben der API, liest die Seitenleiste, öffnet die Aufgabe und zählt die Klicks bis zur Freigabe. Mit `--approve` gibt es die Freigabe der Aufgabe frei und misst, wann das Banner verschwindet. Daten dafür: `measure.mjs freigabe --hold-approvals` (niemand gibt frei, das Skript endet, sobald alle Aufgaben warten).
 
+## waiting.mjs und waitcheck.mjs (M3)
+
+`labrun webscale/lab/waiting.mjs [--settle 90]` legt je Ursache eine wartende Aufgabe an (Freigabe, Frage, Teilaufgabe, blockiert mit Grund, Absturz, niemand zugewiesen, blockiert durch Aufgabe, Agent pausiert) und schreibt die Ground Truth nach `$LAB_HOME/results/waiting-<tag>.json`. Achtung: Paul bleibt danach pausiert (`POST /api/agents/<id>/resume`).
+`labrun /home/lab/waitcheck.mjs --truth <datei> [--theme dark] [--width 390] [--shot prefix]` (Kopie nach /home/lab) prüft Karte und Aufgabenseite gegen die Ground Truth und gibt `cardNamed`, `pageNamed`, `boardRequests` und Konsolenfehler aus.
+
 ## Discord im Labor (K7)
 
 - `labrun webscale/lab/fake-discord.mjs [--status 403]` startet ein nachgebautes Discord auf Port 3299. Jede DM landet als Zeile in `~/.paperclip-lab/discord-dms.jsonl`. `lab.sh` lenkt den Server per `PAPERCLIP_DISCORD_API_URL` dorthin, nichts geht an das echte Discord.
@@ -117,7 +122,7 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 
 ## Neue Schritte der geskripteten Agenten
 
-`{"document": {...}}`, `{"attachment": {...}}`, `{"workProduct": {...}}`, `{"fail": "Fehlertext"}` (Lauf bricht mit Exit 1 ab), `{"status": "blocked", "unblock": "Grund"}`, siehe Kopf von `fake-claude.mjs`.
+`{"document": {...}}`, `{"attachment": {...}}`, `{"workProduct": {...}}`, `{"fail": "Fehlertext"}` (Lauf bricht mit Exit 1 ab), `{"status": "blocked", "unblock": "Grund"}`, `{"ask": "Frage"}` (Frage an einen Menschen als Bestätigungsanfrage), siehe Kopf von `fake-claude.mjs`.
 
 ## Rechte
 

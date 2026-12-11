@@ -36,6 +36,7 @@ import { captureAgentChatMessageSent } from "@/lib/analytics/onboarding-analytic
 import { trackRecentProject } from "@/lib/recent-projects";
 import { ExecutionBlockerNotice } from "../components/ExecutionBlockerNotice";
 import { IssueApprovalBanner } from "../components/IssueApprovalBanner";
+import { IssueWaitingReasonNotice } from "../components/IssueWaitingReasonNotice";
 import type { TaskComposerPause } from "../components/task-chat/TaskChatPausedTakeover";
 import { TaskDetailTasksPanel } from "@/components/task-detail/TaskDetailTasksPanel";
 import { IssueCreatedFromNote } from "@/components/task-detail/IssueCreatedFromNote";
@@ -8453,6 +8454,16 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
           )}
           {resolvedDetailTab === "chat" && (
             <IssueApprovalBanner key={`approvals:${issue.id}`} issueId={issue.id} className={cn(shellSectionClass, "mt-3")} />
+          )}
+          {resolvedDetailTab === "chat" && (
+            <IssueWaitingReasonNotice key={`waiting:${issue.id}`} companyId={issue.companyId} issueId={issue.id}
+              // The approval banner and the execution notice below already explain these.
+              hiddenKinds={[
+                "approval",
+                ...(issue.blockedBy?.length ? ["blocker" as const] : []),
+                ...(issue.interruption ? ["retry" as const, "budget" as const] : []),
+              ]}
+              className={cn(shellSectionClass, "mt-3")} />
           )}
           {resolvedDetailTab === "chat" && (
             <ExecutionBlockerNotice className={shellSectionClass} presentation={issue.interruption} blockers={issue.blockedBy}
