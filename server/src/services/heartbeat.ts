@@ -337,6 +337,7 @@ import {
 import {
   settleInterruptedNativeBootstrap,
   settleCancelledLegacyPreparation,
+  LEGACY_DISPOSITION_REPAIR_SUPPRESSED_CODE,
 } from "./legacy-execution-recovery.js";
 import { resumePauseInterruptedWork } from "./issue-tree-resume.js";
 import {
@@ -3177,7 +3178,7 @@ export function heartbeatService(
         const repairBlock = await recovery.legacyRepairDispatchBlock(run.id);
         if (repairBlock) {
           const cancelled = await setRunStatusIfRunning(run.id, "cancelled", {
-            finishedAt: new Date(), errorCode: "legacy_disposition_repair_suppressed",
+            finishedAt: new Date(), errorCode: LEGACY_DISPOSITION_REPAIR_SUPPRESSED_CODE,
             error: `Disposition repair suppressed: ${repairBlock}`,
           });
           if (cancelled.updated) {
