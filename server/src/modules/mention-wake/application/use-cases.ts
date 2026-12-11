@@ -73,11 +73,11 @@ export function createHandleCommentCreated(ports: MentionWakePorts, limits: Wake
           history.recordWake(issueId, decision.agentId, now);
           ports.log("info", "mention wake delivered", { issueId, agentId: decision.agentId, runId });
         } catch (error) {
-          ports.log("warn", "mention wake not delivered", { issueId, agentId: decision.agentId, err: String(error) });
+          ports.log("warn", "mention wake not delivered", { issueId, agentId: decision.agentId, detail: error instanceof Error ? error.message : String(error) });
         }
       } else if (decision.reason === "issue_limit" && history.claimLimitNotice(issueId, now)) {
         await ports.writeNotice({ issueId, body: buildIssueLimitNotice(limits.perIssuePerHour) }).catch((error: unknown) => {
-          ports.log("warn", "mention limit notice not written", { issueId, err: String(error) });
+          ports.log("warn", "mention limit notice not written", { issueId, detail: error instanceof Error ? error.message : String(error) });
         });
       }
     }

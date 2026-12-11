@@ -1603,11 +1603,12 @@ function createMentionWakeListener(db: Db, workerManager: PluginWorkerManager) {
       const run = await heartbeat.wakeup(agentId, {
         source: "automation",
         triggerDetail: "system",
-        reason: "issue_comment_mentioned",
+        // Not "issue_comment_mentioned": upstream drops that legacy reason on purpose.
+        reason: "mention",
         payload: { prompt },
         allowRunCoalescing: false,
         contextSnapshot: {
-          wakeReason: "issue_comment_mentioned",
+          wakeReason: "mention",
           paperclipAgentMessage: { text: prompt, source: "issue_comment_mention" },
         },
         requestedByActorType: authorAgentId ? "agent" : "system",
