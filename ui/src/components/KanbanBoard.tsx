@@ -23,7 +23,7 @@ import { StatusIcon } from "./StatusIcon";
 import { PriorityIcon } from "./PriorityIcon";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { Identity } from "./Identity";
-import type { Issue, IssueDisplayStatus, IssueStatus } from "@paperclipai/shared";
+import type { AgentAppearance, Issue, IssueDisplayStatus, IssueStatus } from "@paperclipai/shared";
 import { AlertTriangle } from "lucide-react";
 import { isSuccessfulRunHandoffRequired } from "../lib/successful-run-handoff";
 import { collectSubtreeLiveCounts } from "../lib/liveIssueIds";
@@ -149,6 +149,7 @@ export function resolveKanbanTargetStatus(overId: string, issues: Issue[]): Issu
 interface Agent {
   id: string;
   name: string;
+  appearance?: AgentAppearance | null;
 }
 
 interface KanbanBoardProps {
