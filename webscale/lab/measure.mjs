@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs a lab scenario and reports Paperclip's own numbers.
 // Usage: node webscale/lab/measure.mjs <scenario> [--count N] [--timeout 300] [--label text]
-// Scenarios: einfach, pruefung, leitung, freigabe, social, code, mix, ergebnisse (social and code)
+// Scenarios: einfach, pruefung, leitung, freigabe, social, code, chips, mix, ergebnisse (social and code)
 // Writes a JSON result to $LAB_HOME/results/<label>-<scenario>-<time>.json and prints a summary.
 
 import fs from "node:fs";
@@ -107,6 +107,22 @@ const SCENARIOS = {
         { workProduct: { type: "pull_request", provider: "github", title: "Fix login redirect", url: "https://github.com/example/app/pull/7",
           metadata: { repo: "example/app", number: 7, baseRef: "main", headRef: "fix/login", additions: 120, deletions: 30, changedFiles: 4, state: "open", draft: false } } },
         { status: "done", comment: "PR ist offen, Tests grün." },
+      ],
+    },
+  }),
+  chips: () => ({
+    assignee: "Emil",
+    title: "Release prüfen",
+    lab: {
+      Emil: [
+        { text: "Ich prüfe Tests, API und Kalender." },
+        { tool: "Bash", input: { command: "pnpm test" }, output: " Test Files  12 passed (12)\n      Tests  212 passed (212)\n   Duration  4.1s" },
+        { tool: "Bash", input: { command: "pytest tests/api" }, output: "collected 215 items\n\n=================== 3 failed, 212 passed in 4.31s ===================", isError: true },
+        { tool: "Bash", input: { command: "curl -i https://api.example.com/v1/orders/42" }, output: "HTTP/2 404\ncontent-type: application/json\n\n{\"error\":\"not found\"}" },
+        { tool: "mcp__notion__create_page", input: { title: "Release-Notizen" }, output: "{\"id\":\"page_7\"}" },
+        { tool: "mcp__gmail__send_email", input: { to: "team@example.com" }, output: "403 insufficient permissions", isError: true },
+        { tool: "Bash", input: { command: "pnpm build" }, output: "built in 3.1s" },
+        { status: "done", comment: "Tests: 212 grün, API-Tests 3 rot, Bestellung 42 fehlt (404), Notizen in Notion, Mail ging nicht raus." },
       ],
     },
   }),

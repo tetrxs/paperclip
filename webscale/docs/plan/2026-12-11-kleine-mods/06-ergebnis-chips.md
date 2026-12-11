@@ -18,3 +18,10 @@ Werkzeugaufrufe mit klarem Ergebnis bekommen im Chat einen kleinen Chip: grün b
 
 ## Wie prüfen
 - Tests grün, Labor-Screenshot mit Connector-Aufruf, Test-Lauf und fehlgeschlagenem Befehl.
+
+## Anpassung beim Bauen (2026-12-11)
+- Exit-Code war schon da, kein eigener Chip.
+- Verbindungsaufrufe lagen drei Klicks tief in der Aktivitätsansicht. Aufrufe, die etwas ändern oder scheitern, stehen deshalb jetzt als eigene Karte direkt im Chat, reine Leseaufrufe bleiben verborgen.
+- Der Testerkenner wurde per `gh api` aus `tetrxs/paperclip-live` gelesen und übernommen, ohne das Repo einzubinden.
+- Beschriftung Englisch wie die übrige Oberfläche („212 passed, 3 failed“, „Gmail · failed“).
+- Messung: `webscale/docs/messungen/2026-12-11-k5-ergebnis-chips.md`.

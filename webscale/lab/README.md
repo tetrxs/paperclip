@@ -87,6 +87,8 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 | `leitung` | Lena legt drei Teilaufgaben für Mia, Emil und Sara an und schließt, sobald alle fertig sind |
 | `freigabe` | Mia bittet um Freigabe, ein Mensch gibt frei, Mia veröffentlicht |
 | `mix` | alle vier abwechselnd |
+| `ergebnisse` | Social-Media-Aufgabe (Mia: Dokumente, Bilder, Vorschau-Link) und Code-Aufgabe (Emil: Pull Request) im Wechsel |
+| `chips` | Paul ruft Tests (grün und rot), HTTP mit 404, einen Build und drei Verbindungen auf (ändernd, scheiternd, nur lesend) |
 
 ## costcheck.mjs
 
@@ -95,6 +97,10 @@ Ergebnisse liegen als JSON in `$LAB_HOME/results/`. Für Messberichte gilt das M
 ## outcomecheck.mjs
 
 `labrun /home/lab/outcomecheck.mjs` (Kopie nach /home/lab): öffnet das Board unter Tasks und prüft jede Karte gegen die Einzelrouten für Dokumente, Anhänge und Arbeitsergebnisse. Zählt Karten mit Ergebnissen, Karten mit Bilanz, Abweichungen und Anfragen. Daten dafür: `measure.mjs ergebnisse` (Social-Media- und Code-Aufgaben im Wechsel).
+
+## chipcheck.mjs
+
+`labrun /home/lab/chipcheck.mjs --task LAB-102 [--theme dark] [--width 420] [--shot pfad.png]` (Kopie nach /home/lab): öffnet die Aufgabe und zählt Ergebnis-Chips beim Laden, nach einem Klick („More run output“) und nach zwei Klicks („Activity“), dazu Anfragen und Konsolenfehler. Daten dafür: `measure.mjs chips`.
 
 ## Neue Schritte der geskripteten Agenten
 
