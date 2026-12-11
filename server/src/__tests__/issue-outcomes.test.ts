@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
 import {
+  approvals,
   assets,
   companies,
+  issueApprovals,
   createDb,
   documents,
   issueAttachments,
@@ -29,6 +32,8 @@ describeEmbeddedPostgres("listIssueOutcomes", () => {
   }, 20_000);
 
   afterEach(async () => {
+    await db.delete(issueApprovals);
+    await db.delete(approvals);
     await db.delete(issueWorkProducts);
     await db.delete(issueAttachments);
     await db.delete(assets);
@@ -100,6 +105,7 @@ describeEmbeddedPostgres("listIssueOutcomes", () => {
       attachments: { images: 2, videos: 0, other: 1 },
       workProducts: { preview_url: 1 },
       changes: null,
+      pendingApprovalIds: [],
     });
     expect(byId.get(ids.code)).toEqual({
       issueId: ids.code,
@@ -107,9 +113,47 @@ describeEmbeddedPostgres("listIssueOutcomes", () => {
       attachments: { images: 0, videos: 0, other: 0 },
       workProducts: { pull_request: 1, commit: 1 },
       changes: { changedFiles: 4, additions: 120, deletions: 30 },
+      pendingApprovalIds: [],
     });
     expect(byId.has(ids.empty)).toBe(false);
     expect(byId.has(ids.foreign)).toBe(false);
+  });
+
+  it("lists pending approvals per issue when the caller passes an approval read condition", async () => {
+    const { companyId, ids } = await seed();
+    const approval = async (status: string, issueIds: string[], createdAt: Date) => {
+      const [row] = await db.insert(approvals).values({
+        companyId, type: "request_board_approval", status, payload: {}, createdAt,
+      }).returning();
+      for (const issueId of issueIds) await db.insert(issueApprovals).values({ companyId, issueId, approvalId: row!.id });
+      return row!.id;
+    };
+    const older = await approval("pending", [ids.empty, ids.code], new Date("2026-12-01T10:00:00Z"));
+    const revision = await approval("revision_requested", [ids.empty], new Date("2026-12-02T10:00:00Z"));
+    await approval("approved", [ids.empty], new Date("2026-12-03T10:00:00Z"));
+    await approval("rejected", [ids.social], new Date("2026-12-03T10:00:00Z"));
+
+    const withApprovals = await listIssueOutcomes(db, companyId, [ids.social, ids.code, ids.empty], {
+      approvalReadCondition: sql<boolean>`true`,
+    });
+    const byId = new Map(withApprovals.map((row) => [row.issueId, row]));
+    // An issue whose only "output" is a pending approval still gets a row.
+    expect(byId.get(ids.empty)).toEqual({
+      issueId: ids.empty,
+      documents: 0,
+      attachments: { images: 0, videos: 0, other: 0 },
+      workProducts: {},
+      changes: null,
+      pendingApprovalIds: [older, revision],
+    });
+    expect(byId.get(ids.code)?.pendingApprovalIds).toEqual([older]);
+    expect(byId.get(ids.social)?.pendingApprovalIds).toEqual([]);
+
+    // Without a read condition approvals stay out, and the condition is applied.
+    const without = await listIssueOutcomes(db, companyId, [ids.empty, ids.code]);
+    expect(without.map((row) => row.issueId)).toEqual([ids.code]);
+    const denied = await listIssueOutcomes(db, companyId, [ids.empty], { approvalReadCondition: sql<boolean>`false` });
+    expect(denied).toEqual([]);
   });
 
   it("returns nothing for an empty id list", async () => {
