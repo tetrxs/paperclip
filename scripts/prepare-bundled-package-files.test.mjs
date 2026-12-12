@@ -30,3 +30,22 @@ test("leaves present entries and entries without a prepare script alone", () => 
     assert.deepEqual(calls, []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// scripts/release.sh copies the repo skills into these packages before packing;
+// `paperclipai install --repo` packs them without release.sh, so each package
+// has to produce its own copy.
+test("packages that ship repo skills can prepare them without release.sh", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { existsSync, readFileSync } = await import("node:fs");
+  const repoRoot = new URL("..", import.meta.url).pathname;
+  for (const [dir, viaPrepack] of [["server", false], ["packages/adapters/claude-local", true], ["packages/adapters/codex-local", true]]) {
+    const pkg = JSON.parse(readFileSync(join(repoRoot, dir, "package.json"), "utf8"));
+    assert.ok(pkg.scripts?.["prepare:skills"], `${dir} has prepare:skills`);
+    if (viaPrepack) assert.match(pkg.scripts.prepack ?? "", /prepare:skills/, `${dir} prepack runs prepare:skills`);
+    const target = join(repoRoot, dir, "skills");
+    try {
+      execFileSync("bash", ["-c", pkg.scripts["prepare:skills"]], { cwd: join(repoRoot, dir) });
+      assert.ok(existsSync(join(target, "paperclip", "SKILL.md")), `${dir}/skills holds the paperclip skill`);
+    } finally { rmSync(target, { recursive: true, force: true }); }
+  }
+});
