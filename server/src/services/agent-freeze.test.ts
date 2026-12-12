@@ -30,7 +30,7 @@ describe("freezeAgentWork", () => {
   it("reports frozen runs and the tasks that will resume", async () => {
     const d = freezeDeps([{ id: "run-1", issueId: "issue-1" }, { id: "run-2", issueId: null }]);
     const result = await freezeAgentWork(d, "agent-1", new Date());
-    expect(result).toEqual({ frozenRunIds: ["run-1", "run-2"], resumeIssueIds: ["issue-1"] });
+    expect(result).toMatchObject({ frozenRunIds: ["run-1", "run-2"], resumeIssueIds: ["issue-1"], waitingRunIds: [] });
   });
 
   it("keeps going when one run cannot be stopped", async () => {
@@ -42,7 +42,55 @@ describe("freezeAgentWork", () => {
   });
 });
 
+describe("freezeAgentWork at a safe point", () => {
+  const safePoint = (open: string | null, waited: { waitedForTool: string | null; timedOut: boolean }) => ({
+    openTool: vi.fn(() => open),
+    wait: vi.fn(async () => waited),
+  });
+
+  it("lets a running tool finish before freezing, without holding up the pause", async () => {
+    const d = { ...freezeDeps([{ id: "run-1", issueId: "issue-1" }]), safePoint: safePoint("Bash", { waitedForTool: "Bash", timedOut: false }), limitMs: 120_000 };
+    const result = await freezeAgentWork(d, "agent-1", new Date());
+    expect(result.waitingRunIds).toEqual(["run-1"]);
+    expect(result.resumeIssueIds).toEqual(["issue-1"]);
+    await result.settled;
+    expect(d.safePoint.wait).toHaveBeenCalledWith("run-1", 120_000);
+    const resultJson = (d.cancelRun.mock.calls[0] as unknown as [string, string, { resultJson: any }])[2].resultJson;
+    expect(resultJson.frozen).toMatchObject({ issueId: "issue-1", waitedForTool: "Bash" });
+    expect(resultJson.frozen.interruptedTool).toBeUndefined();
+  });
+
+  it("freezes after the limit and names the tool that was cut off", async () => {
+    const d = { ...freezeDeps([{ id: "run-1", issueId: "issue-1" }]), safePoint: safePoint("Bash", { waitedForTool: "Bash", timedOut: true }) };
+    const result = await freezeAgentWork(d, "agent-1", new Date());
+    await result.settled;
+    const resultJson = (d.cancelRun.mock.calls[0] as unknown as [string, string, { resultJson: any }])[2].resultJson;
+    expect(resultJson.frozen.interruptedTool).toBe("Bash");
+  });
+
+  it("leaves the run alone when the agent is resumed while its tool still runs", async () => {
+    const d = { ...freezeDeps([{ id: "run-1", issueId: "issue-1" }]), safePoint: safePoint("Bash", { waitedForTool: "Bash", timedOut: false }), stillPaused: vi.fn(async () => false) };
+    const result = await freezeAgentWork(d, "agent-1", new Date());
+    await result.settled;
+    expect(d.cancelRun).not.toHaveBeenCalled();
+  });
+
+  it("freezes at once between tools", async () => {
+    const d = { ...freezeDeps([{ id: "run-1", issueId: "issue-1" }]), safePoint: safePoint(null, { waitedForTool: null, timedOut: false }) };
+    const result = await freezeAgentWork(d, "agent-1", new Date());
+    expect(result.frozenRunIds).toEqual(["run-1"]);
+    expect(d.safePoint.wait).not.toHaveBeenCalled();
+  });
+});
+
 describe("resumeFrozenAgentWork", () => {
+  it("tells the agent which tool was cut off", async () => {
+    const d = resumeDeps([{ id: "run-1", issueId: "issue-1", interruptedTool: "Bash" } as any]);
+    await resumeFrozenAgentWork(d, "agent-1", new Date());
+    const [, options] = d.wakeup.mock.calls[0] as unknown as [string, Record<string, any>];
+    expect(options.contextSnapshot.paperclipAgentMessage.text).toMatch(/Bash call was still running/);
+  });
+
   it("wakes the agent once per frozen task with a resume note", async () => {
     const d = resumeDeps([{ id: "run-1", issueId: "issue-1" }]);
     const result = await resumeFrozenAgentWork(d, "agent-1", new Date("2026-12-11T21:00:00Z"));

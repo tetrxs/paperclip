@@ -584,6 +584,7 @@ import { effectiveProjectWorkspacePolicy, sourcelessProjectWorkspacePolicy } fro
 import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 
 import { freezeAgentWork, resumeFrozenAgentWork } from "./agent-freeze.js";
+import { runToolTracker } from "./run-tool-tracker.js";
 import { computeTaskDrain, applyTaskDrain, startTaskDrain, stopTaskDrain, readTaskDrain, subscribeTaskDrainChanges,
   subscribeTaskDrainExpiry } from "./task-admission.js";
 
@@ -4920,13 +4921,24 @@ export function heartbeatService(
         .where(and(eq(heartbeatRuns.agentId, id), eq(heartbeatRuns.status, "running"))))
         .map((row) => ({ id: row.id, issueId: row.issueId ?? row.contextIssueId ?? null })),
       cancelRun: (runId, reason, options) => cancelRunInternal(runId, reason, options),
+      safePoint: {
+        openTool: (runId) => runToolTracker.openTool(runId),
+        wait: (runId, limitMs) => runToolTracker.waitForSafePoint(runId, limitMs),
+      },
+      // The grace for a running tool can be set for the lab; the default is 120 s.
+      limitMs: Number(process.env.PAPERCLIP_FREEZE_TOOL_GRACE_MS) || undefined,
+      stillPaused: async (id) => (await db
+        .select({ status: agents.status })
+        .from(agents)
+        .where(eq(agents.id, id)))[0]?.status === "paused",
     }, agentId),
 
     resumeFrozenForAgent: (agentId: string) => resumeFrozenAgentWork({
       listFrozenRuns: async (id) => {
         const runIssueId = sql<string>`coalesce(${heartbeatRuns.issueId}::text, ${heartbeatRuns.contextSnapshot}->>'issueId')`;
         const rows = await db
-          .select({ id: heartbeatRuns.id, issueId: runIssueId })
+          .select({ id: heartbeatRuns.id, issueId: runIssueId,
+            interruptedTool: sql<string | null>`${heartbeatRuns.resultJson}->'frozen'->>'interruptedTool'` })
           .from(heartbeatRuns)
           .innerJoin(issues, sql`${issues.id}::text = ${runIssueId}`)
           .where(and(

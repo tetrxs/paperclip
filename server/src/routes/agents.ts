@@ -6130,7 +6130,7 @@ export function agentRoutes(
       agentId: pauseActor.agentId,
       runId: pauseActor.runId,
       agentApiKeyId: pauseActor.agentApiKeyId,
-      details: { frozenRunIds: frozen.frozenRunIds, resumeIssueIds: frozen.resumeIssueIds, ...(reason ? { reason } : {}) },
+      details: { frozenRunIds: frozen.frozenRunIds, resumeIssueIds: frozen.resumeIssueIds, ...(frozen.waitingRunIds?.length ? { waitingForToolRunIds: frozen.waitingRunIds } : {}), ...(reason ? { reason } : {}) },
       action: "agent.paused",
       entityType: "agent",
       entityId: agent.id,

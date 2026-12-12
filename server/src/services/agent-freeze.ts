@@ -14,6 +14,15 @@ export const AGENT_FREEZE_RESUME_MESSAGE =
   "You were paused in the middle of this task and have now been resumed. " +
   "Continue where you left off and do not repeat steps you already finished.";
 
+/** How long a running tool may finish before the run is frozen anyway (Vincent: 120 s). */
+export const FREEZE_TOOL_GRACE_MS = 120_000;
+
+export function freezeResumeMessage(interruptedTool?: string | null) {
+  if (!interruptedTool) return AGENT_FREEZE_RESUME_MESSAGE;
+  return `${AGENT_FREEZE_RESUME_MESSAGE} Your ${interruptedTool} call was still running when you were paused ` +
+    "and was stopped; check whether it finished before you run it again.";
+}
+
 export type AgentFreezeDeps = {
   listRunningRuns(agentId: string): Promise<Array<{ id: string; issueId: string | null }>>;
   cancelRun(runId: string, reason: string, options: {
@@ -21,11 +30,19 @@ export type AgentFreezeDeps = {
     suppressImmediateRecovery: boolean;
     resultJson: Record<string, unknown>;
   }): Promise<unknown>;
+  /** Safe point: the tool a run is in the middle of, and a wait until it is done. */
+  safePoint?: {
+    openTool(runId: string): string | null;
+    wait(runId: string, limitMs: number): Promise<{ waitedForTool: string | null; timedOut: boolean }>;
+  };
+  /** False once the agent was resumed while a run still waited for its tool. */
+  stillPaused?(agentId: string): Promise<boolean>;
+  limitMs?: number;
 };
 
 export type AgentResumeDeps = {
   /** Frozen runs of the agent that are not resumed yet and whose task is still open and still the agent's. */
-  listFrozenRuns(agentId: string): Promise<Array<{ id: string; issueId: string }>>;
+  listFrozenRuns(agentId: string): Promise<Array<{ id: string; issueId: string; interruptedTool?: string | null }>>;
   /** Claims a frozen run for this resume; false when another resume claimed it first. */
   markResumed(runId: string, at: Date): Promise<boolean>;
   wakeup(agentId: string, options: Record<string, unknown>): Promise<unknown>;
@@ -34,20 +51,46 @@ export type AgentResumeDeps = {
 export async function freezeAgentWork(deps: AgentFreezeDeps, agentId: string, now = new Date()) {
   const frozenRunIds: string[] = [];
   const resumeIssueIds: string[] = [];
-  for (const run of await deps.listRunningRuns(agentId)) {
+  const waitingRunIds: string[] = [];
+  const waits: Promise<void>[] = [];
+
+  const freeze = async (run: { id: string; issueId: string | null }, at: Date, extra: Record<string, unknown> = {}) => {
     try {
       await deps.cancelRun(run.id, "Frozen because the agent was paused", {
         errorCode: "agent_paused",
         suppressImmediateRecovery: true,
-        resultJson: { frozen: { at: now.toISOString(), issueId: run.issueId } },
+        resultJson: { frozen: { at: at.toISOString(), issueId: run.issueId, ...extra } },
       });
+      return true;
     } catch {
+      return false;
+    }
+  };
+
+  for (const run of await deps.listRunningRuns(agentId)) {
+    // A tool is running (a test, a build): let it finish first, in the
+    // background, so the pause answers at once.
+    if (deps.safePoint?.openTool(run.id)) {
+      waitingRunIds.push(run.id);
+      if (run.issueId) resumeIssueIds.push(run.issueId);
+      const limitMs = deps.limitMs ?? FREEZE_TOOL_GRACE_MS;
+      const started = Date.now();
+      waits.push((async () => {
+        const waited = await deps.safePoint!.wait(run.id, limitMs).catch(() => ({ waitedForTool: null, timedOut: true }));
+        if (deps.stillPaused && !(await deps.stillPaused(agentId).catch(() => true))) return;
+        await freeze(run, new Date(), {
+          waitedMs: Date.now() - started,
+          ...(waited.waitedForTool ? { waitedForTool: waited.waitedForTool } : {}),
+          ...(waited.timedOut && waited.waitedForTool ? { interruptedTool: waited.waitedForTool } : {}),
+        });
+      })());
       continue;
     }
+    if (!(await freeze(run, now))) continue;
     frozenRunIds.push(run.id);
     if (run.issueId) resumeIssueIds.push(run.issueId);
   }
-  return { frozenRunIds, resumeIssueIds };
+  return { frozenRunIds, resumeIssueIds, waitingRunIds, settled: Promise.all(waits).then(() => undefined) };
 }
 
 export async function resumeFrozenAgentWork(deps: AgentResumeDeps, agentId: string, now = new Date()) {
@@ -70,7 +113,7 @@ export async function resumeFrozenAgentWork(deps: AgentResumeDeps, agentId: stri
           taskId: run.issueId,
           wakeReason: "resume_after_freeze",
           frozenRunId: run.id,
-          paperclipAgentMessage: { text: AGENT_FREEZE_RESUME_MESSAGE, source: "freeze" },
+          paperclipAgentMessage: { text: freezeResumeMessage(run.interruptedTool), source: "freeze" },
         },
       });
     } catch {
