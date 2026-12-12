@@ -11,12 +11,25 @@ export type AgentAvatarBackground = "transparent" | "paperclip-dark";
 export const PAPERCLIP_DARK_AVATAR_BACKGROUND = "#171717";
 export const CHARACTER_STATES = ["rest", "idle", "listening", "thinking", "working", "success", "confused", "sleepy", "loading"] as const;
 export type CharacterState = typeof CHARACTER_STATES[number];
+/** Freely licensed DiceBear styles an agent can be built from (rendered offline on the server). */
+export const BUILT_AVATAR_STYLES = ["avataaars", "openPeeps", "notionists", "bottts", "lorelei"] as const;
+export type BuiltAvatarStyle = typeof BUILT_AVATAR_STYLES[number];
+export const builtAvatarSchema = z.object({
+  style: z.enum(BUILT_AVATAR_STYLES),
+  seed: z.string().max(64),
+  /** Part name to choice: an option name, a 6-digit hex colour, or "none". */
+  options: z.record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9]{0,39}$/), z.string().regex(/^[a-zA-Z0-9]{1,40}$/))
+    .refine((options) => Object.keys(options).length <= 40, "Too many avatar options"),
+}).strict();
+export type BuiltAvatar = z.infer<typeof builtAvatarSchema>;
 export const agentAppearanceSchema = z.object({
   schemaVersion: z.literal(1),
   characterVersion: z.literal("cap-v1"),
   paletteId: z.enum(AGENT_PALETTE_IDS),
   /** Company-scoped normalized image, set through the avatar upload service. */
   customAvatarAssetId: z.uuid().optional(),
+  /** A 2D avatar put together in the avatar builder; the palette stays the agent's accent colour. */
+  built: builtAvatarSchema.optional(),
 }).strict();
 export type AgentAppearance = z.infer<typeof agentAppearanceSchema>;
 
@@ -43,6 +56,7 @@ export function resolveAgentAppearance(appearance: unknown, id = "agent"): Agent
 }
 export function agentAvatarUrl(appearance: AgentAppearance, size: AgentAvatarSize = 512, scale: 1 | 2 = 1, pose: CharacterState = "rest", muted = false, background: AgentAvatarBackground = "transparent", view: AgentAvatarView = "front"): string {
   if (appearance.customAvatarAssetId) return `/api/assets/${appearance.customAvatarAssetId}/content`;
+  if (appearance.built) return builtAvatarUrl(appearance.built, muted);
   return `/api/agent-avatars/${appearance.characterVersion}/${muted ? "muted-dream" : appearance.paletteId}/${pose}.png?size=${size}&scale=${scale}${background === "paperclip-dark" ? "&background=paperclip-dark" : ""}${view === "portrait" ? "&view=portrait" : ""}`;
 }
 export function characterStateForAgent(status: string): CharacterState {
@@ -56,4 +70,12 @@ export function characterStateForAgent(status: string): CharacterState {
 export function withAgentAppearance<T extends { id: string; appearance?: AgentAppearance | null }>(agent: T) {
   const appearance = resolveAgentAppearance(agent.appearance, agent.id);
   return { ...agent, appearance, avatarUrl: agentAvatarUrl(appearance) };
+}
+
+/** Vector artwork: one URL for every size, options sorted so equal avatars share a cache entry. */
+export function builtAvatarUrl(built: BuiltAvatar, muted = false): string {
+  const params = new URLSearchParams({ seed: built.seed });
+  for (const key of Object.keys(built.options).sort()) params.set(key, built.options[key]!);
+  if (muted) params.set("muted", "1");
+  return `/api/agent-avatars/built/${built.style}.svg?${params.toString()}`;
 }
