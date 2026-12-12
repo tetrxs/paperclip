@@ -39,9 +39,28 @@ Testgetrieben: `run-tool-tracker.test.ts` (10), `agent-freeze.test.ts` (15, daru
 
 ### Nachher, Werkzeug 8 s, Fortsetzen nach 4 s
 
-PLATZHALTER_8S
+Endstand des Codes, fünf Läufe (LAB-400 bis LAB-404, LAB-404 mit nur 1 s Pause):
 
-### Nachher, Werkzeug 30 s, Frist 20 s (LAB-389)
+| | LAB-400 | LAB-401 | LAB-402 | LAB-403 | LAB-404 |
+|---|---|---|---|---|---|
+| Pause bis Lauf steht | 6,8 s | 6,8 s | 6,8 s | 6,7 s | 6,8 s |
+| Werkzeug fertig geworden | ja | ja | ja | ja | ja |
+| Werkzeuge doppelt | keine | keine | keine | keine | keine |
+| Weiter über | `resume_after_freeze` | `resume_after_freeze` | `resume_after_freeze` | `resume_after_freeze` | `resume_after_freeze` |
+| Fortsetzen bis fertig | 28,2 s | 28,0 s | 28,0 s | 27,4 s | 27,1 s |
+
+Die restliche Arbeit nach dem Fortsetzen sind drei Schritte mit je 8 s Werkzeug, also gut 24 s. Das Fortsetzen selbst kostet damit rund 3 s.
+
+Zwischenstände auf dem Weg dorthin, gleicher Versuch:
+
+| Codestand | Fortsetzen bis fertig | Bremse |
+|---|---|---|
+| Fortsetzen vor dem Fix in 5 (LAB-383, 384) | 117 s | Fortsetzen erreichte die Aufgabe nicht, sie lief nach knapp zwei Minuten über `issue_continuation_needed` weiter |
+| Anstoßen, sobald der Lauf in der Datenbank beendet ist (LAB-386 bis 394) | 27 bis 88 s, meist 60 s | `run_executing_here`: Lauf noch im Prozess eingetragen, Lebenszyklus wartet bis 31 s |
+| Anstoßen, sobald der Lauf auch den Prozess verlassen hat (LAB-396 bis 399) | 27 bis 28 s, einmal 60 s | einmal `run_finishing_tool` an einem beendeten Lauf, behoben mit 6 |
+| Endstand (LAB-400 bis 404) | 27 bis 28 s | keine |
+
+### Nachher, Werkzeug 30 s, Frist 20 s (LAB-389, Endstand LAB-405)
 
 | | |
 |---|---|
@@ -51,17 +70,18 @@ PLATZHALTER_8S
 | Vermerk am Lauf | `interruptedTool: "Bash"` |
 | Hinweis beim Fortsetzen | "Your Bash call was still running when you were paused and was stopped; check whether it finished before you run it again." |
 | Weiter über | `resume_after_freeze` |
-| Fortsetzen bis fertig | 184 s, davon vier Werkzeuge zu je 30 s |
+| Fortsetzen bis fertig | 184 s (LAB-389), mit Endstand 124 s (LAB-405); davon vier Werkzeuge zu je 30 s |
 
-### Gegenprobe ohne Werkzeug (LAB-390)
+### Gegenprobe ohne Werkzeug (LAB-390, Endstand LAB-406)
 
-Pause bis Lauf steht 1,5 s (wie vorher), weiter über `resume_after_freeze`, fertig 14 s nach dem Fortsetzen.
+Pause bis Lauf steht 1,5 s und 1,6 s (wie vorher), weiter über `resume_after_freeze`, fertig 14 s nach dem Fortsetzen.
 
 ## Was das zeigt
 
 - Ein Werkzeug, das innerhalb der Frist fertig wird, wird nicht mehr abgebrochen und läuft nach dem Fortsetzen nicht noch einmal.
 - Läuft es länger als die Frist, hält Paperclip trotzdem an, und der Agent erfährt beim Fortsetzen, welches Werkzeug offen war.
 - Die Pause selbst antwortet sofort. Der Lauf steht erst, wenn das Werkzeug fertig ist; in dieser Zeit zeigt der Agent "pausing".
+- Fortsetzen nach einem späten Einfrieren dauert wieder nur so lange wie die restliche Arbeit, plus rund 3 s.
 - Nebenbefund: Seit Stufe B lief das Fortsetzen meist gar nicht über den gespeicherten Weckruf, sondern über eine Wiederholung als vorübergehender Fehler. Das ist behoben.
 
 ## Was das nicht zeigt, ehrlich
