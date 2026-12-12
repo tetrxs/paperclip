@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { prepareMissingPackageFiles } from "./prepare-bundled-package.mjs";
+import { prepareMissingPackageFiles, stripPackLifecycleScripts } from "./prepare-bundled-package.mjs";
 
 function fixture(pkg, existing = []) {
   const dir = mkdtempSync(join(tmpdir(), "prepare-files-"));
@@ -48,4 +48,13 @@ test("packages that ship repo skills can prepare them without release.sh", async
       assert.ok(existsSync(join(target, "paperclip", "SKILL.md")), `${dir}/skills holds the paperclip skill`);
     } finally { rmSync(target, { recursive: true, force: true }); }
   }
+});
+
+test("staged package drops pack lifecycle scripts that only work inside the repo", async () => {
+  const { readFileSync } = await import("node:fs");
+  const dir = fixture({ name: "x", scripts: { prepack: "a", postpack: "b", prepare: "c", start: "node d" } });
+  try {
+    stripPackLifecycleScripts(dir);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).scripts, { start: "node d" });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -398,6 +398,17 @@ function runPackageScript(script, cwd) {
   });
 }
 
+// The staged copy is already built and holds every `files` entry. Its pack lifecycle
+// scripts reach into the repo (`../scripts/...`) and fail when a caller packs the
+// staged directory without `--ignore-scripts`, as `paperclipai install --repo` does.
+export function stripPackLifecycleScripts(destinationDir) {
+  const manifestPath = resolve(destinationDir, "package.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  if (!manifest.scripts) return;
+  for (const name of ["prepack", "postpack", "prepare"]) delete manifest.scripts[name];
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
 export function prepareBundledPackage(sourceDir, destinationDir, { sourceRoot = repoRoot } = {}) {
   const sourcePackagePath = resolve(sourceDir, "package.json");
   const sourcePackage = JSON.parse(readFileSync(sourcePackagePath, "utf8"));
@@ -489,4 +500,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   prepareMissingPackageFiles(resolve(sourceDir));
   prepareBundledPackage(resolve(sourceDir), resolve(destinationDir));
+  stripPackLifecycleScripts(resolve(destinationDir));
 }
