@@ -237,7 +237,7 @@ describe("MarkdownBody", () => {
         </ThemeProvider>
       </QueryClientProvider>,
     );
-    expect(html).toContain("/cap-v1/electric-grove/rest.png");
+    expect(html).toContain("/agent-avatars/built/avataaars.svg?seed=agent-123");
     expect(html).not.toContain("mention-icon-mask");
   });
 

@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createDb, agents, companies, assets, activityLog, authUsers, companyMemberships, mcpOauthClients, mcpOauthGrants, dotAgentBindings, principalPermissionGrants } from "@paperclipai/db";
-import { appearanceForPalette, MAX_AGENT_AVATAR_BYTES } from "@paperclipai/shared";
+import { appearanceForPalette, MAX_AGENT_AVATAR_BYTES, resolveAgentAppearance } from "@paperclipai/shared";
 import { startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 import { createLocalDiskStorageProvider } from "../storage/local-disk-provider.js";
 import { createStorageService } from "../storage/service.js";
@@ -69,7 +69,7 @@ it("uploads, normalizes, serves privately, retries without duplication, and rese
   expect(await sharp(content.body).metadata()).toMatchObject({ format: "png", width: 512, height: 384 });
   expect((await agentService(db).getById(f.agent.id))?.avatarUrl).toBe(upload.body.avatarUrl);
   const reset = await request(app).put(path).send({ imageBase64: null }).expect(200);
-  expect(reset.body.appearance).toEqual(f.agent.appearance);
+  expect(reset.body.appearance).toEqual(resolveAgentAppearance(f.agent.appearance, f.agent.id));
   expect(reset.body.avatarUrl).toContain("/api/agent-avatars/");
 });
 
@@ -115,7 +115,7 @@ it.each([
   await request(app).put(path).send({ imageBase64: null }).expect(403);
   expect(await db.select().from(assets).where(eq(assets.companyId, f.company.id))).toHaveLength(0);
   expect(await db.select().from(activityLog).where(eq(activityLog.companyId, f.company.id))).toHaveLength(0);
-  expect((await agentService(db).getById(f.agent.id))?.appearance).toEqual(f.agent.appearance);
+  expect((await agentService(db).getById(f.agent.id))?.appearance).toEqual(resolveAgentAppearance(f.agent.appearance, f.agent.id));
 });
 
 it("rejects URLs, SVG, corrupt and oversized images, unsupported fields and inactive agents", async () => {

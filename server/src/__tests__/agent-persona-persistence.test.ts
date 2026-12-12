@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { agentConfigRevisions, agents, companies, createDb } from "@paperclipai/db";
-import { agentAppearanceSchema, appearanceForPalette, legacyAgentAppearance } from "@paperclipai/shared";
+import { agentAppearanceSchema, appearanceForPalette, legacyAgentAppearance, resolveAgentAppearance } from "@paperclipai/shared";
 import { startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 import { agentService } from "../services/agents.js";
 
@@ -26,17 +26,20 @@ describe("persisted agent personas", () => {
     expect(agentAppearanceSchema.safeParse(random.appearance).success).toBe(true);
     const appearance = appearanceForPalette("arctic-blue");
     const original = await serviceLifecycle.requestHire(companyId, { name: "Draft", role: "engineer", adapterType: "process", appearance });
-    expect(original.appearance).toEqual(appearance);
+    // The API shows the draft with its default built avatar; the first edit stores exactly what is shown.
+    const shown = resolveAgentAppearance(appearance, original.id);
+    expect(random.appearance?.built).toBeDefined();
+    expect(original.appearance).toEqual(shown);
     const updated = await service.update(original.id, { name: "Renamed" }, { recordRevision: { source: "test" } });
-    expect(updated?.appearance).toEqual(appearance);
+    expect(updated?.appearance).toEqual(shown);
     const [revision] = await service.listConfigRevisions(original.id);
     await service.update(original.id, { name: "Changed again" });
     await serviceLifecycle.pauseAgent(original.id);
     const restored = await service.rollbackConfigRevision(original.id, revision.id, {});
-    expect(restored?.appearance).toEqual(appearance);
-    expect((await agentService(db).getById(original.id))?.avatarUrl).toContain("/arctic-blue/rest.png?size=512");
+    expect(restored?.appearance).toEqual(shown);
+    expect((await agentService(db).getById(original.id))?.avatarUrl).toContain("/agent-avatars/built/avataaars.svg");
     const [row] = await db.select().from(agents).where(eq(agents.id, original.id));
-    expect(row.appearance).toEqual(appearance);
+    expect(row.appearance).toEqual(shown);
   });
   it("restores the revision's icon and appearance on rollback and records them in the rollback revision", async () => {
     const service = agentService(db);

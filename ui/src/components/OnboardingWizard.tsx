@@ -550,7 +550,10 @@ function OnboardingWizardInner({
   // on the customer's behalf that they then have to notice and undo. It is the
   // step's only question, and its CTA gates on it.
   const [agentName, setAgentName] = useState((saved?.agentName as string) ?? "");
-  const [agentAppearance, setAgentAppearance] = useState(() => agentAppearanceSchema.safeParse(saved?.agentAppearance).data ?? randomAgentAppearance());
+  const [agentAppearance, setAgentAppearance] = useState(() => {
+    const stored = agentAppearanceSchema.safeParse(saved?.agentAppearance).data;
+    return stored && (stored.built || stored.customAvatarAssetId) ? stored : randomAgentAppearance();
+  });
   // Defaults to `general` rather than empty. The arc stopped asking for a role
   // — a customer naming their first agent is describing what it does, not
   // filing it — but the hire still needs one, and the guard below returns

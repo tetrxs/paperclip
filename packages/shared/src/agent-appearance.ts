@@ -36,13 +36,25 @@ export type AgentAppearance = z.infer<typeof agentAppearanceSchema>;
 export function appearanceForPalette(paletteId: AgentPaletteId): AgentAppearance {
   return { schemaVersion: 1, characterVersion: "cap-v1", paletteId };
 }
+/**
+ * The look every agent has until someone builds or uploads one: one style for
+ * all, so a team looks of a piece, with hair, clothes and colours drawn from
+ * the seed and a friendly face fixed.
+ */
+export const DEFAULT_BUILT_AVATAR_STYLE: BuiltAvatarStyle = "avataaars";
+export function defaultBuiltAvatar(seed: string): BuiltAvatar {
+  return { style: DEFAULT_BUILT_AVATAR_STYLE, seed: seed.slice(0, 64), options: { eyes: "default", mouth: "smile", eyebrows: "defaultNatural" } };
+}
+function withDefaultBuilt(appearance: AgentAppearance, seed: string): AgentAppearance {
+  return appearance.customAvatarAssetId || appearance.built ? appearance : { ...appearance, built: defaultBuiltAvatar(seed) };
+}
 /** A persisted choice, never randomize while rendering. */
 export function randomAgentAppearance(): AgentAppearance {
   const bytes = new Uint32Array(1);
   // Rejection sampling avoids modulo bias.
   const limit = Math.floor(0x100000000 / AGENT_PALETTE_IDS.length) * AGENT_PALETTE_IDS.length;
   do { globalThis.crypto.getRandomValues(bytes); } while (bytes[0] >= limit);
-  return appearanceForPalette(AGENT_PALETTE_IDS[bytes[0] % AGENT_PALETTE_IDS.length]);
+  return withDefaultBuilt(appearanceForPalette(AGENT_PALETTE_IDS[bytes[0] % AGENT_PALETTE_IDS.length]), globalThis.crypto.randomUUID());
 }
 /** Must match the migration: rolling base-31 hash, modulo 17 at every step. */
 export function legacyAgentAppearance(id: string): AgentAppearance {
@@ -52,7 +64,7 @@ export function legacyAgentAppearance(id: string): AgentAppearance {
 }
 export function resolveAgentAppearance(appearance: unknown, id = "agent"): AgentAppearance {
   const parsed = agentAppearanceSchema.safeParse(appearance);
-  return parsed.success ? parsed.data : legacyAgentAppearance(id);
+  return withDefaultBuilt(parsed.success ? parsed.data : legacyAgentAppearance(id), id);
 }
 export function agentAvatarUrl(appearance: AgentAppearance, size: AgentAvatarSize = 512, scale: 1 | 2 = 1, pose: CharacterState = "rest", muted = false, background: AgentAvatarBackground = "transparent", view: AgentAvatarView = "front"): string {
   if (appearance.customAvatarAssetId) return `/api/assets/${appearance.customAvatarAssetId}/content`;

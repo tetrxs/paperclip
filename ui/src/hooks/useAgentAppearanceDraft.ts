@@ -7,7 +7,8 @@ export function useAgentAppearanceDraft(draftKey: string) {
   function readDraft() {
     try {
       const stored = agentAppearanceSchema.safeParse(JSON.parse(sessionStorage.getItem(key) ?? "null"));
-      if (stored.success) return stored.data;
+      // Drafts saved before the default avatar have none; they get a fresh one below.
+      if (stored.success && (stored.data.built || stored.data.customAvatarAssetId)) return stored.data;
     } catch { /* Storage can be unavailable; retain the in-memory assignment. */ }
     const value = randomAgentAppearance();
     try { sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* In-memory draft still works. */ }

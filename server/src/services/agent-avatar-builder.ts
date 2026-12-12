@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { createAvatar, type Style } from "@dicebear/core";
 import { avataaars, bottts, lorelei, notionists, openPeeps } from "@dicebear/collection";
 import { BUILT_AVATAR_STYLES, type BuiltAvatar, type BuiltAvatarStyle } from "@paperclipai/shared";
@@ -72,4 +73,12 @@ export function renderBuiltAvatar(built: BuiltAvatar, options: { muted?: boolean
   }
   const svg = createAvatar(STYLES[built.style].style, dicebear).toString();
   return options.muted ? svg.replace(/^<svg /, '<svg style="filter:grayscale(1);opacity:.6" ') : svg;
+}
+
+/** Pixels for places that cannot show SVG (Slack app icons). Without a background the PNG stays transparent. */
+export async function renderBuiltAvatarPng(built: BuiltAvatar, options: { size: number; muted?: boolean; background?: string }): Promise<Buffer> {
+  const svg = Buffer.from(renderBuiltAvatar(built, { muted: options.muted }));
+  let image = sharp(svg, { density: 300 }).resize(options.size, options.size, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } });
+  if (options.background) image = image.flatten({ background: options.background });
+  return image.png().toBuffer();
 }
