@@ -8,9 +8,9 @@ The skill/reference inventory and eval cases are the only normative behavior sou
 
 ## Baseline Counts
 
-- Skill/reference headings: 176
+- Skill/reference headings: 178
 - Eval cases: 106 across 16 groups
-- Total normative rows: 282
+- Total normative rows: 284
 - Legacy MCP aliases folded into normative rows: 42
 
 | Eval group | Cases |
@@ -62,24 +62,26 @@ The skill/reference inventory and eval cases are the only normative behavior sou
 | skill:skills/paperclip/SKILL.md:issue-thread-interactions:406 | optional_agent_tool | skills/paperclip/SKILL.md:406 |
 | skill:skills/paperclip/SKILL.md:standalone-decisions:436 | optional_agent_tool | skills/paperclip/SKILL.md:436 |
 | skill:skills/paperclip/SKILL.md:mcp-tool-approval-gates:540 | optional_agent_tool | skills/paperclip/SKILL.md:540 |
-| skill:skills/paperclip/SKILL.md:niche-workflow-pointers:582 | optional_agent_tool | skills/paperclip/SKILL.md:582 |
-| skill:skills/paperclip/SKILL.md:cases:592 | optional_agent_tool | skills/paperclip/SKILL.md:592 |
-| skill:skills/paperclip/SKILL.md:company-skills-workflow:597 | optional_agent_tool | skills/paperclip/SKILL.md:597 |
-| skill:skills/paperclip/SKILL.md:routines:608 | optional_agent_tool | skills/paperclip/SKILL.md:608 |
-| skill:skills/paperclip/SKILL.md:task-files-and-workspace-choices:620 | optional_agent_tool | skills/paperclip/SKILL.md:620 |
-| skill:skills/paperclip/SKILL.md:issue-workspace-runtime-controls:628 | optional_agent_tool | skills/paperclip/SKILL.md:628 |
-| skill:skills/paperclip/SKILL.md:proposing-credentials-safely:635 | optional_agent_tool | skills/paperclip/SKILL.md:635 |
-| skill:skills/paperclip/SKILL.md:reading-granted-secrets:642 | optional_agent_tool | skills/paperclip/SKILL.md:642 |
-| skill:skills/paperclip/SKILL.md:critical-rules:668 | optional_agent_tool | skills/paperclip/SKILL.md:668 |
-| skill:skills/paperclip/SKILL.md:comment-style-required:689 | always_agent_tool | skills/paperclip/SKILL.md:689 |
-| skill:skills/paperclip/SKILL.md:update:725 | optional_agent_tool | skills/paperclip/SKILL.md:725 |
-| skill:skills/paperclip/SKILL.md:task-documents-and-deliverables:735 | always_agent_tool | skills/paperclip/SKILL.md:735 |
-| skill:skills/paperclip/SKILL.md:planning-required-when-planning-requested:749 | optional_agent_tool | skills/paperclip/SKILL.md:749 |
-| skill:skills/paperclip/SKILL.md:key-endpoints-hot-routes:780 | optional_agent_tool | skills/paperclip/SKILL.md:780 |
-| skill:skills/paperclip/SKILL.md:searching-issues:810 | optional_agent_tool | skills/paperclip/SKILL.md:810 |
-| skill:skills/paperclip/SKILL.md:full-reference:820 | optional_agent_tool | skills/paperclip/SKILL.md:820 |
-| skill:skills/paperclip/SKILL.md:conversational-confirmation-answers:824 | always_agent_tool | skills/paperclip/SKILL.md:824 |
-| skill:skills/paperclip/SKILL.md:incidental-feedback:841 | optional_agent_tool | skills/paperclip/SKILL.md:841 |
+| skill:skills/paperclip/SKILL.md:writing-to-your-person-on-your-own:582 | optional_agent_tool | skills/paperclip/SKILL.md:582 |
+| skill:skills/paperclip/SKILL.md:freezing-a-report-s-work:592 | optional_agent_tool | skills/paperclip/SKILL.md:592 |
+| skill:skills/paperclip/SKILL.md:niche-workflow-pointers:602 | optional_agent_tool | skills/paperclip/SKILL.md:602 |
+| skill:skills/paperclip/SKILL.md:cases:612 | optional_agent_tool | skills/paperclip/SKILL.md:612 |
+| skill:skills/paperclip/SKILL.md:company-skills-workflow:617 | optional_agent_tool | skills/paperclip/SKILL.md:617 |
+| skill:skills/paperclip/SKILL.md:routines:628 | optional_agent_tool | skills/paperclip/SKILL.md:628 |
+| skill:skills/paperclip/SKILL.md:task-files-and-workspace-choices:640 | optional_agent_tool | skills/paperclip/SKILL.md:640 |
+| skill:skills/paperclip/SKILL.md:issue-workspace-runtime-controls:648 | optional_agent_tool | skills/paperclip/SKILL.md:648 |
+| skill:skills/paperclip/SKILL.md:proposing-credentials-safely:655 | optional_agent_tool | skills/paperclip/SKILL.md:655 |
+| skill:skills/paperclip/SKILL.md:reading-granted-secrets:662 | optional_agent_tool | skills/paperclip/SKILL.md:662 |
+| skill:skills/paperclip/SKILL.md:critical-rules:688 | optional_agent_tool | skills/paperclip/SKILL.md:688 |
+| skill:skills/paperclip/SKILL.md:comment-style-required:709 | always_agent_tool | skills/paperclip/SKILL.md:709 |
+| skill:skills/paperclip/SKILL.md:update:745 | optional_agent_tool | skills/paperclip/SKILL.md:745 |
+| skill:skills/paperclip/SKILL.md:task-documents-and-deliverables:755 | always_agent_tool | skills/paperclip/SKILL.md:755 |
+| skill:skills/paperclip/SKILL.md:planning-required-when-planning-requested:769 | optional_agent_tool | skills/paperclip/SKILL.md:769 |
+| skill:skills/paperclip/SKILL.md:key-endpoints-hot-routes:800 | optional_agent_tool | skills/paperclip/SKILL.md:800 |
+| skill:skills/paperclip/SKILL.md:searching-issues:830 | optional_agent_tool | skills/paperclip/SKILL.md:830 |
+| skill:skills/paperclip/SKILL.md:full-reference:840 | optional_agent_tool | skills/paperclip/SKILL.md:840 |
+| skill:skills/paperclip/SKILL.md:conversational-confirmation-answers:844 | always_agent_tool | skills/paperclip/SKILL.md:844 |
+| skill:skills/paperclip/SKILL.md:incidental-feedback:861 | optional_agent_tool | skills/paperclip/SKILL.md:861 |
 | skill:skills/paperclip/references/api-reference.md:paperclip-api-reference:1 | optional_agent_tool | skills/paperclip/references/api-reference.md:1 |
 | skill:skills/paperclip/references/api-reference.md:response-schemas:9 | optional_agent_tool | skills/paperclip/references/api-reference.md:9 |
 | skill:skills/paperclip/references/api-reference.md:agent-record-get-api-agents-me-or-get-api-agents-agentid:11 | optional_agent_tool | skills/paperclip/references/api-reference.md:11 |
