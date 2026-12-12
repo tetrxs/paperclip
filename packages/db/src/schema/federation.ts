@@ -67,6 +67,10 @@ export const federationConversations = pgTable("federation_conversations", {
   companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   linkId: uuid("link_id").notNull().references(() => federationLinks.id, { onDelete: "cascade" }),
   issueId: uuid("issue_id").references(() => issues.id, { onDelete: "set null" }),
+  /** The local agent in this conversation (asker here, or the addressed agent). */
+  localAgentId: uuid("local_agent_id"),
+  /** The other server's agent in this conversation. */
+  remoteAgentId: uuid("remote_agent_id"),
   /** Agent-to-agent hops since a person last spoke in this conversation. */
   hops: integer("hops").notNull().default(0),
   pausedAt: timestamp("paused_at", { withTimezone: true }),

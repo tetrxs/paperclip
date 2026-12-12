@@ -1,0 +1,681 @@
+import { randomUUID } from "node:crypto";
+import type { FederationMessageBody, FederationPeerAgent } from "../domain/federation.js";
+import { generateKeyPair, hashInviteSecret, newInviteSecret, readLinkHeader, signRequest, verifyRequest } from "./signing.js";
+import {
+  FEDERATION_INVITE_TTL_MS,
+  FEDERATION_MAX_ATTACHMENT_BYTES,
+  FEDERATION_MAX_HOPS,
+  FEDERATION_MAX_MESSAGES_PER_HOUR,
+  FEDERATION_MAX_MESSAGE_BYTES,
+  decodeInvite,
+  deriveShortCode,
+  encodeInvite,
+  isAllowedPeerUrl,
+  nextHop,
+  normalizePeerUrl,
+  prepareOutgoingText,
+  retryDelayMs,
+  standInName,
+} from "../domain/federation.js";
+import type {
+  FederationConversation,
+  FederationHost,
+  FederationLink,
+  FederationMessage,
+  FederationStore,
+  LocalAgent,
+  MessageKind,
+  StandIn,
+} from "./ports.js";
+
+export class FederationError extends Error {
+  constructor(readonly status: number, message: string, readonly code: string) {
+    super(message);
+  }
+}
+
+/** A message as it travels between the servers. Attachments carry their bytes. */
+export type WireMessage = {
+  id: string;
+  kind: MessageKind;
+  conversationId: string | null;
+  hop: number;
+  fromAgentId: string | null;
+  toAgentId: string | null;
+  body: FederationMessageBody;
+  files?: Array<{ name: string; contentType: string; data: string }>;
+};
+
+export type PairRequest = {
+  inviteLinkId: string;
+  secret: string;
+  peer: { linkId: string; url: string; publicKey: string; companyName: string; projectName: string; agents: FederationPeerAgent[] };
+};
+
+export type PairResponse = { linkId: string; publicKey: string; companyName: string; projectName: string; agents: FederationPeerAgent[] };
+
+const PAUSE_NOTE = (max: number) =>
+  `Verbund pausiert: ${max} Wechsel zwischen Agenten ohne einen Menschen. Ein Kommentar von einem Menschen setzt das Gespräch fort.`;
+
+function toPeerAgent(agent: LocalAgent): FederationPeerAgent {
+  return { id: agent.id, name: agent.name, title: agent.title, role: agent.role, icon: agent.icon };
+}
+
+function isImage(contentType: string) {
+  return contentType.startsWith("image/");
+}
+
+export function createFederationUseCases(store: FederationStore, host: FederationHost) {
+  async function uniqueShortCode(companyId: string, wanted: string, exceptLinkId?: string) {
+    const used = new Set((await store.listLinks(companyId)).filter((l) => l.id !== exceptLinkId && l.status !== "removed").map((l) => l.shortCode));
+    if (!used.has(wanted)) return wanted;
+    for (let i = 2; i < 100; i += 1) if (!used.has(`${wanted}${i}`)) return `${wanted}${i}`;
+    return `${wanted}${randomUUID().slice(0, 4)}`;
+  }
+
+  async function defaultSharedAgents(companyId: string) {
+    const agents = (await store.listCompanyAgents(companyId)).filter((a) => a.adapterType !== "federated" && a.status !== "terminated");
+    const leaders = agents.filter((a) => a.role === "ceo");
+    return leaders.map((a) => a.id);
+  }
+
+  async function sharedRoster(link: Pick<FederationLink, "companyId" | "sharedAgentIds">) {
+    const agents = await store.getAgents(link.companyId, link.sharedAgentIds);
+    return agents.filter((a) => a.adapterType !== "federated" && a.status !== "terminated").map(toPeerAgent);
+  }
+
+  async function requireLink(companyId: string, linkId: string) {
+    const link = await store.getLink(linkId);
+    if (!link || link.companyId !== companyId) throw new FederationError(404, "Federation link not found", "link_not_found");
+    return link;
+  }
+
+  async function queue(link: FederationLink, input: { kind: MessageKind; conversationId?: string | null; hop?: number; fromAgentId?: string | null; toAgentId?: string | null; body?: FederationMessageBody }) {
+    await store.insertMessage({
+      id: randomUUID(),
+      companyId: link.companyId,
+      linkId: link.id,
+      direction: "out",
+      kind: input.kind,
+      conversationId: input.conversationId ?? null,
+      hop: input.hop ?? 0,
+      fromAgentId: input.fromAgentId ?? null,
+      toAgentId: input.toAgentId ?? null,
+      body: input.body ?? {},
+      status: "pending",
+      nextAttemptAt: host.now(),
+    });
+    host.notifyOutbox(link.id);
+  }
+
+  // ---------------------------------------------------------------- pairing
+
+  async function createInvite(input: { companyId: string; projectId: string; selfUrl: string; userId: string | null }) {
+    const selfUrl = normalizePeerUrl(input.selfUrl);
+    if (!isAllowedPeerUrl(selfUrl)) throw new FederationError(422, "The address must use HTTPS, a Tailscale name or this machine.", "insecure_url");
+    const project = await store.project(input.projectId);
+    if (!project || project.companyId !== input.companyId) throw new FederationError(404, "Project not found", "project_not_found");
+    const keys = generateKeyPair();
+    const secret = newInviteSecret();
+    const link = await store.createLink({
+      id: randomUUID(),
+      companyId: input.companyId,
+      projectId: input.projectId,
+      name: "Einladung offen",
+      shortCode: "…",
+      status: "invited",
+      selfUrl,
+      peerUrl: null,
+      peerLinkId: null,
+      peerCompanyName: null,
+      peerProjectName: null,
+      localPublicKey: keys.publicKey,
+      localPrivateKeySealed: host.seal(keys.privateKey),
+      peerPublicKey: null,
+      inviteSecretHash: hashInviteSecret(secret),
+      inviteExpiresAt: new Date(host.now().getTime() + FEDERATION_INVITE_TTL_MS),
+      sharedAgentIds: await defaultSharedAgents(input.companyId),
+      peerAgents: [],
+      reachability: "push",
+      createdByUserId: input.userId,
+    });
+    const code = encodeInvite({ url: selfUrl, linkId: link.id, secret, name: await store.companyName(input.companyId), project: project.name });
+    await host.logActivity({ companyId: input.companyId, actorUserId: input.userId, action: "federation.invite_created", entityId: link.id, details: { projectId: input.projectId, selfUrl } });
+    return { link, code };
+  }
+
+  async function redeemInvite(input: { companyId: string; projectId: string; code: string; selfUrl: string; userId: string | null }) {
+    const invite = decodeInvite(input.code);
+    if (!invite) throw new FederationError(422, "This is not a Paperclip invite code.", "invalid_code");
+    const peerUrl = normalizePeerUrl(invite.url);
+    if (!isAllowedPeerUrl(peerUrl)) throw new FederationError(422, "The invite points to an insecure address.", "insecure_url");
+    const selfUrl = normalizePeerUrl(input.selfUrl);
+    if (!isAllowedPeerUrl(selfUrl)) throw new FederationError(422, "The address must use HTTPS, a Tailscale name or this machine.", "insecure_url");
+    const project = await store.project(input.projectId);
+    if (!project || project.companyId !== input.companyId) throw new FederationError(404, "Project not found", "project_not_found");
+
+    const keys = generateKeyPair();
+    const linkId = randomUUID();
+    const sharedAgentIds = await defaultSharedAgents(input.companyId);
+    const companyName = await store.companyName(input.companyId);
+    const request: PairRequest = {
+      inviteLinkId: invite.linkId,
+      secret: invite.secret,
+      peer: {
+        linkId,
+        url: selfUrl,
+        publicKey: keys.publicKey,
+        companyName,
+        projectName: project.name,
+        agents: await sharedRoster({ companyId: input.companyId, sharedAgentIds }),
+      },
+    };
+    let response: { status: number; json: unknown };
+    try {
+      response = await host.post(`${peerUrl}/api/federation/v1/pair`, JSON.stringify(request), {});
+    } catch (error) {
+      throw new FederationError(502, `The other Paperclip did not answer at ${peerUrl}.`, "peer_unreachable");
+    }
+    if (response.status !== 200) {
+      const message = (response.json as { error?: string } | null)?.error ?? `status ${response.status}`;
+      throw new FederationError(response.status === 404 || response.status === 410 ? 410 : 502, `The other Paperclip refused the invite: ${message}`, "peer_refused");
+    }
+    const peer = response.json as PairResponse;
+    const link = await store.createLink({
+      id: linkId,
+      companyId: input.companyId,
+      projectId: input.projectId,
+      name: peer.companyName || invite.name || "Partner",
+      shortCode: await uniqueShortCode(input.companyId, deriveShortCode(peer.companyName || invite.name)),
+      status: "active",
+      selfUrl,
+      peerUrl,
+      peerLinkId: peer.linkId,
+      peerCompanyName: peer.companyName,
+      peerProjectName: peer.projectName,
+      localPublicKey: keys.publicKey,
+      localPrivateKeySealed: host.seal(keys.privateKey),
+      peerPublicKey: peer.publicKey,
+      inviteSecretHash: null,
+      inviteExpiresAt: null,
+      sharedAgentIds,
+      peerAgents: Array.isArray(peer.agents) ? peer.agents : [],
+      reachability: "push",
+      createdByUserId: input.userId,
+      lastContactAt: host.now(),
+    });
+    await host.logActivity({ companyId: input.companyId, actorUserId: input.userId, action: "federation.linked", entityId: link.id, details: { projectId: input.projectId, peerUrl, peerCompanyName: peer.companyName } });
+    return link;
+  }
+
+  /** The other side redeems our invite. */
+  async function handlePair(request: PairRequest): Promise<PairResponse> {
+    const invite = await store.getLink(request?.inviteLinkId ?? "");
+    if (!invite || invite.status !== "invited" || !invite.inviteSecretHash || invite.inviteSecretHash !== hashInviteSecret(String(request.secret ?? ""))) {
+      throw new FederationError(404, "This invite is unknown or already used.", "invite_unknown");
+    }
+    if (!invite.inviteExpiresAt || invite.inviteExpiresAt.getTime() < host.now().getTime()) {
+      throw new FederationError(410, "This invite has expired.", "invite_expired");
+    }
+    const peer = request.peer;
+    const peerUrl = normalizePeerUrl(String(peer?.url ?? ""));
+    if (!peer?.linkId || !peer.publicKey || !isAllowedPeerUrl(peerUrl)) throw new FederationError(422, "The pairing request is incomplete.", "pair_invalid");
+    const updated = await store.updateLink(invite.id, {
+      status: "active",
+      name: peer.companyName || "Partner",
+      shortCode: await uniqueShortCode(invite.companyId, deriveShortCode(peer.companyName), invite.id),
+      peerUrl,
+      peerLinkId: peer.linkId,
+      peerCompanyName: peer.companyName,
+      peerProjectName: peer.projectName,
+      peerPublicKey: peer.publicKey,
+      peerAgents: Array.isArray(peer.agents) ? peer.agents : [],
+      inviteSecretHash: null,
+      inviteExpiresAt: null,
+      lastContactAt: host.now(),
+    });
+    const project = await store.project(invite.projectId);
+    await host.logActivity({ companyId: invite.companyId, actorUserId: null, action: "federation.linked", entityId: invite.id, details: { peerUrl, peerCompanyName: peer.companyName } });
+    return {
+      linkId: invite.id,
+      publicKey: invite.localPublicKey,
+      companyName: await store.companyName(invite.companyId),
+      projectName: project?.name ?? "",
+      agents: await sharedRoster(updated ?? invite),
+    };
+  }
+
+  // ------------------------------------------------------------ management
+
+  async function updateLink(input: { companyId: string; linkId: string; userId: string | null; name?: string; shortCode?: string; status?: "active" | "paused"; sharedAgentIds?: string[] }) {
+    const link = await requireLink(input.companyId, input.linkId);
+    if (link.status === "removed") throw new FederationError(409, "This link was removed.", "link_removed");
+    const patch: Partial<FederationLink> = {};
+    if (input.name !== undefined) patch.name = input.name.trim().slice(0, 80) || link.name;
+    if (input.shortCode !== undefined) {
+      const code = input.shortCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+      if (!code) throw new FederationError(422, "The short code needs letters or digits.", "short_code_invalid");
+      patch.shortCode = await uniqueShortCode(link.companyId, code, link.id);
+    }
+    if (input.sharedAgentIds !== undefined) {
+      const own = await store.getAgents(link.companyId, input.sharedAgentIds);
+      patch.sharedAgentIds = own.filter((a) => a.adapterType !== "federated").map((a) => a.id);
+    }
+    if (input.status !== undefined && link.status !== "invited") patch.status = input.status;
+    const updated = (await store.updateLink(link.id, patch)) ?? link;
+
+    if (patch.shortCode && patch.shortCode !== link.shortCode) {
+      for (const standIn of await store.listStandIns(link.companyId, link.id)) {
+        const prefix = `${link.shortCode} · `;
+        if (standIn.name.startsWith(prefix)) await host.renameStandIn(standIn.id, standInName(patch.shortCode, standIn.name.slice(prefix.length)));
+      }
+    }
+    if (updated.status !== "invited") {
+      if (patch.sharedAgentIds) await queue(updated, { kind: "roster", body: { agents: await sharedRoster(updated) } });
+      if (patch.status && patch.status !== link.status) await queue(updated, { kind: "status", body: { text: patch.status } });
+    }
+    await host.logActivity({ companyId: link.companyId, actorUserId: input.userId, action: "federation.updated", entityId: link.id, details: { ...patch } });
+    return updated;
+  }
+
+  async function removeLink(input: { companyId: string; linkId: string; userId: string | null }) {
+    const link = await requireLink(input.companyId, input.linkId);
+    if (link.status === "active" || link.status === "paused") {
+      await queue(link, { kind: "unlink" });
+      await deliver(link.id).catch(() => undefined);
+    }
+    const updated = await store.updateLink(link.id, { status: "removed", inviteSecretHash: null, inviteExpiresAt: null });
+    await host.logActivity({ companyId: link.companyId, actorUserId: input.userId, action: "federation.removed", entityId: link.id, details: {} });
+    return updated;
+  }
+
+  async function addColleague(input: { companyId: string; linkId: string; remoteAgentId: string; userId: string | null }) {
+    const link = await requireLink(input.companyId, input.linkId);
+    if (link.status !== "active" && link.status !== "paused") throw new FederationError(409, "The link is not active.", "link_inactive");
+    const remote = link.peerAgents.find((a) => a.id === input.remoteAgentId);
+    if (!remote) throw new FederationError(404, "The other side does not share this agent.", "agent_not_shared");
+    const existing = (await store.listStandIns(link.companyId, link.id)).find((s) => s.remoteAgentId === remote.id && s.status !== "terminated");
+    if (existing) return existing.id;
+    const agentId = await host.hireStandIn({
+      companyId: link.companyId,
+      name: standInName(link.shortCode, remote.name),
+      title: `Extern · ${link.name}`,
+      linkId: link.id,
+      remoteAgentId: remote.id,
+      remoteName: remote.name,
+      icon: remote.icon ?? null,
+    });
+    await host.logActivity({ companyId: link.companyId, actorUserId: input.userId, action: "federation.colleague_added", entityId: link.id, details: { agentId, remoteAgentId: remote.id } });
+    return agentId;
+  }
+
+  async function removeColleague(input: { companyId: string; agentId: string; userId: string | null }) {
+    const standIn = (await store.listStandIns(input.companyId)).find((s) => s.id === input.agentId);
+    if (!standIn) throw new FederationError(404, "Not a colleague from another Paperclip.", "not_stand_in");
+    await host.retireStandIn(standIn.id);
+    await host.logActivity({ companyId: input.companyId, actorUserId: input.userId, action: "federation.colleague_removed", entityId: standIn.linkId, details: { agentId: standIn.id } });
+  }
+
+  async function renameColleague(input: { companyId: string; agentId: string; name: string; userId: string | null }) {
+    const standIn = (await store.listStandIns(input.companyId)).find((s) => s.id === input.agentId);
+    if (!standIn) throw new FederationError(404, "Not a colleague from another Paperclip.", "not_stand_in");
+    const name = input.name.trim().slice(0, 80);
+    if (!name) throw new FederationError(422, "The name is empty.", "name_empty");
+    await host.renameStandIn(standIn.id, name);
+    await host.logActivity({ companyId: input.companyId, actorUserId: input.userId, action: "federation.colleague_renamed", entityId: standIn.linkId, details: { agentId: standIn.id, name } });
+  }
+
+  async function overview(companyId: string, projectId?: string) {
+    const links = (await store.listLinks(companyId, projectId)).filter((l) => l.status !== "removed" || l.peerStatus === "removed");
+    const since = new Date(host.now().getTime() - 24 * 60 * 60_000);
+    const standIns = await store.listStandIns(companyId);
+    const result = [];
+    for (const link of links) {
+      if (link.status === "invited" && link.inviteExpiresAt && link.inviteExpiresAt.getTime() < host.now().getTime()) continue;
+      result.push({
+        link,
+        colleagues: standIns.filter((s) => s.linkId === link.id && s.status !== "terminated"),
+        sharedAgents: await store.getAgents(companyId, link.sharedAgentIds),
+        sent24h: await store.countMessagesSince(link.id, "out", since),
+        received24h: await store.countMessagesSince(link.id, "in", since),
+        pending: (await store.pendingOutgoing(link.id, 100)).length,
+        recent: await store.recentMessages(link.id, 10),
+      });
+    }
+    return result;
+  }
+
+  // -------------------------------------------------------------- outgoing
+
+  async function standInsByIdForCompany(companyId: string) {
+    return new Map((await store.listStandIns(companyId)).map((s) => [s.id, s]));
+  }
+
+  async function noteInIssue(link: FederationLink, standIn: StandIn | undefined, issueId: string, text: string) {
+    const author = standIn ?? (await store.listStandIns(link.companyId, link.id)).find((s) => s.status !== "terminated");
+    if (!author) return;
+    await host.addComment({ companyId: link.companyId, issueId, body: text, authorAgentId: author.id });
+  }
+
+  /** A new comment: if it speaks to a colleague from another Paperclip, queue the message. */
+  async function onCommentCreated(event: { companyId: string; issueId: string; commentId: string }) {
+    const comment = await host.readComment(event.commentId);
+    if (!comment) return;
+    const standIns = await standInsByIdForCompany(event.companyId);
+    if (standIns.size === 0) return;
+    // Our own deliveries are written by stand-ins; never send them back.
+    if (comment.authorAgentId && standIns.has(comment.authorAgentId)) return;
+    const issue = await host.readIssue(event.issueId);
+    if (!issue) return;
+
+    type Target = { standIn: StandIn; conversation: FederationConversation | null };
+    const targets = new Map<string, Target>();
+    for (const standIn of standIns.values()) {
+      if (standIn.status !== "terminated" && comment.body.includes(`agent://${standIn.id}`)) targets.set(standIn.id, { standIn, conversation: null });
+    }
+    // In a conversation, the local party and people answer without a mention.
+    for (const conversation of await store.conversationsForIssue(event.companyId, issue.id)) {
+      const fromParty = !comment.authorAgentId || comment.authorAgentId === conversation.localAgentId;
+      if (!fromParty || !conversation.remoteAgentId) continue;
+      const standIn = [...standIns.values()].find((s) => s.linkId === conversation.linkId && s.remoteAgentId === conversation.remoteAgentId && s.status !== "terminated");
+      if (standIn) targets.set(standIn.id, { standIn, conversation });
+    }
+
+    for (const { standIn, conversation: known } of targets.values()) {
+      const link = await store.getLink(standIn.linkId);
+      if (!link || link.companyId !== event.companyId) continue;
+      if (link.status !== "active" || link.peerStatus === "paused" || link.peerStatus === "removed") {
+        await noteInIssue(link, standIn, issue.id, `Nicht zugestellt: Der Verbund mit ${link.name} ist ${link.status === "removed" || link.peerStatus === "removed" ? "getrennt" : "pausiert"}.`);
+        continue;
+      }
+      const fromPerson = !comment.authorAgentId;
+      const localAgentId = comment.authorAgentId ?? known?.localAgentId ?? issue.assigneeAgentId;
+      if (!fromPerson && !link.sharedAgentIds.includes(comment.authorAgentId!)) {
+        await noteInIssue(link, standIn, issue.id, `Nicht zugestellt: Dieser Agent ist für ${link.name} nicht freigegeben. Freigeben im Projekt unter Verbund.`);
+        continue;
+      }
+      if (!localAgentId || !link.sharedAgentIds.includes(localAgentId)) {
+        await noteInIssue(link, standIn, issue.id, `Nicht zugestellt: Für dieses Gespräch ist kein freigegebener Agent zuständig.`);
+        continue;
+      }
+      const since = new Date(host.now().getTime() - 60 * 60_000);
+      if ((await store.countMessagesSince(link.id, "out", since)) >= FEDERATION_MAX_MESSAGES_PER_HOUR) {
+        await store.updateLink(link.id, { status: "paused", lastError: "rate_limit" });
+        await queue(link, { kind: "status", body: { text: "paused" } });
+        await noteInIssue(link, standIn, issue.id, `Verbund mit ${link.name} pausiert: mehr als ${FEDERATION_MAX_MESSAGES_PER_HOUR} Nachrichten in einer Stunde. Im Projekt unter Verbund fortsetzen.`);
+        continue;
+      }
+
+      let conversation = known ?? (await store.findConversationByIssue(link.id, issue.id));
+      if (conversation && conversation.remoteAgentId !== standIn.remoteAgentId) conversation = null;
+      if (!conversation) {
+        conversation = await store.createConversation({
+          id: randomUUID(),
+          companyId: link.companyId,
+          linkId: link.id,
+          issueId: issue.id,
+          localAgentId,
+          remoteAgentId: standIn.remoteAgentId,
+          hops: 0,
+        });
+      }
+      if (conversation.pausedAt && !fromPerson) continue;
+      const step = nextHop({ current: conversation.hops, fromPerson });
+      if (step.pause) {
+        await store.updateConversation(conversation.id, { hops: step.hops, pausedAt: host.now() });
+        await queue(link, { kind: "pause", conversationId: conversation.id, hop: step.hops, fromAgentId: localAgentId, toAgentId: standIn.remoteAgentId });
+        await noteInIssue(link, standIn, issue.id, PAUSE_NOTE(FEDERATION_MAX_HOPS));
+        continue;
+      }
+      await store.updateConversation(conversation.id, { hops: step.hops, pausedAt: null });
+
+      const files = [];
+      let total = 0;
+      for (const attachmentId of comment.attachmentIds) {
+        const file = await host.readAttachment(link.companyId, attachmentId);
+        if (!file || file.bytes.length > FEDERATION_MAX_ATTACHMENT_BYTES || total + file.bytes.length > FEDERATION_MAX_MESSAGE_BYTES) continue;
+        total += file.bytes.length;
+        files.push({ attachmentId, name: file.name, contentType: file.contentType, byteSize: file.bytes.length });
+      }
+      const author = comment.authorAgentId ? (await store.getAgents(link.companyId, [comment.authorAgentId]))[0] : null;
+      await queue(link, {
+        kind: "message",
+        conversationId: conversation.id,
+        hop: step.hops,
+        fromAgentId: localAgentId,
+        toAgentId: standIn.remoteAgentId,
+        body: {
+          text: prepareOutgoingText(comment.body),
+          issueTitle: issue.title,
+          issueIdentifier: issue.identifier,
+          attachments: files,
+          fromName: fromPerson ? "Mensch" : author?.name,
+        },
+      });
+    }
+  }
+
+  async function toWire(link: FederationLink, message: FederationMessage): Promise<WireMessage> {
+    const files = [];
+    for (const meta of message.body.attachments ?? []) {
+      if (!meta.attachmentId) continue;
+      const file = await host.readAttachment(link.companyId, meta.attachmentId);
+      if (file) files.push({ name: file.name, contentType: file.contentType, data: file.bytes.toString("base64") });
+    }
+    const body = { ...message.body, attachments: (message.body.attachments ?? []).map(({ attachmentId: _drop, ...rest }) => rest) };
+    return { id: message.id, kind: message.kind, conversationId: message.conversationId, hop: message.hop, fromAgentId: message.fromAgentId, toAgentId: message.toAgentId, body, files };
+  }
+
+  /** Sends due messages of a link. Returns false when the other side was not reached. */
+  async function deliver(linkId: string): Promise<boolean> {
+    const link = await store.getLink(linkId);
+    if (!link || !link.peerUrl || !link.peerLinkId) return true;
+    const due = await store.dueOutgoing(link.id, host.now(), 20);
+    if (due.length === 0) return true;
+    if (link.status === "removed" && !due.every((m) => m.kind === "unlink")) {
+      await store.markDelivered(due.filter((m) => m.kind !== "unlink").map((m) => m.id), host.now());
+    }
+    const sendable = link.status === "removed" ? due.filter((m) => m.kind === "unlink") : due;
+    if (sendable.length === 0) return true;
+    const wire = [];
+    for (const message of sendable) wire.push(await toWire(link, message));
+    const body = JSON.stringify({ messages: wire });
+    const headers = signRequest({ privateKey: host.unseal(link.localPrivateKeySealed), linkId: link.peerLinkId, body, now: host.now() });
+    try {
+      const response = await host.post(`${link.peerUrl}/api/federation/v1/exchange`, body, headers);
+      if (response.status !== 200) throw new Error(`status ${response.status}: ${JSON.stringify(response.json).slice(0, 200)}`);
+      const result = response.json as { accepted?: string[]; messages?: WireMessage[] };
+      const accepted = new Set(result.accepted ?? []);
+      await store.markDelivered(sendable.filter((m) => accepted.has(m.id)).map((m) => m.id), host.now());
+      const refused = sendable.filter((m) => !accepted.has(m.id));
+      if (refused.length > 0) await store.markRetry(refused.map((m) => m.id), "refused by peer", new Date(host.now().getTime() + retryDelayMs(Math.max(...refused.map((m) => m.attempts)) + 1)));
+      await store.updateLink(link.id, { lastContactAt: host.now(), lastError: null });
+      for (const message of result.messages ?? []) await receive(link, message);
+      return true;
+    } catch (error) {
+      const attempts = Math.max(...sendable.map((m) => m.attempts)) + 1;
+      const reason = error instanceof Error ? error.message : String(error);
+      await store.markRetry(sendable.map((m) => m.id), reason, new Date(host.now().getTime() + retryDelayMs(attempts)));
+      await store.updateLink(link.id, { lastError: reason.slice(0, 300) });
+      host.log("warn", "federation delivery failed", { linkId: link.id, attempts, reason });
+      return false;
+    }
+  }
+
+  // -------------------------------------------------------------- incoming
+
+  async function standInFor(link: FederationLink, remoteAgentId: string, fallbackName: string | undefined) {
+    const existing = (await store.listStandIns(link.companyId, link.id)).find((s) => s.remoteAgentId === remoteAgentId && s.status !== "terminated");
+    if (existing) return existing;
+    const remote = link.peerAgents.find((a) => a.id === remoteAgentId);
+    // Whoever speaks to us joins the team, so the answer has someone to go to.
+    const id = await host.hireStandIn({
+      companyId: link.companyId,
+      name: standInName(link.shortCode, remote?.name ?? fallbackName ?? "Agent"),
+      title: `Extern · ${link.name}`,
+      linkId: link.id,
+      remoteAgentId,
+      remoteName: remote?.name ?? fallbackName ?? "Agent",
+      icon: remote?.icon ?? null,
+    });
+    return (await store.listStandIns(link.companyId, link.id)).find((s) => s.id === id)!;
+  }
+
+  async function receive(link: FederationLink, message: WireMessage) {
+    const fresh = await store.insertMessage({
+      id: message.id,
+      companyId: link.companyId,
+      linkId: link.id,
+      direction: "in",
+      kind: message.kind,
+      conversationId: message.conversationId,
+      hop: Number(message.hop) || 0,
+      fromAgentId: message.fromAgentId,
+      toAgentId: message.toAgentId,
+      body: { ...message.body, attachments: (message.body?.attachments ?? []).map((a) => ({ name: a.name, contentType: a.contentType, byteSize: a.byteSize })) },
+      status: "received",
+    });
+    if (!fresh) return;
+    const current = (await store.getLink(link.id)) ?? link;
+
+    if (message.kind === "roster") {
+      await store.updateLink(link.id, { peerAgents: Array.isArray(message.body?.agents) ? message.body.agents : [] });
+      return;
+    }
+    if (message.kind === "status") {
+      await store.updateLink(link.id, { peerStatus: message.body?.text === "paused" ? "paused" : null });
+      return;
+    }
+    if (message.kind === "unlink") {
+      await store.updateLink(link.id, { peerStatus: "removed", status: "removed" });
+      return;
+    }
+    if (!message.conversationId || !message.fromAgentId || !message.toAgentId) return;
+    if (current.status !== "active") return;
+
+    if (message.kind === "pause") {
+      const conversation = await store.getConversation(message.conversationId);
+      if (!conversation?.issueId) return;
+      await store.updateConversation(conversation.id, { hops: message.hop, pausedAt: host.now() });
+      const standIn = await standInFor(current, message.fromAgentId, message.body?.fromName);
+      await noteInIssue(current, standIn, conversation.issueId, PAUSE_NOTE(FEDERATION_MAX_HOPS));
+      return;
+    }
+
+    // A message: only to agents this side shares.
+    if (!current.sharedAgentIds.includes(message.toAgentId)) {
+      host.log("warn", "federation message to an agent that is not shared", { linkId: link.id, toAgentId: message.toAgentId });
+      return;
+    }
+    const standIn = await standInFor(current, message.fromAgentId, message.body?.fromName);
+    let conversation = await store.getConversation(message.conversationId);
+    if (conversation && conversation.linkId !== current.id) return;
+    if (!conversation || !conversation.issueId) {
+      const title = message.body?.issueTitle ? `${current.shortCode} · ${message.body.issueTitle}` : `${current.shortCode} · Gespräch`;
+      const issue = await host.createIssue({
+        companyId: current.companyId,
+        projectId: current.projectId,
+        title: title.slice(0, 200),
+        description: [
+          `Gespräch mit ${standIn.name} aus dem Paperclip von ${current.name}.`,
+          message.body?.issueIdentifier ? `Dort geht es um ${message.body.issueIdentifier}.` : "",
+          "Antworten in dieser Aufgabe gehen an die andere Seite zurück.",
+        ].filter(Boolean).join(" "),
+        assigneeAgentId: message.toAgentId,
+        createdByAgentId: standIn.id,
+      });
+      conversation = conversation
+        ? { ...conversation, issueId: issue.id }
+        : await store.createConversation({
+            id: message.conversationId,
+            companyId: current.companyId,
+            linkId: current.id,
+            issueId: issue.id,
+            localAgentId: message.toAgentId,
+            remoteAgentId: message.fromAgentId,
+            hops: message.hop,
+          });
+      if (conversation.issueId !== issue.id) await store.updateConversation(conversation.id, { issueId: issue.id });
+    }
+    await store.updateConversation(conversation.id, { hops: message.hop, pausedAt: null });
+
+    const attachmentIds: string[] = [];
+    const lines: string[] = [];
+    for (const file of message.files ?? []) {
+      const bytes = Buffer.from(file.data, "base64");
+      if (bytes.length > FEDERATION_MAX_ATTACHMENT_BYTES) continue;
+      const id = await host.storeAttachment({ companyId: current.companyId, issueId: conversation.issueId!, file: { name: file.name, contentType: file.contentType, bytes }, agentId: standIn.id });
+      attachmentIds.push(id);
+      lines.push(isImage(file.contentType) ? `![${file.name}](/api/attachments/${id}/content)` : `[${file.name}](/api/attachments/${id}/content)`);
+    }
+    const prefix = message.body?.fromName === "Mensch" ? "**Ein Mensch auf der anderen Seite schreibt:**\n\n" : "";
+    const text = `${prefix}${message.body?.text ?? ""}${lines.length ? `\n\n${lines.join("\n")}` : ""}`.trim();
+    const comment = await host.addComment({ companyId: current.companyId, issueId: conversation.issueId!, body: text || "(leere Nachricht)", authorAgentId: standIn.id, attachmentIds });
+    await host.wakeAgent({ companyId: current.companyId, agentId: message.toAgentId, issueId: conversation.issueId!, commentId: comment.id });
+  }
+
+  /** The other side sends us messages (signed); we answer with what we owe it when it cannot be reached. */
+  async function handleExchange(headers: Record<string, unknown>, rawBody: string) {
+    const linkId = readLinkHeader(headers);
+    const link = linkId ? await store.getLink(linkId) : null;
+    if (!link || !link.peerPublicKey) throw new FederationError(404, "Unknown link", "link_unknown");
+    const check = verifyRequest({ publicKey: link.peerPublicKey, headers, body: rawBody, now: host.now() });
+    if (!check.ok) throw new FederationError(401, `Signature check failed (${check.reason})`, "signature_invalid");
+    if (link.status === "removed" && link.peerStatus !== "removed") throw new FederationError(410, "This link was removed.", "link_removed");
+    let parsed: { messages?: WireMessage[] };
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      throw new FederationError(400, "Invalid JSON", "invalid_json");
+    }
+    const accepted: string[] = [];
+    for (const message of (parsed.messages ?? []).slice(0, 50)) {
+      if (!message?.id || typeof message.id !== "string") continue;
+      await receive(link, message);
+      accepted.push(message.id);
+    }
+    await store.updateLink(link.id, { lastContactAt: host.now() });
+    let back: WireMessage[] = [];
+    if (link.reachability === "pull") {
+      const owed = await store.pendingOutgoing(link.id, 20);
+      back = await Promise.all(owed.map((m) => toWire(link, m)));
+      await store.markDelivered(owed.map((m) => m.id), host.now());
+    }
+    return { accepted, messages: back };
+  }
+
+  /** Worker entry: delivers every link with due messages. */
+  async function deliverDue(signal?: AbortSignal) {
+    const now = host.now().getTime();
+    for (const pending of await store.pendingLinks()) {
+      if (signal?.aborted) return;
+      if (pending.nextAttemptAt && pending.nextAttemptAt.getTime() > now) continue;
+      await deliver(pending.linkId);
+    }
+  }
+
+  async function nextDueAt(): Promise<number | null> {
+    const pending = await store.pendingLinks();
+    if (pending.length === 0) return null;
+    return Math.min(...pending.map((p) => p.nextAttemptAt?.getTime() ?? 0));
+  }
+
+  return {
+    createInvite,
+    redeemInvite,
+    handlePair,
+    updateLink,
+    removeLink,
+    addColleague,
+    removeColleague,
+    renameColleague,
+    overview,
+    onCommentCreated,
+    deliver,
+    deliverDue,
+    nextDueAt,
+    handleExchange,
+  };
+}
+
+export type FederationUseCases = ReturnType<typeof createFederationUseCases>;

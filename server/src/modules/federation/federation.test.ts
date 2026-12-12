@@ -1,17 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { generateKeyPair, signRequest, verifyRequest } from "./application/signing.js";
 import {
   FEDERATION_MAX_HOPS,
   decodeInvite,
   deriveShortCode,
   encodeInvite,
-  generateKeyPair,
   isAllowedPeerUrl,
   nextHop,
   prepareOutgoingText,
-  signRequest,
   standInName,
-  verifyRequest,
-} from "./federation.js";
+} from "./domain/federation.js";
 
 describe("federation keys and signatures", () => {
   it("verifies a signed request and rejects tampering, other keys and old timestamps", () => {

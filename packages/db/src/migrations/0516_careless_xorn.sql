@@ -3,6 +3,8 @@ CREATE TABLE "federation_conversations" (
 	"company_id" uuid NOT NULL,
 	"link_id" uuid NOT NULL,
 	"issue_id" uuid,
+	"local_agent_id" uuid,
+	"remote_agent_id" uuid,
 	"hops" integer DEFAULT 0 NOT NULL,
 	"paused_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,

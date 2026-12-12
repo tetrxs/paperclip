@@ -1,5 +1,5 @@
 {
-  "id": "b68e3365-a842-435f-80e8-7bcef70dd6b4",
+  "id": "20edfe54-ae12-449c-8f15-05677c4587ee",
   "prevId": "2fb93cbc-ef31-4d82-ba94-cbe78eabc6ce",
   "version": "7",
   "dialect": "postgresql",
@@ -33868,6 +33868,18 @@
         },
         "issue_id": {
           "name": "issue_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "local_agent_id": {
+          "name": "local_agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "remote_agent_id": {
+          "name": "remote_agent_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false

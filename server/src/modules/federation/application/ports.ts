@@ -1,0 +1,171 @@
+import type { FederationMessageBody, FederationPeerAgent } from "../domain/federation.js";
+
+export type LinkStatus = "invited" | "active" | "paused" | "removed";
+
+export interface FederationLink {
+  id: string;
+  companyId: string;
+  projectId: string;
+  name: string;
+  shortCode: string;
+  status: LinkStatus;
+  peerStatus: string | null;
+  selfUrl: string;
+  peerUrl: string | null;
+  peerLinkId: string | null;
+  peerCompanyName: string | null;
+  peerProjectName: string | null;
+  localPublicKey: string;
+  localPrivateKeySealed: string;
+  peerPublicKey: string | null;
+  inviteSecretHash: string | null;
+  inviteExpiresAt: Date | null;
+  sharedAgentIds: string[];
+  peerAgents: FederationPeerAgent[];
+  reachability: string;
+  lastContactAt: Date | null;
+  lastError: string | null;
+  createdByUserId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type MessageKind = "message" | "roster" | "pause" | "unlink" | "status";
+
+export interface FederationMessage {
+  id: string;
+  companyId: string;
+  linkId: string;
+  direction: "out" | "in";
+  kind: MessageKind;
+  conversationId: string | null;
+  hop: number;
+  fromAgentId: string | null;
+  toAgentId: string | null;
+  body: FederationMessageBody;
+  status: string;
+  attempts: number;
+  nextAttemptAt: Date | null;
+  lastError: string | null;
+  createdAt: Date;
+  deliveredAt: Date | null;
+}
+
+export interface FederationConversation {
+  id: string;
+  companyId: string;
+  linkId: string;
+  issueId: string | null;
+  localAgentId: string | null;
+  remoteAgentId: string | null;
+  hops: number;
+  pausedAt: Date | null;
+}
+
+/** A local agent that stands in for an agent of the other server. */
+export interface StandIn {
+  id: string;
+  companyId: string;
+  name: string;
+  status: string;
+  linkId: string;
+  remoteAgentId: string;
+}
+
+export interface LocalAgent {
+  id: string;
+  companyId: string;
+  name: string;
+  title: string | null;
+  role: string;
+  icon: string | null;
+  status: string;
+  adapterType: string;
+}
+
+export interface FederationStore {
+  createLink(row: Omit<FederationLink, "createdAt" | "updatedAt" | "lastContactAt" | "lastError" | "peerStatus"> & Partial<Pick<FederationLink, "lastContactAt">>): Promise<FederationLink>;
+  getLink(id: string): Promise<FederationLink | null>;
+  getLinkByInviteHash(hash: string): Promise<FederationLink | null>;
+  listLinks(companyId: string, projectId?: string): Promise<FederationLink[]>;
+  updateLink(id: string, patch: Partial<FederationLink>): Promise<FederationLink | null>;
+
+  getConversation(id: string): Promise<FederationConversation | null>;
+  findConversationByIssue(linkId: string, issueId: string): Promise<FederationConversation | null>;
+  /** Conversations of this company whose issue is the given one, any link. */
+  conversationsForIssue(companyId: string, issueId: string): Promise<FederationConversation[]>;
+  createConversation(row: Omit<FederationConversation, "pausedAt"> & { pausedAt?: Date | null }): Promise<FederationConversation>;
+  updateConversation(id: string, patch: Partial<Pick<FederationConversation, "issueId" | "hops" | "pausedAt">>): Promise<void>;
+
+  /** False when a message with this id is already stored (replay). */
+  insertMessage(row: Omit<FederationMessage, "createdAt" | "deliveredAt" | "attempts" | "nextAttemptAt" | "lastError"> & { nextAttemptAt?: Date | null }): Promise<boolean>;
+  dueOutgoing(linkId: string, now: Date, limit: number): Promise<FederationMessage[]>;
+  /** Pending outgoing messages for the link, due or not (for piggyback replies). */
+  pendingOutgoing(linkId: string, limit: number): Promise<FederationMessage[]>;
+  markDelivered(ids: string[], now: Date): Promise<void>;
+  markRetry(ids: string[], error: string, nextAttemptAt: Date): Promise<void>;
+  countMessagesSince(linkId: string, direction: "out" | "in", since: Date): Promise<number>;
+  recentMessages(linkId: string, limit: number): Promise<FederationMessage[]>;
+  /** Link ids with pending outgoing messages, with the earliest due time. */
+  pendingLinks(): Promise<Array<{ linkId: string; nextAttemptAt: Date | null }>>;
+
+  listStandIns(companyId: string, linkId?: string): Promise<StandIn[]>;
+  getAgents(companyId: string, ids: string[]): Promise<LocalAgent[]>;
+  listCompanyAgents(companyId: string): Promise<LocalAgent[]>;
+  companyName(companyId: string): Promise<string>;
+  project(projectId: string): Promise<{ id: string; companyId: string; name: string } | null>;
+}
+
+export interface IssueSnapshot {
+  id: string;
+  companyId: string;
+  projectId: string | null;
+  identifier: string | null;
+  title: string;
+  status: string;
+  assigneeAgentId: string | null;
+}
+
+export interface CommentSnapshot {
+  id: string;
+  issueId: string;
+  body: string;
+  authorAgentId: string | null;
+  authorUserId: string | null;
+  attachmentIds: string[];
+}
+
+export interface AttachmentFile {
+  name: string;
+  contentType: string;
+  bytes: Buffer;
+}
+
+/** What the module needs from the rest of the server. `app.ts` passes the real services. */
+export interface FederationHost {
+  now(): Date;
+  /** HTTP POST of a JSON body; returns status and parsed JSON. */
+  post(url: string, body: string, headers: Record<string, string>): Promise<{ status: number; json: unknown }>;
+  seal(secret: string): string;
+  unseal(sealed: string): string;
+
+  readIssue(issueId: string): Promise<IssueSnapshot | null>;
+  readComment(commentId: string): Promise<CommentSnapshot | null>;
+  createIssue(input: { companyId: string; projectId: string; title: string; description: string; assigneeAgentId: string | null; createdByAgentId: string }): Promise<IssueSnapshot>;
+  /** Writes a comment as the stand-in and publishes `issue.comment_added`. */
+  addComment(input: { companyId: string; issueId: string; body: string; authorAgentId: string; attachmentIds?: string[] }): Promise<{ id: string }>;
+  /** Wakes an agent to read a new comment in an issue. */
+  wakeAgent(input: { companyId: string; agentId: string; issueId: string; commentId: string }): Promise<void>;
+  readAttachment(companyId: string, attachmentId: string): Promise<AttachmentFile | null>;
+  storeAttachment(input: { companyId: string; issueId: string; file: AttachmentFile; agentId: string }): Promise<string>;
+
+  hireStandIn(input: { companyId: string; name: string; title: string; linkId: string; remoteAgentId: string; remoteName: string; icon: string | null }): Promise<string>;
+  renameStandIn(agentId: string, name: string): Promise<void>;
+  retireStandIn(agentId: string): Promise<void>;
+
+  /** Activity log for mutations made by people through the routes. */
+  logActivity(input: { companyId: string; actorUserId: string | null; action: string; entityId: string; details: Record<string, unknown> }): Promise<void>;
+  /** Tells the delivery worker that the link has messages to send. */
+  notifyOutbox(linkId: string): void;
+  log(level: "info" | "warn", message: string, fields: Record<string, unknown>): void;
+}
