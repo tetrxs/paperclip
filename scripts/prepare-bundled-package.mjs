@@ -374,6 +374,67 @@ export function applyBundledDependencyPatches(destinationDir, bundledDependencie
   }
 }
 
+// A `files` entry that only a lifecycle script produces (server's `ui-dist`, made by its
+// `prepack`) is missing when a caller stages the package without `npm pack` lifecycle
+// hooks, as `paperclipai install --repo` does. Run the entry's `prepare:<entry>` script
+// for it, reusing build output that already exists.
+export function prepareMissingPackageFiles(sourceDir, { run = runPackageScript } = {}) {
+  const pkg = JSON.parse(readFileSync(resolve(sourceDir, "package.json"), "utf8"));
+  const prepared = [];
+  for (const entry of pkg.files ?? []) {
+    const script = `prepare:${entry}`;
+    if (existsSync(resolve(sourceDir, entry)) || !pkg.scripts?.[script]) continue;
+    run(script, sourceDir);
+    prepared.push(entry);
+  }
+  return prepared;
+}
+
+function runPackageScript(script, cwd) {
+  execFileSync("pnpm", ["run", script], {
+    cwd,
+    stdio: "inherit",
+    env: { ...process.env, PAPERCLIP_RELEASE_REUSE_UI_DIST: process.env.PAPERCLIP_RELEASE_REUSE_UI_DIST ?? "1" },
+  });
+}
+
+// The staged copy is already built and holds every `files` entry. Its pack lifecycle
+// scripts reach into the repo (`../scripts/...`) and fail when a caller packs the
+// staged directory without `--ignore-scripts`, as `paperclipai install --repo` does.
+export function stripPackLifecycleScripts(destinationDir) {
+  const manifestPath = resolve(destinationDir, "package.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  if (!manifest.scripts) return;
+  for (const name of ["prepack", "postpack", "prepare"]) delete manifest.scripts[name];
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+// materializePublishManifest writes the dependent's own version for `workspace:` ranges,
+// which holds only when release.sh has given every package the same version. A git
+// install keeps the repo's versions, so pin each such dependency of the staged copy to
+// the version its workspace package really has.
+export function pinWorkspaceDependencyVersions(sourceDir, destinationDir, { sourceRoot = repoRoot } = {}) {
+  const sourcePackage = JSON.parse(readFileSync(resolve(sourceDir, "package.json"), "utf8"));
+  const releasePackages = JSON.parse(readFileSync(resolve(sourceRoot, "scripts/release-package-manifest.json"), "utf8"));
+  const versions = new Map();
+  for (const { name, dir } of releasePackages) {
+    const manifestPath = resolve(sourceRoot, dir, "package.json");
+    if (existsSync(manifestPath)) versions.set(name, JSON.parse(readFileSync(manifestPath, "utf8")).version);
+  }
+  const manifestPath = resolve(destinationDir, "package.json");
+  const staged = JSON.parse(readFileSync(manifestPath, "utf8"));
+  for (const section of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+    for (const [name, specifier] of Object.entries(sourcePackage[section] ?? {})) {
+      if (typeof specifier !== "string" || !specifier.startsWith("workspace:")) continue;
+      if (!staged[section]?.[name] || !versions.has(name)) continue;
+      const range = specifier.slice("workspace:".length);
+      const prefix = range === "^" || range === "~" ? range : "";
+      staged[section][name] = `${prefix}${versions.get(name)}`;
+    }
+  }
+  writeFileSync(manifestPath, `${JSON.stringify(staged, null, 2)}\n`);
+}
+
 export function prepareBundledPackage(sourceDir, destinationDir, { sourceRoot = repoRoot } = {}) {
   const sourcePackagePath = resolve(sourceDir, "package.json");
   const sourcePackage = JSON.parse(readFileSync(sourcePackagePath, "utf8"));
@@ -463,5 +524,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error("Usage: prepare-bundled-package.mjs <source-dir> <destination-dir>");
     process.exit(1);
   }
+  prepareMissingPackageFiles(resolve(sourceDir));
   prepareBundledPackage(resolve(sourceDir), resolve(destinationDir));
+  stripPackLifecycleScripts(resolve(destinationDir));
+  pinWorkspaceDependencyVersions(resolve(sourceDir), resolve(destinationDir));
 }
