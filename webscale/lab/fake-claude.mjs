@@ -205,9 +205,19 @@ async function runSteps(steps, issue, scope = "main") {
       await sleep(Number(step.delayMs ?? 150));
       toolUse(step.tool, step.input ?? {}, step.output ?? "ok", step.isError);
     }
+    // With a comment, the file is uploaded first and linked in it, as agents do.
+    let attachmentLink = "";
+    if (step.attachment && step.comment && !step.status && !step.handoff) {
+      const res = await uploadAttachment(issue, step.attachment);
+      const id = (await res.json().catch(() => null))?.id;
+      const name = step.attachment.name ?? step.attachment.file ?? "file";
+      if (id) attachmentLink = `\n\n${String(step.attachment.contentType ?? "").startsWith("image/") ? "!" : ""}[${name}](/api/attachments/${id}/content)`;
+    }
     if (step.comment && !step.status && !step.handoff) {
       const mentioned = step.mention ? await agentIdByName(step.mention) : null;
-      const body = mentioned ? `[@${step.mention}](agent://${mentioned}) ${step.comment}` : step.comment;
+      // `"forward": {...}` adds a `lab:` line for the agent that reads this comment (G3 partner runs).
+      const forward = step.forward ? `\n\nlab: ${JSON.stringify(step.forward)}` : "";
+      const body = (mentioned ? `[@${step.mention}](agent://${mentioned}) ${step.comment}` : step.comment) + attachmentLink + forward;
       await apiTool("POST", `/issues/${issue.id}/comments`, { body, ...(step.messageKind ? { messageKind: step.messageKind } : {}) });
     }
     if (step.subtasks) {
@@ -259,7 +269,7 @@ async function runSteps(steps, issue, scope = "main") {
       const d = step.document;
       await apiTool("PUT", `/issues/${issue.id}/documents/${d.key}`, { title: d.title ?? d.key, format: "markdown", body: d.body ?? "" });
     }
-    if (step.attachment) {
+    if (step.attachment && !attachmentLink) {
       await uploadAttachment(issue, step.attachment);
     }
     if (step.workProduct) {
@@ -415,7 +425,17 @@ async function main() {
   });
   toolUse("Bash", { command: `curl -X POST $PAPERCLIP_API_URL/api/issues/${issue.identifier ?? issueId}/checkout` }, `HTTP ${checkout.status}`, !checkout.ok);
   if (!checkout.ok && checkout.status === 409) return finish(false);
-  await runSteps(parseDirective(issue.description, myName), issue);
+  // A task made by the server (G3 partner conversation) carries no directive in
+  // its description; the newest comment with a `lab:` line stands in for it.
+  let directiveSource = issue.description;
+  if (!parseSpec(directiveSource)) {
+    const res = await call("GET", `/issues/${issue.id}/comments`);
+    const list = Array.isArray(res.json) ? res.json : res.json?.items ?? res.json?.comments ?? [];
+    const withDirective = list.filter((c) => c.authorAgentId !== me.json?.id && parseSpec(c.body))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    if (withDirective) directiveSource = withDirective.body;
+  }
+  await runSteps(parseDirective(directiveSource, myName), issue);
   return finish(false);
 }
 
