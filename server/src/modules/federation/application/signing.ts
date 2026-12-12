@@ -39,6 +39,12 @@ export function signRequest(input: { privateKey: string; linkId: string; body: s
 
 export type VerifyResult = { ok: true; linkId: string } | { ok: false; reason: "missing" | "stale" | "signature" };
 
+/** Cheap check before reading a body: a link id and a timestamp within the allowed skew. */
+export function looksFresh(headers: Record<string, unknown>, now: Date) {
+  const time = Number(headers[FEDERATION_HEADER_TIME]);
+  return readLinkHeader(headers) !== null && Number.isFinite(time) && Math.abs(now.getTime() - time) <= FEDERATION_MAX_CLOCK_SKEW_MS;
+}
+
 export function readLinkHeader(headers: Record<string, unknown>) {
   const value = headers[FEDERATION_HEADER_LINK];
   return typeof value === "string" && value.length > 0 ? value : null;

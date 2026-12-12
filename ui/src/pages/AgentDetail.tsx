@@ -1,4 +1,5 @@
 import { companyProjectsQuery } from "@/lib/company-projects-query";
+import { PartnerAgentBadge } from "../components/PartnerAgentBadge";
 import { describeError } from "../api/errors";
 import { useSelectedHeartbeatRun } from "../hooks/useSelectedHeartbeatRun";
 import { grokBotApi } from "@/api/grokBot";
@@ -874,6 +875,7 @@ export function AgentDetail() {
               onSave={(name) => saveHeaderField({ name })}
             />
             <PrimaryAgentCrownButton agent={agent} />
+            <PartnerAgentBadge agent={agent} />
           </div>
           <div className="mt-1 flex min-w-0 items-center gap-2 text-sm leading-5 text-muted-foreground">
             <Link

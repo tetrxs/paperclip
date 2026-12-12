@@ -175,7 +175,7 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     const asked = await comment(task!.id, `[@LAB · Paul](agent://${paulHere}) Hallo`, { agentId: a.devId });
     await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: asked.id });
     const notes = await commentsOf(task!.id);
-    expect(notes.at(-1)!.body).toMatch(/^Nicht zugestellt: Dieser Agent ist für Labor nicht freigegeben/);
+    expect(notes.at(-1)!.body).toMatch(/^Not delivered: this agent is not shared with Labor/);
     expect(await db.select().from(federationMessages).where(eq(federationMessages.kind, "message"))).toHaveLength(0);
   });
 
@@ -197,17 +197,17 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     }
     const hereNotes = (await commentsOf(task!.id)).map((c) => c.body);
     const thereNotes = (await commentsOf(there!.id)).map((c) => c.body);
-    expect(hereNotes.at(-1)).toMatch(/^Verbund pausiert: 6 Wechsel/);
-    expect(thereNotes.at(-1)).toMatch(/^Verbund pausiert: 6 Wechsel/);
+    expect(hereNotes.at(-1)).toMatch(/^Partner conversation paused: 6 turns/);
+    expect(thereNotes.at(-1)).toMatch(/^Partner conversation paused: 6 turns/);
     // Agents stay quiet now; a person goes through.
     last = await comment(task!.id, "Weiter, bitte", { agentId: a.ceoId });
     await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: last.id });
     await a.fed.deliverDue();
-    expect((await commentsOf(there!.id)).at(-1)!.body).toMatch(/^Verbund pausiert/);
+    expect((await commentsOf(there!.id)).at(-1)!.body).toMatch(/^Partner conversation paused/);
     last = await comment(task!.id, "Macht weiter.", { userId: "vincent" });
     await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: last.id });
     await a.fed.deliverDue();
-    expect((await commentsOf(there!.id)).at(-1)!.body).toBe("**Ein Mensch auf der anderen Seite schreibt:**\n\nMacht weiter.");
+    expect((await commentsOf(there!.id)).at(-1)!.body).toBe("**A person on the other side writes:**\n\nMacht weiter.");
   });
 
   it("holds messages while the other side is paused and delivers them after resume", async () => {

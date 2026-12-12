@@ -1553,6 +1553,19 @@ async function startServerWithDatabaseTeardown(
     run: signal => caseHandoffDeliveries.sweepPending(signal),
     hasPending: () => caseHandoffDeliveries.hasPending(),
   });
+  // Federation outbox: woken when a message is queued, retried with backoff
+  // (10 s doubling to 10 min) through the shared scheduler. No idle polling.
+  const federation = app.locals.federation as import("./modules/federation/index.js").FederationUseCases;
+  let federationNextDue: number | null = null;
+  deliveryWork.register(DELIVERY_QUEUES.federation, {
+    retryMs: 10_000,
+    run: signal => federation.deliverDue(signal),
+    hasPending: async () => {
+      federationNextDue = await federation.nextDueAt();
+      return federationNextDue !== null && federationNextDue <= Date.now();
+    },
+    nextRunAt: () => federationNextDue,
+  });
   let unregisterTerminalWorkspaceProbe: (() => void) | undefined;
   let unsubscribeNativeResponsePresentation: (() => void) | undefined;
   let unsubscribeNativeWorkspaceFinalization: (() => void) | undefined;

@@ -16,6 +16,7 @@ import {
   Sparkles,
   Terminal,
   Cpu,
+  Globe,
 } from "lucide-react";
 import { OpenCodeLogoIcon } from "@/components/OpenCodeLogoIcon";
 import { pendingAgentSetupDisplayAdapter } from "@/lib/agent-setup-choice";
@@ -170,6 +171,12 @@ const adapterDisplayMap: Record<string, AdapterDisplayInfo> = {
     description: "Internal HTTP adapter",
     icon: Cpu,
     comingSoon: true,
+  },
+  federated: {
+    label: "Partner Paperclip",
+    description: "Agent of a linked Paperclip; its messages travel through the project's partner link",
+    icon: Globe,
+    hideFromVisualSelection: true,
   },
 };
 

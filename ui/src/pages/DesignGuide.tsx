@@ -167,6 +167,7 @@ import {
 import { AgentCapsule, AGENT_GRADIENT_COUNT } from "@/components/AgentCapsule";
 import { AgentRunCard } from "@/components/ActiveAgentsPanel";
 import { StatusBadge, IssueStatusBadge } from "@/components/StatusBadge";
+import { PartnerAgentBadge } from "@/components/PartnerAgentBadge";
 import { StatusIcon } from "@/components/StatusIcon";
 import { EnforcementBanner } from "@/components/EnforcementBanner";
 import { ActionCard, ActionCardMobile, BindingsTable } from "@/components/actions/ActionCard";
@@ -1549,6 +1550,15 @@ export function DesignGuide() {
       {/* ============================================================ */}
       {/*  IDENTITY                                                     */}
       {/* ============================================================ */}
+      <Section title="Partner agent badge">
+        <SubSection title="Agent of a linked Paperclip">
+          <div className="flex items-center gap-2">
+            <span className="text-sm">LAB · Paul</span>
+            <PartnerAgentBadge agent={{ adapterType: "federated", adapterConfig: { remoteName: "Paul" } }} />
+          </div>
+        </SubSection>
+      </Section>
+
       <Section title="Agent personas">
         <SubSection title="Stable palette identities">
           <div className="flex flex-wrap gap-3">{AGENT_PALETTE_IDS.map(palette => <AgentAvatar key={palette} appearance={appearanceForPalette(palette)} size={48} label={palette} />)}</div>

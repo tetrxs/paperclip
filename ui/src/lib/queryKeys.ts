@@ -732,6 +732,7 @@ export const queryKeys = {
   dashboard: (companyId: string) => ["dashboard", companyId] as const,
   attention: (companyId: string) => ["attention", companyId] as const,
   agentUpdates: (companyId: string) => ["agent-updates", companyId] as const,
+  federation: (companyId: string, projectId?: string) => ["federation", companyId, projectId ?? "all"] as const,
   decisions: {
     list: (companyId: string, status?: string) =>
       ["decisions", companyId, status ?? "__all-statuses__"] as const,
