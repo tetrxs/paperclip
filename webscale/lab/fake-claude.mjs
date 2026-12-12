@@ -58,6 +58,13 @@ if (process.argv.includes("--help")) {
 
 let prompt = "";
 try { prompt = fs.readFileSync(0, "utf8"); } catch { /* no prompt on stdin */ }
+// The whole prompt of every run, to check what agents are told (e.g. about partners).
+if (process.env.LAB_HOME && process.env.PAPERCLIP_RUN_ID) {
+  try {
+    fs.mkdirSync(`${process.env.LAB_HOME}/prompts`, { recursive: true });
+    fs.writeFileSync(`${process.env.LAB_HOME}/prompts/${process.env.PAPERCLIP_RUN_ID}.txt`, prompt);
+  } catch { /* best effort */ }
+}
 if (process.env.LAB_TRACE_FILE) {
   try {
     fs.appendFileSync(process.env.LAB_TRACE_FILE, JSON.stringify({
