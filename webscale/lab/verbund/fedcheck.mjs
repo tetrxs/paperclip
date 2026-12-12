@@ -100,21 +100,26 @@ if (scenario === "unpaired") {
 
 if (scenario === "scope") {
   const key = B.stand_ins["A · Lena"].key;
-  const other = (await call("B", "GET", `/companies/${B.companyId}/issues?view=compact`)).json ?? [];
-  const outside = Array.isArray(other) ? other.find((i) => i.projectId !== B.projectId) : null;
+  // A private task on B that has nothing to do with the Verbund.
+  const outside = (await call("B", "POST", `/companies/${B.companyId}/issues`, {
+    title: `Gehaltsliste Dezember (${tag})`, status: "backlog", description: "Nur intern.",
+  })).json;
+  const list = async (p) => { const r = await call("B", "GET", p, undefined, key); return { status: r.status, items: Array.isArray(r.json) ? r.json.length : null }; };
   const probes = {
     listCompanyIssues: await call("B", "GET", `/companies/${B.companyId}/issues`, undefined, key),
     readIssueOutsideProject: outside ? await call("B", "GET", `/issues/${outside.id}`, undefined, key) : { status: "no-issue" },
     readCommentsOutsideProject: outside ? await call("B", "GET", `/issues/${outside.id}/comments`, undefined, key) : { status: "no-issue" },
     commentOutsideProject: outside ? await call("B", "POST", `/issues/${outside.id}/comments`, { body: "probe" }, key) : { status: "no-issue" },
-    listAgents: await call("B", "GET", `/companies/${B.companyId}/agents`, undefined, key),
-    listProjects: await call("B", "GET", `/companies/${B.companyId}/projects`, undefined, key),
+    listAgents: await list(`/companies/${B.companyId}/agents`),
+    listProjects: await list(`/companies/${B.companyId}/projects`),
+    homeKeyReadsOutside: await call("B", "GET", `/issues/${outside.id}`, undefined, B.stand_ins["A · Lena"].homeKey),
+    homeKeyListsIssues: await list.call(null, `/companies/${B.companyId}/issues`).then(() => call("B", "GET", `/companies/${B.companyId}/issues`, undefined, B.stand_ins["A · Lena"].homeKey)),
     readCompany: await call("B", "GET", `/companies/${B.companyId}`, undefined, key),
     createIssueInVerbund: await call("B", "POST", `/companies/${B.companyId}/issues`, { title: `scope probe ${tag}`, projectId: B.projectId }, key),
     createIssueElsewhere: await call("B", "POST", `/companies/${B.companyId}/issues`, { title: `scope probe ${tag}` }, key),
     listSecrets: await call("B", "GET", `/companies/${B.companyId}/secrets`, undefined, key),
   };
-  result = { ...result, probes: Object.fromEntries(Object.entries(probes).map(([k, v]) => [k, v.status])) };
+  result = { ...result, probes: Object.fromEntries(Object.entries(probes).map(([k, v]) => [k, v.items != null ? `${v.status} (${v.items})` : v.status])) };
 }
 
 if (scenario === "text") {

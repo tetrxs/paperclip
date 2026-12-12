@@ -97,9 +97,11 @@ async function carry(fromServer, standInId, payload) {
     }
     if (MAX_HOPS > 0 && hop > MAX_HOPS) {
       log({ kind: "stopped_hops", fromServer, issueId, hop });
-      await call(fromServer, "POST", `/issues/${issueId}/comments`, {
-        body: `Verbund pausiert: ${MAX_HOPS} Wechsel zwischen Agenten ohne einen Menschen. Ein Kommentar von einem Menschen setzt das Gespräch fort.`,
-      }, from.stand_ins[standInName].key);
+      // The note is written by the stand-in in its own run, like every message.
+      const queueKey = `${fromServer}:${standInId}`;
+      outbox.set(queueKey, [...(outbox.get(queueKey) ?? []), { issueId, hop, original: !mirror.get(`${fromServer}:${issueId}`)?.original,
+        body: `Verbund pausiert: ${MAX_HOPS} Wechsel zwischen Agenten ohne einen Menschen. Ein Kommentar von einem Menschen setzt das Gespräch fort.` }]);
+      await call(fromServer, "POST", `/agents/${standInId}/wakeup`, { source: "on_demand", reason: "verbund_paused" });
       continue;
     }
 
