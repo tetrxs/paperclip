@@ -6,11 +6,15 @@
 //   labrun webscale/lab/verbund/g3run.mjs unshared   Sara on A (not shared) asks; nothing travels
 //   labrun webscale/lab/verbund/g3run.mjs pingpong   Lena and Paul answer each other until the hop limit
 //   labrun webscale/lab/verbund/g3run.mjs pause      B pauses: A's message waits, arrives after resume
-// State: /home/lab/g3.json. Prints one JSON line per scenario.
+// State: /home/lab/g3.json (G3_STATE overrides). Prints one JSON line per scenario.
+// B behind a firewall: G3_FIREWALL=noaddress (B joins without an address) or
+// G3_FIREWALL=deadport (B names an address where nobody answers; A's probe fails).
+// Either way A never reaches B, and B fetches its messages.
 
 import fs from "node:fs";
 
-const STATE = "/home/lab/g3.json";
+const STATE = process.env.G3_STATE ?? "/home/lab/g3.json";
+const FIREWALL = process.env.G3_FIREWALL ?? "";
 const A = { url: "http://127.0.0.1:3199", ...JSON.parse(fs.readFileSync("/home/lab/.paperclip-lab/lab.json", "utf8")) };
 const B = { url: "http://127.0.0.1:3399", ...JSON.parse(fs.readFileSync("/home/lab/.paperclip-lab-b/lab.json", "utf8")) };
 const scenario = process.argv[2];
@@ -52,7 +56,10 @@ if (scenario === "setup") {
   const projectA = await call(A, "POST", `/companies/${A.companyId}/projects`, { name: `Webshop (${tag})` });
   const projectB = await call(B, "POST", `/companies/${B.companyId}/projects`, { name: `Shop Relaunch (${tag})` });
   const invite = await call(A, "POST", `/companies/${A.companyId}/projects/${projectA.id}/federation/invites`, { selfUrl: A.url });
-  const linkB = await call(B, "POST", `/companies/${B.companyId}/projects/${projectB.id}/federation/redeem`, { code: invite.code, selfUrl: B.url });
+  const selfUrlB = FIREWALL === "noaddress" ? "" : FIREWALL === "deadport" ? "http://127.0.0.1:3398" : B.url;
+  const paired = Date.now();
+  const linkB = await call(B, "POST", `/companies/${B.companyId}/projects/${projectB.id}/federation/redeem`, { code: invite.code, selfUrl: selfUrlB });
+  result.pairSeconds = Math.round((Date.now() - paired) / 100) / 10;
   // B shares Paul (its default would be the CEO, Lena).
   await call(B, "PATCH", `/companies/${B.companyId}/federation/links/${linkB.id}`, { sharedAgentIds: [B.agents.Paul.id] });
   const roster = await until(async () => {
@@ -62,10 +69,12 @@ if (scenario === "setup") {
   const linkA = roster.links[0].link;
   const paul = linkA.peerAgents.find((a) => a.name === "Paul");
   const added = await call(A, "POST", `/companies/${A.companyId}/federation/links/${linkA.id}/colleagues`, { remoteAgentId: paul.id });
-  const s = { projectA: projectA.id, projectB: projectB.id, linkA: linkA.id, linkB: linkB.id, paulOnA: added.agentId };
+  const s = { projectA: projectA.id, projectB: projectB.id, linkA: linkA.id, linkB: linkB.id, paulOnA: added.agentId, paulName: `${linkA.shortCode} · Paul` };
   fs.writeFileSync(STATE, JSON.stringify(s, null, 2));
-  result = { ...result, ...s, rosterSeconds: secs(Date.now()), linkA: { name: linkA.name, shortCode: linkA.shortCode, peerProject: linkA.peerProjectName }, linkBName: linkB.name, linkBShortCode: linkB.shortCode };
+  result = { ...result, ...s, rosterSeconds: secs(Date.now()), linkA: { name: linkA.name, shortCode: linkA.shortCode, peerProject: linkA.peerProjectName, peerUrl: linkA.peerUrl, reachability: linkA.reachability }, linkBName: linkB.name, linkBShortCode: linkB.shortCode, linkBReachability: linkB.reachability };
 }
+
+const PAUL = () => { try { return state().paulName ?? "AB · Paul"; } catch { return "AB · Paul"; } };
 
 async function taskOnA(title, assignee, directive) {
   const s = state();
@@ -84,8 +93,8 @@ async function conversationOnB(since) {
 if (scenario === "frage") {
   const paulReply = { Paul: [{ comment: "Ja, Rechnung 4711 von Kunde Berger ist am 3.12. eingegangen, 1.250 Euro. Beleg anbei.", attachment: { file: "bericht.pdf", contentType: "application/pdf" } }, { status: "done" }] };
   const task = await taskOnA("Partner Frage", "Lena", { Lena: [
-    { comment: `Ist Rechnung 4711 von Kunde Berger bezahlt? Code: https://github.com/acme/shop/blob/main/src/invoice.ts#L42 und unser Ticket [LAB-1](/LAB/issues/LAB-1).`, forward: paulReply, mention: "AB · Paul", attachment: { file: "screenshot-dashboard.png", contentType: "image/png" } },
-    { ifCommentFrom: "AB · Paul", then: [{ comment: "Danke. Ich trage die Zahlung ein.", messageKind: "result" }, { status: "done" }] },
+    { comment: `Ist Rechnung 4711 von Kunde Berger bezahlt? Code: https://github.com/acme/shop/blob/main/src/invoice.ts#L42 und unser Ticket [LAB-1](/LAB/issues/LAB-1).`, forward: paulReply, mention: PAUL(), attachment: { file: "screenshot-dashboard.png", contentType: "image/png" } },
+    { ifCommentFrom: PAUL(), then: [{ comment: "Danke. Ich trage die Zahlung ein.", messageKind: "result" }, { status: "done" }] },
   ] });
   const asked = await until(async () => (await comments(A, task.id)).find((c) => c.authorAgentId === A.agents.Lena.id) ?? null);
   const there = await until(() => conversationOnB(t0));
@@ -104,7 +113,7 @@ if (scenario === "frage") {
 }
 
 if (scenario === "unshared") {
-  const task = await taskOnA("Partner nicht freigegeben", "Sara", { Sara: [{ comment: "Hallo Paul, kurze Frage.", mention: "AB · Paul" }] });
+  const task = await taskOnA("Partner nicht freigegeben", "Sara", { Sara: [{ comment: "Hallo Paul, kurze Frage.", mention: PAUL() }] });
   const note = await until(async () => (await comments(A, task.id)).find((c) => c.body.startsWith("Not delivered")) ?? null, 60_000);
   await sleep(5000);
   result = { ...result, note: note?.body ?? null, newOnB: Boolean(await conversationOnB(t0)) };
@@ -112,7 +121,7 @@ if (scenario === "unshared") {
 
 if (scenario === "pingpong") {
   const paulLoop = { Paul: [{ comment: "Bitte noch einmal pruefen.", repeat: true }] };
-  const task = await taskOnA("Partner Pingpong", "Lena", { Lena: [{ comment: "Paul, schau bitte.", forward: paulLoop, mention: "AB · Paul" }, { comment: "Nochmal.", repeat: true }] });
+  const task = await taskOnA("Partner Pingpong", "Lena", { Lena: [{ comment: "Paul, schau bitte.", forward: paulLoop, mention: PAUL() }, { comment: "Nochmal.", repeat: true }] });
   const paused = await until(async () => (await comments(A, task.id)).find((c) => c.body.startsWith("Partner conversation paused")) ?? null, WAIT);
   await sleep(15_000);
   const onA = await comments(A, task.id);
@@ -125,11 +134,37 @@ if (scenario === "pause") {
   const s = state();
   await call(B, "PATCH", `/companies/${B.companyId}/federation/links/${s.linkB}`, { status: "paused" });
   await sleep(3000);
-  const task = await taskOnA("Partner pausiert", "Lena", { Lena: [{ comment: "Hallo Paul, bist du da?", mention: "AB · Paul" }] });
+  const task = await taskOnA("Partner pausiert", "Lena", { Lena: [{ comment: "Hallo Paul, bist du da?", mention: PAUL() }] });
   const note = await until(async () => (await comments(A, task.id)).find((c) => c.authorAgentId === s.paulOnA) ?? null, 30_000);
   const o = await overview(A, s.projectA);
   await call(B, "PATCH", `/companies/${B.companyId}/federation/links/${s.linkB}`, { status: "active" });
   result = { ...result, noteOnA: note?.body ?? null, peerStatusOnA: o.links[0].link.peerStatus, pendingOnA: o.links[0].pending };
+}
+
+if (scenario === "switch") {
+  // B becomes reachable: A probes B's address and sends directly; then B goes back to fetching.
+  const s = state();
+  const view = async () => {
+    const a = (await overview(A, s.projectA)).links[0].link;
+    const b = (await overview(B, s.projectB)).links[0].link;
+    return { a: a.reachability, b: b.reachability, peerUrlOnA: a.peerUrl };
+  };
+  const before = await view();
+  await call(B, "PATCH", `/companies/${B.companyId}/federation/links/${s.linkB}`, { reachability: "push", selfUrl: B.url });
+  const direct = await until(async () => { const v = await view(); return v.a === "push" ? v : null; }, 30_000);
+  const directMsgs = Date.now();
+  const task = await taskOnA("Partner direkt", "Lena", { Lena: [{ comment: "Direkt zugestellt?", mention: PAUL() }] });
+  const there = await until(() => conversationOnB(directMsgs), 60_000);
+  await call(B, "PATCH", `/companies/${B.companyId}/federation/links/${s.linkB}`, { reachability: "self_pulls" });
+  const fetching = await until(async () => { const v = await view(); return v.a === "peer_pulls" ? v : null; }, 60_000);
+  result = { ...result, before, direct, arrivedDirect: Boolean(there), taskA: task.identifier, fetchingAgain: fetching };
+}
+
+if (scenario === "status") {
+  const s = state();
+  const a = (await overview(A, s.projectA)).links[0];
+  const b = (await overview(B, s.projectB)).links[0];
+  result = { ...result, a: { reachability: a.link.reachability, peerUrl: a.link.peerUrl, pending: a.pending, lastError: a.link.lastError, lastContact: a.link.lastContactAt }, b: { reachability: b.link.reachability, selfUrl: b.link.selfUrl, pending: b.pending, lastError: b.link.lastError, lastContact: b.link.lastContactAt } };
 }
 
 console.log(JSON.stringify(result));
