@@ -309,6 +309,17 @@ describePostgres("heartbeat retry module database wiring", () => {
     return { companyId, agent, issue, run };
   }
 
+  it("does not retry a run a pause froze, even when the caller holds a stale row (G1)", async () => {
+    const { run, agent } = await fixture();
+    await db.update(heartbeatRuns).set({ status: "cancelled", errorCode: "agent_paused",
+      resultJson: { frozen: { at: now.toISOString(), issueId: run.issueId } } }).where(eq(heartbeatRuns.id, run.id));
+    const { retries } = boundRetries();
+    const stale = { ...run, status: "failed", errorCode: "codex_transient_upstream" } as Run;
+    const result = await retries.scheduleBoundedRetryForRun(stale, agent, { now });
+    expect(result).toMatchObject({ outcome: "not_scheduled", reason: expect.stringMatching(/frozen by a pause/) });
+    expect(await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.retryOfRunId, run.id))).toHaveLength(0);
+  });
+
   it.each([false, true])("records a workspace wait only for the deferral's workspace (task moved after cancel: %s)", async (moved) => {
     const { run, agent, issue, companyId } = await fixture();
     const [project] = await db.insert(projects).values({ companyId, name: "Shared" }).returning();
@@ -642,4 +653,5 @@ describe("interrupted preparation retry schedule", () => {
     expect(extracted.computeInterruptedPreparationRetrySchedule(0, now)).toBeNull();
   });
 });
+
 
