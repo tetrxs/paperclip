@@ -1205,6 +1205,8 @@ export function heartbeatService(
           effect.previousStatus !== effect.status
         ) {
           clearHeartbeatRunRuntimeStatus(effect.runId);
+          // An ended run has no tool open any more: a pause must not wait for it.
+          runToolTracker.forget(effect.runId);
           void emitAgentTaskRunById(db, {
             runId: effect.runId,
             companyId: effect.companyId,

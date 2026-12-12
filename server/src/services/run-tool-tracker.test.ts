@@ -63,6 +63,15 @@ describe("run tool tracker", () => {
     expect(t.openTool("r1")).toBeNull();
   });
 
+  it("ignores output a run prints after it ended, so a later pause does not wait for it", () => {
+    const t = createRunToolTracker();
+    t.observe("r1", "stdout", use("a"), "agent-1");
+    t.forget("r1");
+    t.observe("r1", "stdout", use("b"), "agent-1");
+    expect(t.openTool("r1")).toBeNull();
+    expect(t.shouldDeferAgentStop("agent-1", 120_000)).toBe(false);
+  });
+
   it("defers another stop while a tool runs, up to the grace", () => {
     const t = createRunToolTracker();
     expect(t.shouldDeferStop("r1", 1000, 0)).toBe(false);

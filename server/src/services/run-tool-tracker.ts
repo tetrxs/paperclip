@@ -19,6 +19,9 @@ export function createRunToolTracker(options: { settleMs?: number; pollMs?: numb
   const settleMs = options.settleMs ?? 250;
   const pollMs = options.pollMs ?? 100;
   const runs = new Map<string, RunState>();
+  // Runs that ended: a stopped process can still print for a moment, and that
+  // must not open a tool again. Bounded, oldest dropped first.
+  const ended = new Set<string>();
 
   function state(runId: string) {
     let s = runs.get(runId);
@@ -51,7 +54,7 @@ export function createRunToolTracker(options: { settleMs?: number; pollMs?: numb
   }
 
   function observe(runId: string, stream: "stdout" | "stderr", chunk: string, agentId?: string) {
-    if (stream !== "stdout" || !chunk) return;
+    if (stream !== "stdout" || !chunk || ended.has(runId)) return;
     const now = Date.now();
     if (runs.size > 200) sweep(now);
     const s = state(runId);
@@ -115,7 +118,13 @@ export function createRunToolTracker(options: { settleMs?: number; pollMs?: numb
     return defer;
   }
 
-  return { observe, openTool, waitForSafePoint, shouldDeferStop, shouldDeferAgentStop, forget: (runId: string) => { runs.delete(runId); } };
+  function forget(runId: string) {
+    runs.delete(runId);
+    ended.add(runId);
+    if (ended.size > 1000) ended.delete(ended.values().next().value!);
+  }
+
+  return { observe, openTool, waitForSafePoint, shouldDeferStop, shouldDeferAgentStop, forget };
 }
 
 export type RunToolTracker = ReturnType<typeof createRunToolTracker>;
