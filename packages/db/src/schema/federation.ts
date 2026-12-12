@@ -8,6 +8,10 @@ export type FederationPeerAgent = {
   id: string;
   name: string;
   title?: string | null;
+  /** The agent's look (palette and built avatar); never an uploaded picture, that stays private. */
+  appearance?: unknown;
+  /** Short description: what the agent does. */
+  description?: string | null;
   role?: string | null;
   icon?: string | null;
 };

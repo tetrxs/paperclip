@@ -290,6 +290,44 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     expect(seen!.peerAgents.map((x) => x.name).sort()).toEqual(["Paul", "Tom"]);
   });
 
+  it("colleagues look as they do at home and carry the name this side gave the partner", async () => {
+    const { a, b, linkA, linkB } = await pair();
+    const look = { schemaVersion: 1, characterVersion: "cap-v1", paletteId: "coral-mint", customAvatarAssetId: randomUUID(),
+      built: { style: "avataaars", seed: "Paul", options: { clothing: "hoodie" } } };
+    await db.update(agents).set({ appearance: look as never, title: "Buchhaltung", capabilities: "Bucht Rechnungen und klärt Zahlungen." }).where(eq(agents.id, b.ceoId));
+    await b.fed.onAgentChanged({ companyId: b.companyId, agentId: b.ceoId });
+    await b.fed.deliverDue();
+    const [seen] = await db.select().from(federationLinks).where(eq(federationLinks.id, linkA.id));
+    const paul = seen!.peerAgents[0]!;
+    // The uploaded picture is private to its Paperclip; the built one travels.
+    expect(paul.appearance).toEqual({ schemaVersion: 1, characterVersion: "cap-v1", paletteId: "coral-mint", built: look.built });
+    expect(paul.description).toBe("Bucht Rechnungen und klärt Zahlungen.");
+    expect(paul.title).toBe("Buchhaltung");
+
+    await a.fed.updateLink({ companyId: a.companyId, linkId: linkA.id, userId: null, name: "Vincent" });
+    const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: paul.id, userId: null });
+    const [standIn] = await db.select().from(agents).where(eq(agents.id, paulHere));
+    expect(standIn!.appearance).toEqual(paul.appearance);
+    expect(standIn!.title).toBe("Buchhaltung");
+    expect(standIn!.capabilities).toBe("Bucht Rechnungen und klärt Zahlungen.");
+    expect(standIn!.adapterConfig).toMatchObject({ remoteName: "Paul", partnerName: "Vincent" });
+
+    // A new look and a new partner name reach the stand-in too.
+    await db.update(agents).set({ appearance: { ...look, paletteId: "deep-tide" } as never }).where(eq(agents.id, b.ceoId));
+    await b.fed.onAgentChanged({ companyId: b.companyId, agentId: b.ceoId });
+    await b.fed.deliverDue();
+    await a.fed.updateLink({ companyId: a.companyId, linkId: linkA.id, userId: null, name: "Vincent T." });
+    const [after] = await db.select().from(agents).where(eq(agents.id, paulHere));
+    expect((after!.appearance as { paletteId: string }).paletteId).toBe("deep-tide");
+    expect(after!.adapterConfig).toMatchObject({ partnerName: "Vincent T." });
+    // An agent that is not shared changes nothing on the other side.
+    const before = posted.length;
+    await b.fed.onAgentChanged({ companyId: b.companyId, agentId: b.devId });
+    await b.fed.deliverDue();
+    expect(posted.length).toBe(before);
+    void linkB;
+  });
+
   it("in its own task the asker's later comments stay home unless they answer or mention", async () => {
     const { a, b, linkA } = await pair();
     const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: null });

@@ -81,6 +81,17 @@ export interface LocalAgent {
   icon: string | null;
   status: string;
   adapterType: string;
+  appearance?: unknown;
+  capabilities?: string | null;
+}
+
+/** What a stand-in shows of the agent it stands for, and under which partner name. */
+export interface StandInLook {
+  title: string | null;
+  remoteName: string;
+  partnerName: string;
+  appearance: unknown;
+  description: string | null;
 }
 
 export interface FederationStore {
@@ -173,7 +184,9 @@ export interface FederationHost {
   readAttachment(companyId: string, attachmentId: string): Promise<AttachmentFile | null>;
   storeAttachment(input: { companyId: string; issueId: string; file: AttachmentFile; agentId: string }): Promise<string>;
 
-  hireStandIn(input: { companyId: string; name: string; title: string; linkId: string; remoteAgentId: string; remoteName: string; icon: string | null }): Promise<string>;
+  hireStandIn(input: { companyId: string; name: string; linkId: string; remoteAgentId: string; icon: string | null } & StandInLook): Promise<string>;
+  /** The partner changed how an agent looks, or this side renamed the partner. */
+  refreshStandIn(agentId: string, look: StandInLook): Promise<void>;
   renameStandIn(agentId: string, name: string): Promise<void>;
   retireStandIn(agentId: string): Promise<void>;
 

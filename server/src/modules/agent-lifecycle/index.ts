@@ -151,6 +151,29 @@ export async function createFederatedAgentInTransaction(
   return inserted!;
 }
 
+/**
+ * Keeps a federated stand-in looking like its agent at the partner. It only
+ * touches rows of adapterType "federated", so no runnable agent can be changed here.
+ */
+export async function updateFederatedAgentLook(
+  db: Db,
+  agentId: string,
+  look: {
+    title: string;
+    capabilities: string | null;
+    appearance: typeof agents.$inferInsert["appearance"];
+    adapterConfig: Record<string, unknown>;
+  },
+) {
+  await db.update(agents).set({
+    title: look.title,
+    capabilities: look.capabilities,
+    appearance: look.appearance,
+    adapterConfig: look.adapterConfig,
+    updatedAt: new Date(),
+  }).where(and(eq(agents.id, agentId), eq(agents.adapterType, "federated")));
+}
+
 export function createAgentLifecycle(db: Db, effects: LifecycleEffects) {
   assertRootDatabase(db);
   const records = agentRecords(db, effects);

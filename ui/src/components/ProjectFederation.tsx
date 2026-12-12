@@ -6,7 +6,9 @@ import { federationApi, type FederationColleague, type FederationLinkOverview } 
 import { useToastActions } from "../context/ToastContext";
 import { queryKeys } from "../lib/queryKeys";
 import { timeAgo } from "../lib/timeAgo";
-import { AgentIcon } from "./AgentIconPicker";
+import type { AgentAppearance } from "@paperclipai/shared";
+import { AgentAvatar } from "./AgentAvatar";
+import { agentAccentColor } from "../lib/agent-accent";
 import { StatusBadge } from "./StatusBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -177,7 +179,7 @@ function DeliveryLine({ link, disabled, onChange }: { link: FederationLinkOvervi
 function LinkCard({ entry, companyId, localAgents, refresh }: {
   entry: FederationLinkOverview;
   companyId: string;
-  localAgents: Array<{ id: string; name: string; title: string | null; icon: string | null }>;
+  localAgents: CardAgent[];
   refresh: () => void;
 }) {
   const { link } = entry;
@@ -229,6 +231,11 @@ function LinkCard({ entry, companyId, localAgents, refresh }: {
               {link.lastContactAt ? <> · last contact {timeAgo(link.lastContactAt)}</> : null}
             </span>
           )}
+          {live ? (
+            <span className="text-xs text-muted-foreground">
+              Your agents know this partner as <span className="text-foreground">{link.name}</span>: "talk to {link.name}" works in any task.
+            </span>
+          ) : null}
           {live && <DeliveryLine link={link} disabled={run.isPending} onChange={(reachability) => update({ reachability })} />}
           {link.lastError && live ? <span className="text-xs text-destructive">Last contact failed: {link.lastError.replace(/^fetch: /, "")}</span> : null}
         </div>
@@ -265,11 +272,9 @@ function LinkCard({ entry, companyId, localAgents, refresh }: {
                 const shared = link.sharedAgentIds.includes(agent.id);
                 return (
                   <li key={agent.id}>
-                    <label className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-accent/50">
+                    <label className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1.5 text-sm hover:bg-accent/50">
                       <Checkbox checked={shared} disabled={!live || run.isPending} onCheckedChange={(checked) => toggleShared(agent.id, checked === true)} />
-                      <AgentIcon icon={agent.icon} className="size-3.5 text-muted-foreground" />
-                      <span className="truncate">{agent.name}</span>
-                      {agent.title ? <span className="truncate text-xs text-muted-foreground">{agent.title}</span> : null}
+                      <AgentCard agent={agent} />
                     </label>
                   </li>
                 );
@@ -284,10 +289,8 @@ function LinkCard({ entry, companyId, localAgents, refresh }: {
               {link.peerAgents.map((remote) => {
                 const colleague = colleaguesByRemote.get(remote.id);
                 return (
-                  <li key={remote.id} className="flex flex-wrap items-center gap-2 rounded-md px-1 py-1 text-sm">
-                    <AgentIcon icon={remote.icon} className="size-3.5 text-muted-foreground" />
-                    <span className="truncate">{remote.name}</span>
-                    {remote.title ? <span className="truncate text-xs text-muted-foreground">{remote.title}</span> : null}
+                  <li key={remote.id} className="flex flex-wrap items-center gap-2 rounded-md px-1 py-1.5 text-sm">
+                    <AgentCard agent={{ id: remote.id, name: remote.name, title: remote.title ?? null, appearance: remote.appearance ?? null, description: remote.description ?? null }} />
                     <span className="ml-auto" />
                     {colleague ? (
                       <ColleagueControls colleague={colleague} companyId={companyId} pending={run.isPending} run={run.mutate} />
@@ -342,6 +345,24 @@ function LinkCard({ entry, companyId, localAgents, refresh }: {
   );
 }
 
+type CardAgent = { id: string; name: string; title: string | null; appearance: AgentAppearance | null; description: string | null };
+
+/** An agent as it looks everywhere: avatar, name in its colour, what it does. */
+function AgentCard({ agent }: { agent: CardAgent }) {
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-2.5">
+      <AgentAvatar agent={{ id: agent.id, name: agent.name, appearance: agent.appearance }} size={32} />
+      <span className="grid min-w-0 gap-0.5">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="truncate font-semibold" style={{ color: agentAccentColor({ id: agent.id, appearance: agent.appearance }) }}>{agent.name}</span>
+          {agent.title ? <span className="truncate text-xs text-muted-foreground">{agent.title}</span> : null}
+        </span>
+        {agent.description ? <span className="line-clamp-2 text-xs text-muted-foreground">{agent.description}</span> : null}
+      </span>
+    </span>
+  );
+}
+
 function ColleagueControls({ colleague, companyId, pending, run }: { colleague: FederationColleague; companyId: string; pending: boolean; run: (action: () => Promise<unknown>) => void }) {
   return (
     <span className="flex items-center gap-1">
@@ -373,7 +394,7 @@ export function ProjectFederation({ companyId, projectId, projectName }: Project
   };
   const localAgents = (agents.data ?? [])
     .filter((agent) => agent.adapterType !== "federated" && agent.status !== "terminated")
-    .map((agent) => ({ id: agent.id, name: agent.name, title: agent.title ?? null, icon: agent.icon ?? null }));
+    .map((agent): CardAgent => ({ id: agent.id, name: agent.name, title: agent.title ?? null, appearance: agent.appearance ?? null, description: agent.capabilities ?? null }));
   const defaultUrl = overview.data?.suggestedSelfUrl ?? (typeof window !== "undefined" ? window.location.origin : "");
   const links = overview.data?.links ?? [];
 

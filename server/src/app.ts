@@ -1649,7 +1649,10 @@ function replaceFederationListener(unsubscribe: () => void) {
 /** A new comment that speaks to a colleague from another Paperclip is queued for it. */
 function createFederationListener(federation: FederationUseCases) {
   return (event: { eventType: string; companyId?: string | null; entityId?: string | null; payload?: unknown }) => {
-    if (event.eventType !== "issue.comment.created" || !event.companyId || !event.entityId) return;
+    if (!event.companyId || !event.entityId) return;
+    // A shared agent got a new name, look or description: partners see it.
+    if (event.eventType === "agent.updated") return federation.onAgentChanged({ companyId: event.companyId, agentId: event.entityId });
+    if (event.eventType !== "issue.comment.created") return;
     const payload = (event.payload && typeof event.payload === "object" ? event.payload : {}) as Record<string, unknown>;
     const details = (payload.details && typeof payload.details === "object" ? payload.details : {}) as Record<string, unknown>;
     const commentId = payload.commentId ?? details.commentId;

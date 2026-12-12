@@ -17,6 +17,8 @@ import { useEmailComment } from "@/components/EmailMessageCard";
 import type { Agent, IssueAttachment } from "@paperclipai/shared";
 import { IssueGalleryContext } from "@/context/IssueGalleryContext";
 import { agentRouteRef, cn } from "@/lib/utils";
+import { partnerAgentInfo } from "@/lib/partner-agent";
+import { PartnerAgentBadge } from "../PartnerAgentBadge";
 import { agentDetailHref } from "@/pages/agent-detail-navigation";
 import { useStreamlinedTaskChatPresentation } from "./presentation-mode";
 import { MarkdownBody } from "@/components/MarkdownBody";
@@ -102,10 +104,14 @@ export function TaskChatAgentIdentity({
   agent?: AvatarAgent;
 }) {
   const taskAgents = useContext(TaskTranscriptAgents);
+  // A partner's agent goes by its own name, with the partner as a chip, not "AB · Paul".
+  const partner = partnerAgentInfo(agent);
+  const shownName = partner?.remoteName ?? agentName;
   const identity = (
     <>
-      <span data-testid="task-chat-agent-avatar"><AgentAvatar agent={agent} name={agentName} size={24} /></span>
-      <span className="text-sm font-semibold text-foreground" style={agent ? { color: agentAccentColor(agent) } : undefined}>{agentName}</span>
+      <span data-testid="task-chat-agent-avatar"><AgentAvatar agent={agent} name={shownName} size={24} /></span>
+      <span className="text-sm font-semibold text-foreground" style={agent ? { color: agentAccentColor(agent) } : undefined}>{shownName}</span>
+      {partner ? <PartnerAgentBadge agent={agent as { adapterType: string; adapterConfig?: Record<string, unknown> | null }} className="h-5 px-1.5 text-xs" /> : null}
     </>
   );
   const className = "flex items-center gap-2 px-1";
@@ -209,6 +215,7 @@ function TaskChatBubbleContent({
   }
 
   const isHuman = item.author === "human";
+  const fromPartner = !isHuman && partnerAgentInfo(item.agent) !== null;
   const isOwnMessage = isHuman && item.isCurrentUser === true;
   const sentFromIMessage = isHuman && item.sourceChannel === "imessage-photon";
   // Short notes before the timestamp: the message ran as a swarm, or came from iMessage.
@@ -319,11 +326,15 @@ function TaskChatBubbleContent({
           data-testid={
             isHuman ? "task-chat-human-bubble" : "task-chat-agent-bubble"
           }
+          data-partner-message={fromPartner ? "true" : undefined}
           className={cn(
             "min-w-0 max-w-full break-words py-2 text-sm",
             isOwnMessage
               ? "max-w-(--pct-85) rounded-2xl rounded-br-sm bg-(--liveness-blue) px-3.5 text-white"
-              : "w-full bg-transparent px-1 text-foreground",
+              : fromPartner
+                // Written in the partner's Paperclip: framed, so it never reads as one of our own agents.
+                ? "w-full rounded-lg rounded-tl-sm border border-dashed border-border bg-muted/40 px-3 text-foreground"
+                : "w-full bg-transparent px-1 text-foreground",
           )}
         >
           <MarkdownBody

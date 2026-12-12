@@ -24,6 +24,7 @@ import type { TrustPresetResolution } from "../trust-preset-resolver.js";
 import { liveVoiceExecutionGuidance } from "../voice/voice-execution-guidance.js";
 import { buildPaperclipWakePayload, ConfigurationIncompleteFailure, readHeartbeatWakeComments, PAPERCLIP_WAKE_PAYLOAD_KEY, type createHeartbeatRunPreparation } from "./run-preparation.js";
 import { buildPaperclipTaskMarkdown } from "./task-markdown.js";
+import { loadPartnerGuidance } from "../project-partners.js";
 import { deriveCommentId, extractWakeCommentIds } from "../../modules/run-dispatch/index.js";
 import { workspacePreferenceService } from "../workspace-preferences.js";
 
@@ -452,10 +453,12 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
     && readNonEmptyString(context.wakeReason) === "heartbeat_timer"
     ? await loadStandingCheckGuidance(db, { companyId: agent.companyId, agentId: agent.id })
     : null;
+  // Partners (linked Paperclips) under the name this company gave them, so "talk to Vincent" works without a mention.
+  const partnerGuidance = issueRef ? await loadPartnerGuidance(db, { companyId: agent.companyId, projectId: issueRef.projectId ?? null }) : null;
   // A wake with no task builds no task markdown; never let that read as "null".
   const markdown = (options: { includeDescription?: boolean; includeWakeComments?: boolean }) =>
     assignmentPrefix
-      + [buildPaperclipTaskMarkdown({ ...taskMarkdownInput, taskPlan, ...options }), standingChecks].filter(Boolean).join("\n\n")
+      + [buildPaperclipTaskMarkdown({ ...taskMarkdownInput, taskPlan, ...options }), partnerGuidance && `Partners:\n${partnerGuidance}`, standingChecks].filter(Boolean).join("\n\n")
       + chatCompletionInstruction(context);
   let taskMarkdown = markdown({});
   let taskMarkdownAssignment = markdown({ includeWakeComments: false });

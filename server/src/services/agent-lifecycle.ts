@@ -133,6 +133,10 @@ export function createFederatedAgentInTransaction(
   return lifecycle.createFederatedAgentInTransaction(tx, createAgentLifecycleEffects(), input);
 }
 
+export function updateFederatedAgentLook(db: Db, ...args: Parameters<typeof lifecycle.updateFederatedAgentLook> extends [unknown, ...infer R] ? R : never) {
+  return lifecycle.updateFederatedAgentLook(db, ...args);
+}
+
 function trackedDriver(driver: lifecycle.LifecycleDriver): lifecycle.LifecycleDriver {
   return { ...driver, runHost: agent => trackIdleWork(driver.runHost(agent)),
     runPlugin: (agent, pluginId) => trackIdleWork(driver.runPlugin(agent, pluginId)) };

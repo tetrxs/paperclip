@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { FederationMessageBody, FederationPeerAgent } from "../domain/federation.js";
+import { shareableAppearance, type FederationMessageBody, type FederationPeerAgent } from "../domain/federation.js";
 import { generateKeyPair, hashInviteSecret, looksFresh, newInviteSecret, readLinkHeader, signRequest, verifyRequest } from "./signing.js";
 import {
   FEDERATION_INVITE_TTL_MS,
@@ -23,6 +23,7 @@ import {
   standInName,
 } from "../domain/federation.js";
 import type {
+  StandInLook,
   FederationConversation,
   FederationHost,
   FederationLink,
@@ -73,7 +74,10 @@ const PAUSE_NOTE = (max: number) =>
   `Partner conversation paused: ${max} turns between agents without a person. A comment from a person continues it.`;
 
 function toPeerAgent(agent: LocalAgent): FederationPeerAgent {
-  return { id: agent.id, name: agent.name, title: agent.title, role: agent.role, icon: agent.icon };
+  return {
+    id: agent.id, name: agent.name, title: agent.title, role: agent.role, icon: agent.icon,
+    appearance: shareableAppearance(agent.appearance), description: agent.capabilities?.trim().slice(0, 280) || null,
+  };
 }
 
 function isImage(contentType: string) {
@@ -337,6 +341,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
         if (standIn.name.startsWith(prefix)) await host.renameStandIn(standIn.id, standInName(patch.shortCode, standIn.name.slice(prefix.length)));
       }
     }
+    if (patch.name !== undefined && patch.name !== link.name) await refreshStandIns(updated);
     if (updated.status !== "invited") {
       if (patch.sharedAgentIds) await queue(updated, { kind: "roster", body: { agents: await sharedRoster(updated) } });
       if (patch.status && patch.status !== link.status) await queue(updated, { kind: "status", body: { text: patch.status } });
@@ -360,6 +365,33 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     return updated;
   }
 
+  function lookOf(link: FederationLink, remote: FederationPeerAgent | undefined, fallbackName: string): StandInLook {
+    return {
+      title: remote?.title?.trim() || null,
+      remoteName: remote?.name ?? fallbackName,
+      partnerName: link.name,
+      appearance: remote?.appearance ?? null,
+      description: remote?.description ?? null,
+    };
+  }
+
+  /** Stand-ins follow the partner's roster and this side's name for the partner. */
+  async function refreshStandIns(link: FederationLink) {
+    for (const standIn of await store.listStandIns(link.companyId, link.id)) {
+      if (standIn.status === "terminated") continue;
+      const remote = link.peerAgents.find((a) => a.id === standIn.remoteAgentId);
+      if (remote) await host.refreshStandIn(standIn.id, lookOf(link, remote, remote.name));
+    }
+  }
+
+  /** A shared agent changed (name, look, description): the partners see it. */
+  async function onAgentChanged(input: { companyId: string; agentId: string }) {
+    for (const link of await store.listLinks(input.companyId)) {
+      if ((link.status !== "active" && link.status !== "paused") || !link.sharedAgentIds.includes(input.agentId)) continue;
+      await queue(link, { kind: "roster", body: { agents: await sharedRoster(link) } });
+    }
+  }
+
   async function addColleague(input: { companyId: string; linkId: string; remoteAgentId: string; userId: string | null }) {
     const link = await requireLink(input.companyId, input.linkId);
     if (link.status !== "active" && link.status !== "paused") throw new FederationError(409, "The link is not active.", "link_inactive");
@@ -370,11 +402,10 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     const agentId = await host.hireStandIn({
       companyId: link.companyId,
       name: standInName(link.shortCode, remote.name),
-      title: `External · ${link.name}`,
       linkId: link.id,
       remoteAgentId: remote.id,
-      remoteName: remote.name,
       icon: remote.icon ?? null,
+      ...lookOf(link, remote, remote.name),
     });
     await host.logActivity({ companyId: link.companyId, actorUserId: input.userId, action: "federation.colleague_added", entityId: link.id, details: { agentId, remoteAgentId: remote.id } });
     return agentId;
@@ -616,11 +647,10 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     const id = await host.hireStandIn({
       companyId: link.companyId,
       name: standInName(link.shortCode, remote?.name ?? fallbackName ?? "Agent"),
-      title: `External · ${link.name}`,
       linkId: link.id,
       remoteAgentId,
-      remoteName: remote?.name ?? fallbackName ?? "Agent",
       icon: remote?.icon ?? null,
+      ...lookOf(link, remote, fallbackName ?? "Agent"),
     });
     return (await store.listStandIns(link.companyId, link.id)).find((s) => s.id === id)!;
   }
@@ -653,7 +683,8 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     const current = (await store.getLink(link.id)) ?? link;
 
     if (message.kind === "roster") {
-      await store.updateLink(link.id, { peerAgents: Array.isArray(message.body?.agents) ? message.body.agents : [] });
+      const updated = await store.updateLink(link.id, { peerAgents: Array.isArray(message.body?.agents) ? message.body.agents : [] });
+      await refreshStandIns(updated ?? current);
       return;
     }
     if (message.kind === "status") {
@@ -918,6 +949,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     updateLink,
     removeLink,
     addColleague,
+    onAgentChanged,
     removeColleague,
     renameColleague,
     overview,

@@ -1,3 +1,4 @@
+import type { AgentAppearance } from "@paperclipai/shared";
 import { api } from "./client";
 
 /** An agent the other Paperclip shares with this project. */
@@ -7,6 +8,9 @@ export interface FederationPeerAgent {
   title: string | null;
   role: string | null;
   icon: string | null;
+  /** Their look: palette and built avatar. */
+  appearance?: AgentAppearance | null;
+  description?: string | null;
 }
 
 export interface FederationLink {
