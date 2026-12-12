@@ -4928,12 +4928,14 @@ export function heartbeatService(
         openTool: (runId) => runToolTracker.openTool(runId),
         wait: (runId, limitMs) => runToolTracker.waitForSafePoint(runId, limitMs),
       },
-      // Poke the pause's stop pass once the stopped run has really ended: an
-      // earlier poke finds it still running and backs off further.
+      // Poke the pause's stop pass once the stopped run has really ended, in the
+      // database and in this process (the same checks as its stop blocker): an
+      // earlier poke finds it still executing and backs off for half a minute.
       afterLateFreeze: async (id, runId) => {
-        for (let waited = 0; waited < 20_000; waited += 250) {
-          const [row] = await db.select({ status: heartbeatRuns.status }).from(heartbeatRuns).where(eq(heartbeatRuns.id, runId));
-          if (!row || isHeartbeatRunTerminalStatus(row.status)) break;
+        for (let waited = 0; waited < 30_000; waited += 250) {
+          const executingHere = liveRunExecutions.has(runId) || adapterExecutionControls.has(runId) || processRunCancellationSettlements.has(runId);
+          const [row] = executingHere ? [] : await db.select({ status: heartbeatRuns.status }).from(heartbeatRuns).where(eq(heartbeatRuns.id, runId));
+          if (!executingHere && (!row || isHeartbeatRunTerminalStatus(row.status))) break;
           await new Promise((resolve) => setTimeout(resolve, 250));
         }
         return db.transaction((tx) => wakeStoppingAgentLifecycle(tx as unknown as Db, id));
