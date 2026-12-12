@@ -154,6 +154,10 @@ Server und Tests laufen als `lab`. Nach einem Typecheck oder Build als root geh�
 
 Der geskriptete Agent setzt mit `--resume <id>` eine Sitzung fort und überspringt die Schritte, die in ihr schon fertig waren (`$LAB_HOME/fake-sessions/<id>.json`). Jeder Schritt landet mit Start und Ende in `$LAB_HOME/fake-steps.jsonl`. Sitzungs-IDs sind gültige UUIDs (`1ab00000-…`), sonst verweigert Paperclip das Fortsetzen.
 
+Mit Werkzeug (sichere Stelle): `--tool-ms 8000` gibt jedem Schritt ein Werkzeug dieser Länge, pausiert wird 1,5 s nach dem Start des Werkzeugs in Schritt N. Die JSON-Zeile nennt dann zusätzlich `secondsPauseToStopped`, `repeatedTools`, `resumedVia` (`resume_after_freeze` heißt: über den gespeicherten Weckruf) und `secondsResumeToDone`. Für den Fall "Frist abgelaufen" das Labor mit `PAPERCLIP_FREEZE_TOOL_GRACE_MS=20000` starten und `--tool-ms 30000` nehmen.
+
+`sh webscale/lab/lcwatch.sh [Agent] [Sekunden]` schreibt parallel mit, wenn sich Status, Lebenszyklus oder dessen Wartegrund (`pendingReason`) eines Agenten ändern. Damit sieht man, worauf ein Pausieren oder Fortsetzen gerade wartet.
+
 Mia hängt seit LAB-226 im Zustand `pausing` (siehe Messung G1 Stufe B). Für Messungen Paul, Sara oder Lena nehmen.
 
 ## agentchat.mjs (G2 Stufe D)
