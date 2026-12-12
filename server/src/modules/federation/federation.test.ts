@@ -78,6 +78,11 @@ describe("federation text", () => {
     expect(out).not.toContain("](/LAB/issues");
   });
 
+  it("drops links to attachments, which travel as files, and keeps no stray image marks", () => {
+    const out = prepareOutgoingText("Siehe Bild:\n\n![fehler.png](/api/attachments/fb785b38-9a1e-4453-8e6e-291663012026/content)\n\nund ![Logo](/LAB/assets/logo.png) hier.");
+    expect(out).toBe("Siehe Bild:\n\nund Logo hier.");
+  });
+
   it("caps text at 20,000 characters", () => {
     expect(prepareOutgoingText("x".repeat(25_000)).length).toBe(20_000);
   });

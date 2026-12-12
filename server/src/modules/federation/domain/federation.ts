@@ -81,13 +81,17 @@ export function standInName(shortCode: string, name: string) {
 
 const MENTION = /\[@([^\]]*)\]\(agent:\/\/[0-9a-f-]{36}[^)]*\)/gi;
 // Links into this Paperclip (issues, documents, routes starting with "/"): the other side cannot open them.
-const LOCAL_LINK = /\[([^\]]*)\]\((\/[^)]*)\)/g;
+const LOCAL_LINK = /!?\[([^\]]*)\]\((\/[^)]*)\)/g;
+/** Links to this server's attachments: the files travel themselves. */
+const ATTACHMENT_LINK = /!?\[[^\]]*\]\(\/api\/attachments\/[0-9a-f-]{36}\/content\)[ \t]*\n?/gi;
 
 /** Text as it leaves: mentions become "@Name", local links become their label, capped. */
 export function prepareOutgoingText(text: string) {
   return text
     .replace(MENTION, (_m, name: string) => `@${name.replace(/^@/, "")}`)
+    .replace(ATTACHMENT_LINK, "")
     .replace(LOCAL_LINK, (_m, label: string) => label)
+    .replace(/\n{3,}/g, "\n\n")
     .trim()
     .slice(0, FEDERATION_MAX_TEXT);
 }
