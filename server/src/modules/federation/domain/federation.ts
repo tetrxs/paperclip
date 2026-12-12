@@ -127,7 +127,18 @@ export type FederationPeerAgent = {
   title?: string | null;
   role?: string | null;
   icon?: string | null;
+  /** The agent's look (palette and built avatar); never an uploaded picture, that stays private. */
+  appearance?: unknown;
+  /** Short description: what the agent does. */
+  description?: string | null;
 };
+
+/** How a shared agent looks on the other side: an uploaded picture is a private asset and stays home. */
+export function shareableAppearance(appearance: unknown): Record<string, unknown> | null {
+  if (!appearance || typeof appearance !== "object" || Array.isArray(appearance)) return null;
+  const { customAvatarAssetId: _private, ...rest } = appearance as Record<string, unknown>;
+  return rest;
+}
 
 /** Payload of a federation message (mirrors the db column type). */
 export type FederationMessageBody = {

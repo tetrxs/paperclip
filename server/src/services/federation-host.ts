@@ -1,12 +1,13 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { agents, issueAttachments, issueComments, type Db } from "@paperclipai/db";
 import type { FederationHost } from "../modules/federation/index.js";
+import { agentAppearanceSchema } from "@paperclipai/shared";
 import { logger } from "../middleware/logger.js";
 import { createLocalEncryptedCipher } from "../secrets/local-encrypted-provider.js";
 import { getStorageService } from "../storage/index.js";
 import type { StorageService } from "../storage/types.js";
 import { logActivity } from "./activity-log.js";
-import { createAgentLifecycle, createFederatedAgentInTransaction } from "./agent-lifecycle.js";
+import { createAgentLifecycle, createFederatedAgentInTransaction, updateFederatedAgentLook } from "./agent-lifecycle.js";
 import { DELIVERY_QUEUES, notifyDeliveryWork } from "./delivery-work-notifications.js";
 import { issueService } from "./issues.js";
 
@@ -33,6 +34,9 @@ async function readAll(stream: NodeJS.ReadableStream, limit: number): Promise<Bu
  * stand-in agents and wakes, all through Paperclip's own services so every
  * write is logged and publishes its usual events.
  */
+/** Title of a partner's agent that has none of its own. */
+const PARTNER_AGENT_TITLE = "Partner agent";
+
 export function createFederationHost(db: Db, deps: {
   wakeup: Wakeup;
   storage?: () => StorageService;
@@ -226,12 +230,27 @@ export function createFederationHost(db: Db, deps: {
       const agent = await db.transaction((tx) => createFederatedAgentInTransaction(tx as unknown as Db, {
         companyId: input.companyId,
         name: input.name,
-        title: input.title,
+        title: input.title ?? PARTNER_AGENT_TITLE,
         icon: input.icon,
-        adapterConfig: { linkId: input.linkId, remoteAgentId: input.remoteAgentId, remoteName: input.remoteName },
+        adapterConfig: { linkId: input.linkId, remoteAgentId: input.remoteAgentId, remoteName: input.remoteName, partnerName: input.partnerName },
         createdByUserId: null,
       }));
+      await this.refreshStandIn(agent.id, input);
       return agent.id;
+    },
+
+    async refreshStandIn(agentId, look) {
+      const [row] = await db.select({ adapterConfig: agents.adapterConfig }).from(agents)
+        .where(and(eq(agents.id, agentId), eq(agents.adapterType, "federated")));
+      if (!row) return;
+      // Whatever the partner sends is checked like any appearance; anything else falls back to the default look.
+      const appearance = agentAppearanceSchema.safeParse(look.appearance);
+      await updateFederatedAgentLook(db, agentId, {
+        title: look.title?.slice(0, 120) || PARTNER_AGENT_TITLE,
+        capabilities: look.description?.slice(0, 280) || null,
+        appearance: appearance.success && !appearance.data.customAvatarAssetId ? appearance.data : null,
+        adapterConfig: { ...(row.adapterConfig ?? {}), remoteName: look.remoteName, partnerName: look.partnerName },
+      });
     },
 
     async renameStandIn(agentId, name) {

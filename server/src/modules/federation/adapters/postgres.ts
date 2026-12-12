@@ -47,6 +47,8 @@ const agentColumns = {
   icon: agents.icon,
   status: agents.status,
   adapterType: agents.adapterType,
+  appearance: agents.appearance,
+  capabilities: agents.capabilities,
 };
 
 export function createPostgresFederationStore(db: Db): FederationStore {
