@@ -12,6 +12,7 @@ import { AgentConnectionInstructions } from "@/features/connections/ConnectionIn
 import type { AgentInstructionCandidate, AgentInstructionsBundle } from "@paperclipai/shared";
 import { InstructionHistory } from "../components/InstructionHistory";
 import { AgentCharacter } from "../components/AgentCharacter";
+import { AgentAvatarBuilder } from "../components/AgentAvatarBuilder";
 import { characterStateForAgent, HEARTBEAT_RUN_LIST_DEFAULT_LIMIT } from "@paperclipai/shared";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useParams, useNavigate, useLocation, Link, Navigate, useBeforeUnload, type NavigateFunction } from "@/lib/router";
@@ -553,6 +554,7 @@ export function AgentDetail() {
       }
     },
   });
+  const [avatarBuilderOpen, setAvatarBuilderOpen] = useState(false);
   const saveHeaderField = async (patch: { name?: string; title?: string | null }) => {
     if (!agent) return;
     if (configDirty || configSaving) {
@@ -861,9 +863,15 @@ export function AgentDetail() {
       ) : null}
       {/* Header */}
       <header className="agent-character-header flex items-center gap-2">
-        <div role="img" aria-label={`${agent.name} avatar`} className="shrink-0">
+        <button type="button" onClick={() => setAvatarBuilderOpen(true)} aria-label={`Change ${agent.name}'s avatar`} title="Change avatar"
+          className="group relative shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
           <AgentCharacter agent={agent} state={characterStateForAgent(currentAgent.status) === "rest" ? "idle" : characterStateForAgent(currentAgent.status)} size={128} className="agent-header-character" trackingScope="page" followCursor />
-        </div>
+          <span className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-background/90 px-2 py-0.5 text-xs text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            Change avatar
+          </span>
+        </button>
+        <AgentAvatarBuilder open={avatarBuilderOpen} onOpenChange={setAvatarBuilderOpen} agent={agent}
+          onSave={(appearance) => headerUpdate.mutateAsync({ target: agent, patch: { appearance } })} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
             <InlineEditor

@@ -69,7 +69,7 @@ import {
   sendChatMessageSchema,
   markIssueReadSchema,
   agentCommentaryQuerySchema,
-  AGENT_PALETTE_IDS,
+  AGENT_PALETTE_IDS, BUILT_AVATAR_STYLES,
   AGENT_AVATAR_SIZES,
   CHARACTER_STATES,
   agentAppearanceSchema,
@@ -1431,6 +1431,13 @@ const AGENT_SETUP_TOKEN_OPERATIONS = new Set([
 
 const PUBLIC_OPERATIONS = new Set([
   "GET /api/agent-avatars/{version}/{palette}/{file}",
+  "GET /api/agent-avatars/built/{file}",
+  "GET /api/agent-avatar-styles",
+  // Paperclip to Paperclip: the pair call carries the one-time invite secret, pull and exchange an Ed25519 signature.
+  "POST /api/federation/v1/pair",
+  "POST /api/federation/v1/hello",
+  "POST /api/federation/v1/pull",
+  "POST /api/federation/v1/exchange",
   "GET /api/health",
   "GET /api/liveness",
   "HEAD /api/liveness",
@@ -3512,6 +3519,147 @@ registry.registerPath({
     429: { description: "Cold-render admission limit for this client; Cache-Control: no-store; Retry-After in seconds. Cached portraits remain available." },
     503: { description: "Retryable rendering/storage failure; Cache-Control: no-store; Retry-After: 5" },
   },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/agent-avatars/built/{file}",
+  tags: ["agents"],
+  summary: "Draw a built agent avatar",
+  description: "SVG drawn offline with DiceBear from a style and the chosen parts; unknown parts and values are ignored. Every choice is in the URL, so successful URLs are immutable for one year.",
+  request: {
+    params: z.object({ file: z.enum(BUILT_AVATAR_STYLES.map((style) => `${style}.svg`)) }),
+    query: z.object({ seed: z.string().max(64), muted: z.enum(["1"]).optional() }).catchall(z.string().regex(/^[a-zA-Z0-9]{1,40}$/)),
+  },
+  responses: {
+    200: { description: "SVG avatar; Content-Security-Policy: default-src 'none'", content: { "image/svg+xml": { schema: { type: "string" } } } },
+    400: r.badRequest,
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/federation/v1/pair",
+  tags: ["projects"],
+  summary: "Pair with an invite (server to server)",
+  description: "The joining Paperclip proves the one-time invite secret and sends its public key.",
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/federation/v1/hello",
+  tags: ["projects"],
+  summary: "Check that this Paperclip can be reached",
+  description: "Returns {paperclip: \"federation-v1\"}.",
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/federation/v1/pull",
+  tags: ["projects"],
+  summary: "Fetch queued messages (server to server)",
+  description: "Signed with the link's Ed25519 key; held until messages wait or the hold ends.",
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/federation/v1/exchange",
+  tags: ["projects"],
+  summary: "Deliver messages (server to server)",
+  description: "Signed with the link's Ed25519 key over the exact request bytes.",
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/federation",
+  tags: ["projects"],
+  summary: "List the company's partner links with their colleagues",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/projects/{projectId}/federation/invites",
+  tags: ["projects"],
+  summary: "Create an invite code for a project",
+  request: { params: z.object({ companyId: z.string(), projectId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/projects/{projectId}/federation/redeem",
+  tags: ["projects"],
+  summary: "Join a partner's project with an invite code",
+  request: { params: z.object({ companyId: z.string(), projectId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "patch",
+  path: "/api/companies/{companyId}/federation/links/{linkId}",
+  tags: ["projects"],
+  summary: "Rename, pause, share agents or change delivery of a partner link",
+  request: { params: z.object({ companyId: z.string(), linkId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/api/companies/{companyId}/federation/links/{linkId}",
+  tags: ["projects"],
+  summary: "Remove a partner link",
+  request: { params: z.object({ companyId: z.string(), linkId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/federation/links/{linkId}/colleagues",
+  tags: ["projects"],
+  summary: "Add a partner's agent to your team",
+  request: { params: z.object({ companyId: z.string(), linkId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "patch",
+  path: "/api/companies/{companyId}/federation/colleagues/{agentId}",
+  tags: ["projects"],
+  summary: "Rename a partner colleague",
+  request: { params: z.object({ companyId: z.string(), agentId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/api/companies/{companyId}/federation/colleagues/{agentId}",
+  tags: ["projects"],
+  summary: "Remove a partner colleague from your team",
+  request: { params: z.object({ companyId: z.string(), agentId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/agent-updates",
+  tags: ["agents"],
+  summary: "Agent results and problems for the signed-in person's inbox",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/agent-avatar-styles",
+  tags: ["agents"],
+  summary: "List avatar builder styles with their parts, choices and licence",
+  responses: { 200: r.ok() },
 });
 
 registry.registerPath({

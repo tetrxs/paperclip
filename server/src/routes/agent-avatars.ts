@@ -1,7 +1,8 @@
 import { finished, pipeline } from "node:stream/promises";
 import { Router } from "express";
 import { z } from "zod";
-import { AGENT_PALETTE_IDS, AGENT_AVATAR_SIZES, CHARACTER_STATES, appearanceForPalette, type AgentAvatarSize } from "@paperclipai/shared";
+import { builtAvatarSchema, AGENT_PALETTE_IDS, AGENT_AVATAR_SIZES, CHARACTER_STATES, appearanceForPalette, type AgentAvatarSize } from "@paperclipai/shared";
+import { builtAvatarStyles, renderBuiltAvatar } from "../services/agent-avatar-builder.js";
 import { AvatarAdmissionError, createAgentAvatarService } from "../services/agent-avatars.js";
 import { createStorageProviderFromConfig } from "../storage/provider-registry.js";
 import { loadConfig } from "../config.js";
@@ -28,6 +29,24 @@ const requestSchema = z.object({
 export function agentAvatarRoutes(injected?: ReturnType<typeof createAgentAvatarService>): { router: ReturnType<typeof Router>; close(): Promise<void> } {
   const router = Router();
   let service = injected;
+  router.get("/agent-avatar-styles", (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.json({ styles: builtAvatarStyles() });
+  });
+  // Built avatars: every choice is in the URL, so one URL is always the same picture.
+  router.get("/agent-avatars/built/:file", (req, res) => {
+    const match = /^([a-zA-Z]+)\.svg$/.exec(String(req.params.file));
+    const { seed, muted, ...options } = Object.fromEntries(Object.entries(req.query).map(([key, value]) => [key, typeof value === "string" ? value : ""]));
+    const parsed = builtAvatarSchema.safeParse({ style: match?.[1], seed: seed ?? "", options });
+    if (!match || !parsed.success) {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(400).json({ error: "Unsupported avatar style or option" }); return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.type("image/svg+xml").send(renderBuiltAvatar(parsed.data, { muted: muted === "1" }));
+  });
   router.get("/agent-avatars/:version/:palette/:file", async (req, res) => {
     const file = String(req.params.file);
     const parsed = requestSchema.safeParse({ ...req.query, version: req.params.version, palette: req.params.palette, pose: file.endsWith(".png") ? file.slice(0, -4) : file });

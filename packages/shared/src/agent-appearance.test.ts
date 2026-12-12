@@ -49,3 +49,26 @@ describe("agent appearance", () => {
     expect(agentAvatarUrl(appearance)).not.toContain("background=");
   });
 });
+
+describe("built avatars", () => {
+  const built = { ...appearanceForPalette("deep-tide"), built: { style: "avataaars" as const, seed: "Lena", options: { top: "hat", clothing: "hoodie", clothesColor: "65c9ff" } } };
+  it("accepts a built avatar and keeps the palette for the accent", () => {
+    expect(agentAppearanceSchema.safeParse(built).success).toBe(true);
+    expect(resolveAgentAppearance(built).paletteId).toBe("deep-tide");
+  });
+  it("rejects unknown styles and unsafe option keys or values", () => {
+    expect(agentAppearanceSchema.safeParse({ ...built, built: { ...built.built, style: "gravatar" } }).success).toBe(false);
+    expect(agentAppearanceSchema.safeParse({ ...built, built: { ...built.built, options: { "a b": "x" } } }).success).toBe(false);
+    expect(agentAppearanceSchema.safeParse({ ...built, built: { ...built.built, options: { top: "<svg>" } } }).success).toBe(false);
+  });
+  it("points to a stable SVG URL whatever the option order", () => {
+    const url = agentAvatarUrl(built, 48, 2);
+    expect(url).toBe("/api/agent-avatars/built/avataaars.svg?seed=Lena&clothesColor=65c9ff&clothing=hoodie&top=hat");
+    const reordered = { ...built, built: { ...built.built, options: { clothesColor: "65c9ff", top: "hat", clothing: "hoodie" } } };
+    expect(agentAvatarUrl(reordered, 24)).toBe(url);
+    expect(agentAvatarUrl(built, 24, 1, "rest", true)).toBe(`${url}&muted=1`);
+  });
+  it("an uploaded image still wins over a built avatar", () => {
+    expect(agentAvatarUrl({ ...built, customAvatarAssetId: "22222222-2222-4222-8222-222222222222" })).toBe("/api/assets/22222222-2222-4222-8222-222222222222/content");
+  });
+});
