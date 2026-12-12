@@ -1,5 +1,5 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { agents, issueAttachments, issueComments, type Db } from "@paperclipai/db";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { agents, issueAttachments, issueComments, issues as issueRows, type Db } from "@paperclipai/db";
 import type { FederationHost } from "../modules/federation/index.js";
 import { agentAppearanceSchema } from "@paperclipai/shared";
 import { logger } from "../middleware/logger.js";
@@ -113,6 +113,20 @@ export function createFederationHost(db: Db, deps: {
         assigneeAgentId: issue.assigneeAgentId ?? null,
         originKind: issue.originKind ?? "manual",
       };
+    },
+
+    async workingIssues(input) {
+      const rows = await db.select().from(issueRows).where(and(
+        eq(issueRows.companyId, input.companyId),
+        eq(issueRows.projectId, input.projectId),
+        eq(issueRows.assigneeAgentId, input.agentId),
+        eq(issueRows.status, "in_progress"),
+        isNull(issueRows.hiddenAt),
+      ));
+      return rows.filter((row) => row.originKind !== "federation").map((row) => ({
+        id: row.id, companyId: row.companyId, projectId: row.projectId ?? null, identifier: row.identifier ?? null,
+        title: row.title, status: row.status, assigneeAgentId: row.assigneeAgentId ?? null, originKind: row.originKind ?? "manual",
+      }));
     },
 
     async readComment(commentId) {
