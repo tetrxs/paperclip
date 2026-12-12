@@ -74,3 +74,7 @@ Vorher ist heute messbar: Agent pausieren (bricht ab), Wartungsmodus plus Neusta
 ## Entscheidung (2026-12-11)
 
 Vincent: "Ok für G1 & G2, Pausieren soll einfrieren." Für die übrigen Fragen gelten die Vorschläge: Leitende Agenten frieren nur ihre Unterstellten ein, ein laufendes Werkzeug bekommt 120 s Frist. Umsetzung in der Reihenfolge A, B, C, jede Stufe mit eigener Messung.
+
+## Umgesetzt: sichere Stelle (2026-12-12)
+
+Gebaut wie vorgeschlagen, ohne Adapter-Haken: Paperclip liest den Ausgabestrom jedes Laufs mit (`run-tool-tracker.ts`) und weiß, ob gerade ein Werkzeug offen ist. Ist eins offen, friert die Pause den Lauf erst ein, wenn das Werkzeug fertig ist, höchstens nach 120 s (`PAPERCLIP_FREEZE_TOOL_GRACE_MS`). Danach steht `interruptedTool` am Lauf, und der Hinweis beim Fortsetzen nennt das Werkzeug. Entscheidung aus dem Bauch: die Frist ist ein Server-Wert, keine Einstellung in der Oberfläche, weil sie selten jemand ändern will. Messung: `webscale/docs/messungen/2026-12-12-g1-sichere-stelle.md`.

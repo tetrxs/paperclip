@@ -127,11 +127,13 @@ async function call(method, path, body) {
   return { ok: res.ok, status: res.status, json };
 }
 
-function toolUse(name, input, output, isError = false) {
+async function toolUse(name, input, output, isError = false, runMs = 0) {
   const id = `toolu_lab_${++toolSeq}`;
   inputTokens += 900;
   outputTokens += 60;
   emit({ type: "assistant", message: { model, content: [{ type: "tool_use", id, name, input }] } });
+  // `"runMs"`: the tool keeps running this long before its result comes back (G1 safe point).
+  if (runMs > 0) await sleep(runMs);
   emit({
     type: "user",
     message: { content: [{ type: "tool_result", tool_use_id: id, content: String(output ?? ""), is_error: Boolean(isError) }] },
@@ -211,7 +213,8 @@ async function runSteps(steps, issue, scope = "main") {
     if (step.text) text(step.text);
     if (step.tool) {
       await sleep(Number(step.delayMs ?? 150));
-      toolUse(step.tool, step.input ?? {}, step.output ?? "ok", step.isError);
+      logStep(stepKey, "tool");
+      await toolUse(step.tool, step.input ?? {}, step.output ?? "ok", step.isError, Number(step.runMs ?? 0));
     }
     // With a comment, the file is uploaded first and linked in it, as agents do.
     let attachmentLink = "";

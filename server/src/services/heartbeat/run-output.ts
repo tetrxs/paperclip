@@ -11,6 +11,7 @@ import { isRunLogStoreType, type RunLogHandle, type RunLogStore } from "../run-l
 import { appendExcerpt, canonicalNativeRunLogRedactionForms, compactRunLogChunk, redactCanonicalNativeRunLogChunk } from "./run-log.js";
 import { createNativeRunLogExporter, nativeRunLogPrefixCursor } from "../native-runtime/native-run-log-export.js";
 import { createRunSecretRedactionRegistry } from "../run-secret-redaction.js";
+import { runToolTracker } from "../run-tool-tracker.js";
 import {
   isHeartbeatRunRuntimeStatusActive,
   publishHeartbeatRunRuntimeProgress,
@@ -170,6 +171,8 @@ export function createHeartbeatRunOutput(db: Db, input: HeartbeatRunOutputInput)
       source?: CanonicalNativeLog,
     ) => {
       const sourceCursor = source?.sourceCursor;
+      // G1 safe point: remember which tool is running, so a pause can wait for it.
+      runToolTracker.observe(run.id, stream, chunk, run.agentId);
       const sanitizedChunk = source?.kind === "canonical_native"
         ? redactCanonicalNativeRunLogChunk(chunk, {
             redactIdentity: identityRedactor.redact,

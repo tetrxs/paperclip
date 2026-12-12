@@ -584,6 +584,8 @@ import { effectiveProjectWorkspacePolicy, sourcelessProjectWorkspacePolicy } fro
 import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 
 import { freezeAgentWork, resumeFrozenAgentWork } from "./agent-freeze.js";
+import { runToolTracker } from "./run-tool-tracker.js";
+import { wakeStoppingAgentLifecycle } from "./environment-lease-release-deferral.js";
 import { computeTaskDrain, applyTaskDrain, startTaskDrain, stopTaskDrain, readTaskDrain, subscribeTaskDrainChanges,
   subscribeTaskDrainExpiry } from "./task-admission.js";
 
@@ -1203,6 +1205,8 @@ export function heartbeatService(
           effect.previousStatus !== effect.status
         ) {
           clearHeartbeatRunRuntimeStatus(effect.runId);
+          // An ended run has no tool open any more: a pause must not wait for it.
+          runToolTracker.forget(effect.runId);
           void emitAgentTaskRunById(db, {
             runId: effect.runId,
             companyId: effect.companyId,
@@ -1600,8 +1604,12 @@ export function heartbeatService(
   registerHeldPreparationResumer(resumeSettledRun);
   registerCompletedTurnCleanupResumer(resumeSettledRun);
 
-  function cancelRunInternal(...args: Parameters<typeof runControl.cancelRunInternal>) {
-    return runControl.cancelRunInternal(...args);
+  async function cancelRunInternal(...args: Parameters<typeof runControl.cancelRunInternal>) {
+    const result = await runControl.cancelRunInternal(...args);
+    // A stopped run has no tool open any more, even when it stopped mid-tool:
+    // the agent's pause must not wait for that tool (G1 safe point).
+    runToolTracker.forget(args[0]);
+    return result;
   }
 
   function resumeExecutionWaitComments(...args: Parameters<typeof runControl.resumeExecutionWaitComments>) {
@@ -4920,13 +4928,37 @@ export function heartbeatService(
         .where(and(eq(heartbeatRuns.agentId, id), eq(heartbeatRuns.status, "running"))))
         .map((row) => ({ id: row.id, issueId: row.issueId ?? row.contextIssueId ?? null })),
       cancelRun: (runId, reason, options) => cancelRunInternal(runId, reason, options),
+      safePoint: {
+        openTool: (runId) => runToolTracker.openTool(runId),
+        wait: (runId, limitMs) => runToolTracker.waitForSafePoint(runId, limitMs),
+      },
+      // Poke the pause's stop pass once the stopped run has really ended, in the
+      // database and in this process (the same checks as its stop blocker): an
+      // earlier poke finds it still executing and backs off for half a minute.
+      afterLateFreeze: async (id, runId) => {
+        for (let waited = 0; waited < 30_000; waited += 250) {
+          const executingHere = liveRunExecutions.has(runId) || adapterExecutionControls.has(runId) || processRunCancellationSettlements.has(runId);
+          const [row] = executingHere ? [] : await db.select({ status: heartbeatRuns.status }).from(heartbeatRuns).where(eq(heartbeatRuns.id, runId));
+          if (!executingHere && (!row || isHeartbeatRunTerminalStatus(row.status))) break;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        runToolTracker.forget(runId);
+        return db.transaction((tx) => wakeStoppingAgentLifecycle(tx as unknown as Db, id));
+      },
+      // The grace for a running tool can be set for the lab; the default is 120 s.
+      limitMs: Number(process.env.PAPERCLIP_FREEZE_TOOL_GRACE_MS) || undefined,
+      stillPaused: async (id) => (await db
+        .select({ status: agents.status })
+        .from(agents)
+        .where(eq(agents.id, id)))[0]?.status === "paused",
     }, agentId),
 
     resumeFrozenForAgent: (agentId: string) => resumeFrozenAgentWork({
       listFrozenRuns: async (id) => {
         const runIssueId = sql<string>`coalesce(${heartbeatRuns.issueId}::text, ${heartbeatRuns.contextSnapshot}->>'issueId')`;
         const rows = await db
-          .select({ id: heartbeatRuns.id, issueId: runIssueId })
+          .select({ id: heartbeatRuns.id, issueId: runIssueId,
+            interruptedTool: sql<string | null>`${heartbeatRuns.resultJson}->'frozen'->>'interruptedTool'` })
           .from(heartbeatRuns)
           .innerJoin(issues, sql`${issues.id}::text = ${runIssueId}`)
           .where(and(
@@ -4945,6 +4977,11 @@ export function heartbeatService(
         .where(and(eq(heartbeatRuns.id, runId), sql`${heartbeatRuns.resultJson}->>'freezeResumedAt' is null`))
         .returning({ id: heartbeatRuns.id })).length > 0,
       wakeup: (id, options) => trackWakeup(id, options as Parameters<typeof trackWakeup>[1]),
+      // Retries come every two seconds while the pause winds down: log the first and then every 15th.
+      onWakeError: (runId, error, attempt) => {
+        if (attempt % 15 !== 0) return;
+        logger.info({ runId, attempt, err: error instanceof Error ? error.message : String(error) }, "freeze resume not delivered yet");
+      },
     }, agentId),
 
     cancelInvocationsForAgents: (agentIds: string[], reason: string) =>
