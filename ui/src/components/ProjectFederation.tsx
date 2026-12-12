@@ -73,6 +73,7 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
   const [code, setCode] = useState("");
   const [invite, setInvite] = useState<{ code: string; expiresAt: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [unreachable, setUnreachable] = useState(false);
   const { pushToast } = useToastActions();
 
   const create = useMutation({
@@ -81,7 +82,7 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
     onError: (error) => pushToast({ title: "Invite not created", body: errorText(error), tone: "error" }),
   });
   const redeem = useMutation({
-    mutationFn: () => federationApi.redeem(companyId, projectId, code.trim(), selfUrl),
+    mutationFn: () => federationApi.redeem(companyId, projectId, code.trim(), unreachable ? "" : selfUrl),
     onSuccess: (link) => {
       setCode("");
       setMode(null);
@@ -135,13 +136,41 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
             <span className="text-xs text-muted-foreground">Invite code from the other Paperclip</span>
             <Textarea value={code} onChange={(event) => setCode(event.target.value)} placeholder="pcv1.…" className="max-w-xl font-mono text-xs" rows={3} />
           </label>
-          {addressField}
+          <label className="flex max-w-xl items-start gap-2">
+            <Checkbox checked={unreachable} onCheckedChange={(checked) => setUnreachable(checked === true)} className="mt-0.5" />
+            <span className="grid gap-0.5">
+              <span className="text-sm">This Paperclip can't be reached from outside</span>
+              <span className="text-xs text-muted-foreground">Behind a firewall or without a public address. It then fetches its messages from the other side, which keeps the request open, so messages still arrive within seconds.</span>
+            </span>
+          </label>
+          {!unreachable && addressField}
           <div>
-            <Button size="sm" disabled={!code.trim() || !selfUrl.trim() || redeem.isPending} onClick={() => redeem.mutate()}>Link this project</Button>
+            <Button size="sm" disabled={!code.trim() || (!unreachable && !selfUrl.trim()) || redeem.isPending} onClick={() => redeem.mutate()}>Link this project</Button>
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+/** How messages travel on this link, and the switch for a side that can't (or can again) be reached. */
+function DeliveryLine({ link, disabled, onChange }: { link: FederationLinkOverview["link"]; disabled: boolean; onChange: (reachability: "push" | "self_pulls") => void }) {
+  const action = "underline underline-offset-2 hover:text-foreground disabled:opacity-50";
+  if (link.reachability === "peer_pulls") {
+    return <span className="text-xs text-muted-foreground">Their Paperclip can't be reached from here, so it fetches its messages from this one.</span>;
+  }
+  if (link.reachability === "self_pulls") {
+    return (
+      <span className="text-xs text-muted-foreground">
+        This Paperclip can't be reached from outside, so it fetches its messages from them.
+        {link.selfUrl ? <> <button type="button" className={action} disabled={disabled} onClick={() => onChange("push")}>It's reachable again at {link.selfUrl}</button></> : null}
+      </span>
+    );
+  }
+  return (
+    <span className="text-xs text-muted-foreground">
+      Both sides send directly. <button type="button" className={action} disabled={disabled} onClick={() => onChange("self_pulls")}>This Paperclip can't be reached? Fetch messages instead</button>
+    </span>
   );
 }
 
@@ -200,7 +229,8 @@ function LinkCard({ entry, companyId, localAgents, refresh }: {
               {link.lastContactAt ? <> · last contact {timeAgo(link.lastContactAt)}</> : null}
             </span>
           )}
-          {link.lastError && live ? <span className="text-xs text-destructive">Last delivery failed: {link.lastError}</span> : null}
+          {live && <DeliveryLine link={link} disabled={run.isPending} onChange={(reachability) => update({ reachability })} />}
+          {link.lastError && live ? <span className="text-xs text-destructive">Last contact failed: {link.lastError.replace(/^fetch: /, "")}</span> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {live && (

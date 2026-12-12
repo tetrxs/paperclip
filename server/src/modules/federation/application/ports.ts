@@ -30,7 +30,7 @@ export interface FederationLink {
   updatedAt: Date;
 }
 
-export type MessageKind = "message" | "roster" | "pause" | "unlink" | "status";
+export type MessageKind = "message" | "roster" | "pause" | "unlink" | "status" | "reach";
 
 export interface FederationMessage {
   id: string;
@@ -108,8 +108,14 @@ export interface FederationStore {
   markRetry(linkId: string, ids: string[], error: string, nextAttemptAt: Date): Promise<void>;
   countMessagesSince(linkId: string, direction: "out" | "in", since: Date): Promise<number>;
   recentMessages(linkId: string, limit: number): Promise<FederationMessage[]>;
-  /** Link ids with pending outgoing messages, with the earliest due time. */
+  /** Links we push to that have pending outgoing messages, with the earliest due time. */
   pendingLinks(): Promise<Array<{ linkId: string; nextAttemptAt: Date | null }>>;
+  /** Handed to a fetching side, not yet acknowledged: offered again at `nextAttemptAt`. */
+  markOffered(linkId: string, ids: string[], nextAttemptAt: Date): Promise<void>;
+  /** Makes every pending outgoing message of the link due now. */
+  rescheduleOutgoing(linkId: string, now: Date): Promise<void>;
+  /** Links on which this side fetches its messages (cannot be reached). */
+  listPullingLinks(): Promise<string[]>;
 
   listStandIns(companyId: string, linkId?: string): Promise<StandIn[]>;
   getAgents(companyId: string, ids: string[]): Promise<LocalAgent[]>;
@@ -169,5 +175,9 @@ export interface FederationHost {
   logActivity(input: { companyId: string; actorUserId: string | null; action: string; entityId: string; details: Record<string, unknown> }): Promise<void>;
   /** Tells the delivery worker that the link has messages to send. */
   notifyOutbox(linkId: string): void;
+  /** Is a Paperclip answering at this address? Short timeout. */
+  probe(url: string): Promise<boolean>;
+  /** Links were added, removed or changed how they are reached: the fetch loops follow. */
+  linksChanged(): void;
   log(level: "info" | "warn", message: string, fields: Record<string, unknown>): void;
 }

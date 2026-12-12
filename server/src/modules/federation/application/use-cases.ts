@@ -7,6 +7,11 @@ import {
   FEDERATION_MAX_HOPS,
   FEDERATION_MAX_MESSAGES_PER_HOUR,
   FEDERATION_MAX_MESSAGE_BYTES,
+  FEDERATION_MAX_CLOCK_SKEW_MS,
+  FEDERATION_PULL_HOLD_MS,
+  REACH_PEER_PULLS,
+  REACH_PUSH,
+  REACH_SELF_PULLS,
   decodeInvite,
   deriveShortCode,
   encodeInvite,
@@ -52,7 +57,11 @@ export type PairRequest = {
   peer: { linkId: string; url: string; publicKey: string; companyName: string; projectName: string; agents: FederationPeerAgent[] };
 };
 
-export type PairResponse = { linkId: string; publicKey: string; companyName: string; projectName: string; agents: FederationPeerAgent[] };
+/** `peerPulls`: we could not reach the redeeming side, it fetches its messages from us. */
+export type PairResponse = { linkId: string; publicKey: string; companyName: string; projectName: string; agents: FederationPeerAgent[]; peerPulls?: boolean };
+
+/** Result of one fetch by a side behind a firewall. */
+export type PullOutcome = { outcome: "received" | "empty" | "stopped" | "failed"; messages: number; elapsedMs: number; error?: string };
 
 /** Base64 characters of files in one exchange request (about 50 MB of files). */
 const FEDERATION_MAX_REQUEST_FILE_CHARS = Math.ceil(FEDERATION_MAX_MESSAGE_BYTES / 3) * 4;
@@ -71,7 +80,41 @@ function isImage(contentType: string) {
   return contentType.startsWith("image/");
 }
 
-export function createFederationUseCases(store: FederationStore, host: FederationHost) {
+export function createFederationUseCases(store: FederationStore, host: FederationHost, options: { pullHoldMs?: number } = {}) {
+  const pullHoldMs = options.pullHoldMs ?? FEDERATION_PULL_HOLD_MS;
+  /** Held fetches per link, woken when a message is queued. */
+  const pullWaiters = new Map<string, Set<() => void>>();
+  /** Fetch nonces seen per link (a captured fetch cannot be replayed to read messages). */
+  const seenPullNonces = new Map<string, Map<string, number>>();
+  /** Messages we fetched and handled, acknowledged with the next fetch. */
+  const pendingAcks = new Map<string, string[]>();
+
+  function wakePull(linkId: string) {
+    const waiters = pullWaiters.get(linkId);
+    if (!waiters) return;
+    pullWaiters.delete(linkId);
+    for (const wake of waiters) wake();
+  }
+
+  function waitForQueued(linkId: string, ms: number, signal?: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        pullWaiters.get(linkId)?.delete(finish);
+        signal?.removeEventListener("abort", finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, ms);
+      signal?.addEventListener("abort", finish);
+      const set = pullWaiters.get(linkId) ?? new Set();
+      set.add(finish);
+      pullWaiters.set(linkId, set);
+    });
+  }
+
   async function uniqueShortCode(companyId: string, wanted: string, exceptLinkId?: string) {
     const used = new Set((await store.listLinks(companyId)).filter((l) => l.id !== exceptLinkId && l.status !== "removed").map((l) => l.shortCode));
     if (!used.has(wanted)) return wanted;
@@ -112,6 +155,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       nextAttemptAt: host.now(),
     });
     host.notifyOutbox(link.id);
+    wakePull(link.id);
   }
 
   // ---------------------------------------------------------------- pairing
@@ -150,13 +194,14 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     return { link, code };
   }
 
+  /** `selfUrl` empty: this Paperclip cannot be reached from outside and fetches its messages. */
   async function redeemInvite(input: { companyId: string; projectId: string; code: string; selfUrl: string; userId: string | null }) {
     const invite = decodeInvite(input.code);
     if (!invite) throw new FederationError(422, "This is not a Paperclip invite code.", "invalid_code");
     const peerUrl = normalizePeerUrl(invite.url);
     if (!isAllowedPeerUrl(peerUrl)) throw new FederationError(422, "The invite points to an insecure address.", "insecure_url");
-    const selfUrl = normalizePeerUrl(input.selfUrl);
-    if (!isAllowedPeerUrl(selfUrl)) throw new FederationError(422, "The address must use HTTPS, a Tailscale name or this machine.", "insecure_url");
+    const selfUrl = input.selfUrl.trim() ? normalizePeerUrl(input.selfUrl) : "";
+    if (selfUrl && !isAllowedPeerUrl(selfUrl)) throw new FederationError(422, "The address must use HTTPS, a Tailscale name or this machine.", "insecure_url");
     const project = await store.project(input.projectId);
     if (!project || project.companyId !== input.companyId) throw new FederationError(404, "Project not found", "project_not_found");
 
@@ -180,7 +225,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     try {
       response = await host.post(`${peerUrl}/api/federation/v1/pair`, JSON.stringify(request), {});
     } catch (error) {
-      throw new FederationError(502, `The other Paperclip did not answer at ${peerUrl}.`, "peer_unreachable");
+      throw new FederationError(502, `The other Paperclip did not answer at ${peerUrl}. The side that creates the invite must be reachable; if yours is and theirs is not, swap: you invite, they join.`, "peer_unreachable");
     }
     if (response.status !== 200) {
       const message = (response.json as { error?: string } | null)?.error ?? `status ${response.status}`;
@@ -206,10 +251,11 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       inviteExpiresAt: null,
       sharedAgentIds,
       peerAgents: Array.isArray(peer.agents) ? peer.agents : [],
-      reachability: "push",
+      reachability: !selfUrl || peer.peerPulls ? REACH_SELF_PULLS : REACH_PUSH,
       createdByUserId: input.userId,
       lastContactAt: host.now(),
     });
+    if (link.reachability === REACH_SELF_PULLS) host.linksChanged();
     await host.logActivity({ companyId: input.companyId, actorUserId: input.userId, action: "federation.linked", entityId: link.id, details: { projectId: input.projectId, peerUrl, peerCompanyName: peer.companyName } });
     return link;
   }
@@ -224,8 +270,11 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       throw new FederationError(410, "This invite has expired.", "invite_expired");
     }
     const peer = request.peer;
-    const peerUrl = normalizePeerUrl(String(peer?.url ?? ""));
-    if (!peer?.linkId || !peer.publicKey || !isAllowedPeerUrl(peerUrl)) throw new FederationError(422, "The pairing request is incomplete.", "pair_invalid");
+    const rawUrl = String(peer?.url ?? "").trim();
+    const peerUrl = rawUrl ? normalizePeerUrl(rawUrl) : "";
+    if (!peer?.linkId || !peer.publicKey || (peerUrl && !isAllowedPeerUrl(peerUrl))) throw new FederationError(422, "The pairing request is incomplete.", "pair_invalid");
+    // No address, or nobody answers there: that side is behind a firewall and fetches from us.
+    const peerPulls = !peerUrl || !(await host.probe(peerUrl).catch(() => false));
     const updated = await store.updateLink(invite.id, {
       status: "active",
       name: peer.companyName || "Partner",
@@ -236,24 +285,26 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       peerProjectName: peer.projectName,
       peerPublicKey: peer.publicKey,
       peerAgents: Array.isArray(peer.agents) ? peer.agents : [],
+      reachability: peerPulls ? REACH_PEER_PULLS : REACH_PUSH,
       inviteSecretHash: null,
       inviteExpiresAt: null,
       lastContactAt: host.now(),
     });
     const project = await store.project(invite.projectId);
-    await host.logActivity({ companyId: invite.companyId, actorUserId: null, action: "federation.linked", entityId: invite.id, details: { peerUrl, peerCompanyName: peer.companyName } });
+    await host.logActivity({ companyId: invite.companyId, actorUserId: null, action: "federation.linked", entityId: invite.id, details: { peerUrl, peerCompanyName: peer.companyName, peerPulls } });
     return {
       linkId: invite.id,
       publicKey: invite.localPublicKey,
       companyName: await store.companyName(invite.companyId),
       projectName: project?.name ?? "",
       agents: await sharedRoster(updated ?? invite),
+      peerPulls,
     };
   }
 
   // ------------------------------------------------------------ management
 
-  async function updateLink(input: { companyId: string; linkId: string; userId: string | null; name?: string; shortCode?: string; status?: "active" | "paused"; sharedAgentIds?: string[] }) {
+  async function updateLink(input: { companyId: string; linkId: string; userId: string | null; name?: string; shortCode?: string; status?: "active" | "paused"; sharedAgentIds?: string[]; reachability?: "push" | "self_pulls"; selfUrl?: string }) {
     const link = await requireLink(input.companyId, input.linkId);
     if (link.status === "removed") throw new FederationError(409, "This link was removed.", "link_removed");
     const patch: Partial<FederationLink> = {};
@@ -268,6 +319,16 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       patch.sharedAgentIds = own.filter((a) => a.adapterType !== "federated").map((a) => a.id);
     }
     if (input.status !== undefined && link.status !== "invited") patch.status = input.status;
+    if (input.selfUrl !== undefined) {
+      const selfUrl = input.selfUrl.trim() ? normalizePeerUrl(input.selfUrl) : "";
+      if (selfUrl && !isAllowedPeerUrl(selfUrl)) throw new FederationError(422, "The address must use HTTPS, a Tailscale name or this machine.", "insecure_url");
+      patch.selfUrl = selfUrl;
+    }
+    const reachChange = input.reachability !== undefined && link.status !== "invited" && input.reachability !== link.reachability ? input.reachability : null;
+    if (reachChange === REACH_PUSH && !(patch.selfUrl ?? link.selfUrl)) {
+      throw new FederationError(422, "Enter the address under which the other side reaches this Paperclip.", "address_required");
+    }
+    if (reachChange) patch.reachability = reachChange;
     const updated = (await store.updateLink(link.id, patch)) ?? link;
 
     if (patch.shortCode && patch.shortCode !== link.shortCode) {
@@ -279,7 +340,10 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     if (updated.status !== "invited") {
       if (patch.sharedAgentIds) await queue(updated, { kind: "roster", body: { agents: await sharedRoster(updated) } });
       if (patch.status && patch.status !== link.status) await queue(updated, { kind: "status", body: { text: patch.status } });
+      // Reachable again: tell the other side where to send. Fetching tells it by fetching.
+      if (reachChange === REACH_PUSH) await queue(updated, { kind: "reach", body: { text: updated.selfUrl } });
     }
+    if (reachChange || patch.status) host.linksChanged();
     await host.logActivity({ companyId: link.companyId, actorUserId: input.userId, action: "federation.updated", entityId: link.id, details: { ...patch } });
     return updated;
   }
@@ -291,6 +355,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       await deliver(link.id).catch(() => undefined);
     }
     const updated = await store.updateLink(link.id, { status: "removed", inviteSecretHash: null, inviteExpiresAt: null });
+    host.linksChanged();
     await host.logActivity({ companyId: link.companyId, actorUserId: input.userId, action: "federation.removed", entityId: link.id, details: {} });
     return updated;
   }
@@ -472,18 +537,8 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     return { id: message.id, kind: message.kind, conversationId: message.conversationId, hop: message.hop, fromAgentId: message.fromAgentId, toAgentId: message.toAgentId, body, files };
   }
 
-  /** Sends due messages of a link. Returns false when the other side was not reached. */
-  async function deliver(linkId: string): Promise<boolean> {
-    const link = await store.getLink(linkId);
-    if (!link || !link.peerUrl || !link.peerLinkId) return true;
-    const due = await store.dueOutgoing(link.id, host.now(), 20);
-    if (due.length === 0) return true;
-    if (link.status === "removed" && !due.every((m) => m.kind === "unlink")) {
-      await store.markDelivered(link.id, due.filter((m) => m.kind !== "unlink").map((m) => m.id), host.now());
-    }
-    const candidates = link.status === "removed" ? due.filter((m) => m.kind === "unlink") : due;
-    if (candidates.length === 0) return true;
-    // One request carries at most one message's worth of files; the rest follow.
+  /** One request carries at most one message's worth of files; the rest follow. */
+  async function packWire(link: FederationLink, candidates: FederationMessage[]) {
     const wire: WireMessage[] = [];
     let bytes = 0;
     for (const message of candidates) {
@@ -493,6 +548,26 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       wire.push(next);
       bytes += size;
     }
+    return wire;
+  }
+
+  /** Sends due messages of a link. Returns false when the other side was not reached. */
+  async function deliver(linkId: string): Promise<boolean> {
+    const link = await store.getLink(linkId);
+    if (!link || !link.peerUrl || !link.peerLinkId) return true;
+    // The other side fetches its messages (it cannot be reached).
+    if (link.reachability === REACH_PEER_PULLS) {
+      wakePull(link.id);
+      return true;
+    }
+    const due = await store.dueOutgoing(link.id, host.now(), 20);
+    if (due.length === 0) return true;
+    if (link.status === "removed" && !due.every((m) => m.kind === "unlink")) {
+      await store.markDelivered(link.id, due.filter((m) => m.kind !== "unlink").map((m) => m.id), host.now());
+    }
+    const candidates = link.status === "removed" ? due.filter((m) => m.kind === "unlink") : due;
+    if (candidates.length === 0) return true;
+    const wire = await packWire(link, candidates);
     const sendable = candidates.slice(0, wire.length);
     const body = JSON.stringify({ messages: wire });
     const headers = signRequest({ privateKey: host.unseal(link.localPrivateKeySealed), linkId: link.peerLinkId, body, now: host.now() });
@@ -572,11 +647,31 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       return;
     }
     if (message.kind === "status") {
-      await store.updateLink(link.id, { peerStatus: message.body?.text === "paused" ? "paused" : null });
+      const paused = message.body?.text === "paused";
+      await store.updateLink(link.id, { peerStatus: paused ? "paused" : null });
+      if (!paused) {
+        // Resumed: what waited for it goes now, not after the backoff.
+        await store.rescheduleOutgoing(link.id, host.now());
+        host.notifyOutbox(link.id);
+        wakePull(link.id);
+      }
+      return;
+    }
+    if (message.kind === "reach") {
+      // The other side can be reached again at this address: we push from now on.
+      const url = normalizePeerUrl(String(message.body?.text ?? ""));
+      if (!isAllowedPeerUrl(url) || !(await host.probe(url).catch(() => false))) {
+        host.log("warn", "federation peer says it is reachable but is not", { linkId: link.id, url });
+        return;
+      }
+      await store.updateLink(link.id, { reachability: REACH_PUSH, peerUrl: url });
+      await store.rescheduleOutgoing(link.id, host.now());
+      host.notifyOutbox(link.id);
       return;
     }
     if (message.kind === "unlink") {
       await store.updateLink(link.id, { peerStatus: "removed", status: "removed" });
+      host.linksChanged();
       return;
     }
     if (!message.conversationId || !message.fromAgentId || !message.toAgentId) return;
@@ -676,13 +771,118 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       }
     }
     await store.updateLink(link.id, { lastContactAt: host.now() });
-    let back: WireMessage[] = [];
-    if (link.reachability === "pull") {
-      const owed = await store.pendingOutgoing(link.id, 20);
-      back = await Promise.all(owed.map((m) => toWire(link, m)));
-      await store.markDelivered(link.id, owed.map((m) => m.id), host.now());
+    return { accepted, messages: [] as WireMessage[] };
+  }
+
+  /**
+   * The other side cannot be reached and fetches its messages (signed). It
+   * acknowledges what it handled with its next fetch; until then a message
+   * stays pending and is offered again after a backoff. With nothing due the
+   * fetch is held until a message is queued or `pullHoldMs` passes.
+   */
+  async function handlePull(headers: Record<string, unknown>, rawBody: string, signal?: AbortSignal) {
+    const linkId = readLinkHeader(headers);
+    const link = linkId ? await store.getLink(linkId) : null;
+    if (!link || !link.peerPublicKey) throw new FederationError(404, "Unknown link", "link_unknown");
+    const check = verifyRequest({ publicKey: link.peerPublicKey, headers, body: rawBody, now: host.now() });
+    if (!check.ok) throw new FederationError(401, `Signature check failed (${check.reason})`, "signature_invalid");
+    let parsed: { nonce?: unknown; ack?: unknown };
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      throw new FederationError(400, "Invalid JSON", "invalid_json");
     }
-    return { accepted, messages: back };
+    const nonce = typeof parsed.nonce === "string" ? parsed.nonce.slice(0, 100) : "";
+    const nowMs = host.now().getTime();
+    const seen = seenPullNonces.get(link.id) ?? new Map<string, number>();
+    for (const [n, expires] of seen) if (expires < nowMs) seen.delete(n);
+    if (!nonce || seen.has(nonce)) throw new FederationError(401, "Fetch replayed or without nonce", "signature_invalid");
+    seen.set(nonce, nowMs + 2 * FEDERATION_MAX_CLOCK_SKEW_MS);
+    seenPullNonces.set(link.id, seen);
+
+    const acks = Array.isArray(parsed.ack) ? parsed.ack.filter((id): id is string => typeof id === "string").slice(0, 500) : [];
+    await store.markDelivered(link.id, acks, host.now());
+
+    if (link.status === "removed") {
+      // Only the goodbye is still owed.
+      const unlink = (await store.pendingOutgoing(link.id, 5)).filter((m) => m.kind === "unlink");
+      if (unlink.length === 0) throw new FederationError(410, "This link was removed.", "link_removed");
+      await store.markOffered(link.id, unlink.map((m) => m.id), new Date(host.now().getTime() + retryDelayMs(1)));
+      return { messages: await Promise.all(unlink.map((m) => toWire(link, m))) };
+    }
+    const patch: Partial<FederationLink> = { lastContactAt: host.now(), lastError: null };
+    if (link.reachability !== REACH_PEER_PULLS) {
+      patch.reachability = REACH_PEER_PULLS;
+      host.log("info", "federation peer fetches its messages from now on", { linkId: link.id });
+    }
+    await store.updateLink(link.id, patch);
+
+    let due = await store.dueOutgoing(link.id, host.now(), 20);
+    if (due.length === 0 && !signal?.aborted) {
+      await waitForQueued(link.id, pullHoldMs, signal);
+      if (signal?.aborted) return { messages: [] as WireMessage[] };
+      due = await store.dueOutgoing(link.id, host.now(), 20);
+    }
+    const wire = await packWire(link, due);
+    const offered = due.slice(0, wire.length);
+    for (const message of offered) {
+      await store.markOffered(link.id, [message.id], new Date(host.now().getTime() + retryDelayMs(message.attempts + 1)));
+    }
+    return { messages: wire };
+  }
+
+  /** This side cannot be reached: fetch our messages once (held by the other side while idle). */
+  async function pullOnce(linkId: string): Promise<PullOutcome> {
+    const started = Date.now();
+    const elapsed = () => Date.now() - started;
+    const link = await store.getLink(linkId);
+    if (!link || link.reachability !== REACH_SELF_PULLS || link.status === "removed" || link.status === "invited" || !link.peerUrl || !link.peerLinkId) {
+      return { outcome: "stopped", messages: 0, elapsedMs: elapsed() };
+    }
+    const ack = pendingAcks.get(link.id) ?? [];
+    const body = JSON.stringify({ nonce: randomUUID(), ack });
+    const headers = signRequest({ privateKey: host.unseal(link.localPrivateKeySealed), linkId: link.peerLinkId, body, now: host.now() });
+    let response: { status: number; json: unknown };
+    try {
+      response = await host.post(`${link.peerUrl}/api/federation/v1/pull`, body, headers);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      await store.updateLink(link.id, { lastError: `fetch: ${reason}`.slice(0, 300) });
+      return { outcome: "failed", messages: 0, elapsedMs: elapsed(), error: reason };
+    }
+    if (response.status === 410) {
+      await store.updateLink(link.id, { status: "removed", peerStatus: "removed" });
+      host.linksChanged();
+      return { outcome: "stopped", messages: 0, elapsedMs: elapsed() };
+    }
+    if (response.status !== 200) {
+      const reason = `status ${response.status}: ${JSON.stringify(response.json).slice(0, 200)}`;
+      await store.updateLink(link.id, { lastError: `fetch: ${reason}`.slice(0, 300) });
+      return { outcome: "failed", messages: 0, elapsedMs: elapsed(), error: reason };
+    }
+    // The acknowledgements went through.
+    pendingAcks.delete(link.id);
+    const messages = ((response.json as { messages?: WireMessage[] } | null)?.messages ?? []).slice(0, 50);
+    const handled: string[] = [];
+    for (const message of messages) {
+      if (!message?.id || typeof message.id !== "string") continue;
+      const current = (await store.getLink(link.id)) ?? link;
+      // Paused freezes the link: those wait on the other side until we resume.
+      if (current.status === "paused" && (message.kind === "message" || message.kind === "pause")) continue;
+      try {
+        await receive(current, message);
+        handled.push(message.id);
+      } catch (error) {
+        host.log("warn", "federation message not handled", { linkId: link.id, messageId: message.id, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    if (handled.length > 0) pendingAcks.set(link.id, handled);
+    await store.updateLink(link.id, { lastContactAt: host.now(), lastError: null });
+    return { outcome: messages.length > 0 ? "received" : "empty", messages: handled.length, elapsedMs: elapsed() };
+  }
+
+  async function pullingLinks() {
+    return store.listPullingLinks();
   }
 
   /** Worker entry: delivers every link with due messages. */
@@ -717,6 +917,9 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     nextDueAt,
     handleExchange,
     acceptsExchange,
+    handlePull,
+    pullOnce,
+    pullingLinks,
   };
 }
 

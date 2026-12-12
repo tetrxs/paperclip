@@ -4,12 +4,15 @@ import { FederationError, type FederationUseCases, type PairRequest } from "../m
 import { assertBoard, assertCompanyAccess } from "./authz.js";
 
 const inviteSchema = z.object({ selfUrl: z.string().trim().min(1).max(300) });
-const redeemSchema = z.object({ code: z.string().trim().min(1).max(4000), selfUrl: z.string().trim().min(1).max(300) });
+// selfUrl empty: this Paperclip cannot be reached from outside and fetches its messages.
+const redeemSchema = z.object({ code: z.string().trim().min(1).max(4000), selfUrl: z.string().trim().max(300) });
 const updateSchema = z.object({
   name: z.string().max(80).optional(),
   shortCode: z.string().max(6).optional(),
   status: z.enum(["active", "paused"]).optional(),
   sharedAgentIds: z.array(z.string().uuid()).max(200).optional(),
+  reachability: z.enum(["push", "self_pulls"]).optional(),
+  selfUrl: z.string().trim().max(300).optional(),
 });
 const colleagueSchema = z.object({ remoteAgentId: z.string().uuid() });
 const renameSchema = z.object({ name: z.string().trim().min(1).max(80) });
@@ -70,6 +73,26 @@ export function federationPublicRoutes(federation: FederationUseCases) {
   router.post("/api/federation/v1/pair", async (req, res) => {
     try {
       res.json(await federation.handlePair(req.body as PairRequest));
+    } catch (error) {
+      if (!send(res, error)) throw error;
+    }
+  });
+  // Lets the inviting side check, while pairing, whether it can reach the other one.
+  router.post("/api/federation/v1/hello", (_req, res) => {
+    res.json({ paperclip: "federation-v1" });
+  });
+  // A side behind a firewall fetches its messages; the request is held while nothing waits.
+  router.post("/api/federation/v1/pull", async (req, res) => {
+    const raw = (req as { rawBody?: Buffer }).rawBody;
+    if (!raw) {
+      res.status(400).json({ error: "Send the fetch as application/json" });
+      return;
+    }
+    const controller = new AbortController();
+    res.on("close", () => controller.abort());
+    try {
+      const result = await federation.handlePull(req.headers as Record<string, unknown>, raw.toString("utf8"), controller.signal);
+      if (!res.writableEnded && !controller.signal.aborted) res.json(result);
     } catch (error) {
       if (!send(res, error)) throw error;
     }

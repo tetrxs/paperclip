@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, min, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, min, ne, or, sql } from "drizzle-orm";
 import {
   agents,
   companies,
@@ -179,9 +179,26 @@ export function createPostgresFederationStore(db: Db): FederationStore {
       const rows = await db
         .select({ linkId: federationMessages.linkId, nextAttemptAt: min(federationMessages.nextAttemptAt) })
         .from(federationMessages)
-        .where(and(eq(federationMessages.direction, "out"), eq(federationMessages.status, "pending")))
+        .innerJoin(federationLinks, eq(federationLinks.id, federationMessages.linkId))
+        .where(and(eq(federationMessages.direction, "out"), eq(federationMessages.status, "pending"), ne(federationLinks.reachability, "peer_pulls")))
         .groupBy(federationMessages.linkId);
       return rows.map((r) => ({ linkId: r.linkId, nextAttemptAt: r.nextAttemptAt ? new Date(r.nextAttemptAt) : null }));
+    },
+    async markOffered(linkId, ids, nextAttemptAt) {
+      if (ids.length === 0) return;
+      await db.update(federationMessages)
+        .set({ attempts: sql`${federationMessages.attempts} + 1`, nextAttemptAt })
+        .where(and(eq(federationMessages.linkId, linkId), eq(federationMessages.direction, "out"), inArray(federationMessages.id, ids)));
+    },
+    async rescheduleOutgoing(linkId, now) {
+      await db.update(federationMessages)
+        .set({ nextAttemptAt: now })
+        .where(and(eq(federationMessages.linkId, linkId), eq(federationMessages.direction, "out"), eq(federationMessages.status, "pending")));
+    },
+    async listPullingLinks() {
+      const rows = await db.select({ id: federationLinks.id }).from(federationLinks)
+        .where(and(eq(federationLinks.reachability, "self_pulls"), inArray(federationLinks.status, ["active", "paused"])));
+      return rows.map((r) => r.id);
     },
 
     async listStandIns(companyId, linkId) {

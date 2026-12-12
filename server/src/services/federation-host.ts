@@ -12,6 +12,7 @@ import { issueService } from "./issues.js";
 
 const ATTACHMENT_LINK = /\/api\/attachments\/([0-9a-f-]{36})\/content/g;
 const POST_TIMEOUT_MS = 60_000;
+const PROBE_TIMEOUT_MS = 5_000;
 
 type Wakeup = (agentId: string, options: Record<string, unknown>) => Promise<unknown>;
 
@@ -36,7 +37,10 @@ export function createFederationHost(db: Db, deps: {
   wakeup: Wakeup;
   storage?: () => StorageService;
   post?: FederationHost["post"];
+  probe?: FederationHost["probe"];
   now?: () => Date;
+  /** Fetch loops for links behind a firewall follow changes through this. */
+  linksChanged?: () => void;
   /** Largest file read back from storage, in bytes. */
   maxFileBytes?: number;
 }): FederationHost {
@@ -64,6 +68,26 @@ export function createFederationHost(db: Db, deps: {
       }
       return { status: response.status, json };
     }),
+
+    probe: deps.probe ?? (async (url) => {
+      try {
+        const response = await fetch(`${url}/api/federation/v1/hello`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+          redirect: "error",
+          signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        });
+        const json = (await response.json().catch(() => null)) as { paperclip?: string } | null;
+        return response.ok && json?.paperclip === "federation-v1";
+      } catch {
+        return false;
+      }
+    }),
+
+    linksChanged() {
+      deps.linksChanged?.();
+    },
 
     seal(secret) {
       return JSON.stringify(createLocalEncryptedCipher("write").encrypt(secret));

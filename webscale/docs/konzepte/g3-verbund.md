@@ -90,7 +90,7 @@ Bilder in `/home/lab/shots/g3-*` (hell und dunkel, breit und schmal).
 Im Labor waren pro Seite 7 Schritte nötig: Projekt anlegen, Stellvertreter anlegen, Adresse der Brücke freigeben (Umgebungsvariable und Neustart), Prüfung des Stellvertreters wiederholen, Elternaufgabe anlegen und zuweisen, Schlüssel anlegen, Brücke starten. Dazu Adressen und IDs von Hand. Der Stellvertreter wird erst aktiv, wenn die Gegenseite beim Anlegen erreichbar ist, sonst bleibt er pausiert ("verifying").
 
 ## Stand
-Gebaut nach Vincents Go vom 2026-12-12 (Branch `feat/federation`). Offen: Abholen hinter einer Firewall (Rest von E11), Messung mit echten Claude-Agenten und großen Videos.
+Gebaut nach Vincents Go vom 2026-12-12 (Branch `feat/federation`). Abholen hinter einer Firewall (E11, E21 bis E25) gebaut am selben Tag, Messung `webscale/docs/messungen/2026-12-12-g3-abholen.md`. Offen: Messung mit echten Claude-Agenten und großen Videos.
 
 ## Vincents Rückmeldung (2026-12-12)
 
@@ -123,6 +123,11 @@ Gebaut nach Vincents Go vom 2026-12-12 (Branch `feat/federation`). Offen: Abhole
 | E18 | Anhang-Links | Links auf eigene Anhänge fallen aus dem Text, weil die Dateien selbst mitgehen. | Sonst bleiben drüben tote Links |
 | E19 | Fehler beim Empfang | Scheitert die Verarbeitung einer Nachricht, vergisst der Empfänger sie, damit der nächste Versuch des Absenders sie neu verarbeitet. | Keine Nachricht geht verloren |
 | E20 | Kopplung im selben Server | Nachrichten- und Gesprächsschlüssel enthalten die Verbund-ID. Zwei Firmen auf einem Server können sich koppeln. | Test und Labor in einer Datenbank |
+| E21 | Wer hinter einer Firewall sitzt | löst den Code ein, nicht umgekehrt: Die einladende Seite muss erreichbar sein, weil das Einlösen sie anspricht. Die Fehlermeldung sagt das ("swap: you invite, they join"). Beim Einlösen ohne Adresse oder mit einer Adresse, unter der niemand antwortet (Prüfung 5 s), holt die einlösende Seite ab. | Einfachste Regel, die immer funktioniert |
+| E22 | Abholen | Eine signierte Anfrage pro Verbund bleibt offen, höchstens 25 s, und wird beim Einreihen einer Nachricht sofort beantwortet. Bestätigung mit der nächsten Abholung, nicht bestätigte Nachrichten kommen nach der üblichen Wartezeit wieder. Einmal-Nummer gegen Wiederholung. Keine Abfrage in festem Takt. | Regel `sleep-aware-background-work`: Warten statt Abfragen |
+| E23 | Wiederverbinden | Die abholende Seite versucht es nach einem Fehler nach 5 s, 10 s, dann alle 15 s, nicht wie die Zustellung bis 10 Minuten. | Nur sie kann die Verbindung wieder aufnehmen; Messung: 25 s Verzug mit langer Wartezeit |
+| E24 | Fortsetzen | Hebt eine Seite die Pause auf, werden wartende Nachrichten der Gegenseite sofort fällig, beim Abholen und bei direkter Zustellung. | Vorher bis zu 10 Minuten Verzug nach dem Fortsetzen |
+| E25 | Umschalten | In der Karte umschaltbar; zurück auf direkt nur mit Adresse, und die Gegenseite prüft sie, bevor sie wieder direkt sendet. Holt eine Seite ab, stellt die Gegenseite ihre Zustellung von selbst um. | Nichts geht verloren, wenn sich das Netz ändert |
 
 ## Oberfläche
 

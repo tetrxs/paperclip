@@ -1566,6 +1566,11 @@ async function startServerWithDatabaseTeardown(
     },
     nextRunAt: () => federationNextDue,
   });
+  // Links on which this Paperclip cannot be reached (behind a firewall): one
+  // held fetch per link replaces the push; started here, stopped on close.
+  const federationPuller = app.locals.federationPuller as import("./services/federation-puller.js").FederationPuller;
+  void federationPuller.reconcile();
+  server.on("close", () => federationPuller.stop());
   let unregisterTerminalWorkspaceProbe: (() => void) | undefined;
   let unsubscribeNativeResponsePresentation: (() => void) | undefined;
   let unsubscribeNativeWorkspaceFinalization: (() => void) | undefined;
