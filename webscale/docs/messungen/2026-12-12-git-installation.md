@@ -40,6 +40,19 @@ Zwei Beobachtungen ohne Fehler im Paket:
 - Als root installiert startet die eingebettete Datenbank nicht (`initdb` EACCES): Postgres läuft nicht als root und kommt nicht in den Installationsordner (Rechte 0700). Kollegen installieren als normaler Benutzer.
 - Anfragen von einem anderen Linux-Benutzer als dem des Servers bekommen 403 "Board access required". Das ist Paperclips Schutz in `local_trusted`: Fremde Prozesse gelten als Agent. Browser und Kommandozeile als derselbe Benutzer bekommen 200.
 
-## Aktualisieren
+## Aktualisieren und Zurückdrehen
 
-Ergebnis des Tests mit `paperclipai update` folgt unten.
+Ein neuer Commit auf dem Zweig (7bf5c5538, diese Messung) war der "neue Stand". Server lief während des Updates weiter, als Benutzer `lab`.
+
+| Schritt | Ergebnis |
+|---|---|
+| `paperclipai update --check` | "Git update available: 63e17f144ba3 → 7bf5c55385fd", Exit 10 |
+| `paperclipai update --yes` | Sicherung `paperclip-…-163715.sql.gz` (98,9 KB), Bau, Umstellung; 741 s, Exit 0 |
+| Neustart von Hand (`paperclipai run`) | gesund, `/api/companies` 200 |
+| `paperclipai update --rollback --yes` | sofort zurück auf 63e17f144ba3, Hinweis "Database migrations are not reversed" |
+
+Ohne eingerichteten Hintergrunddienst startet `update` den Server nicht neu; das macht man dann selbst. Mit `paperclipai service install` übernimmt `update` den Neustart und prüft die Gesundheit.
+
+## Was ein Kollege braucht
+
+Node 22 oder neuer, Rust mit cargo, rund 13 Minuten pro Installation oder Update, und Arbeitsspeicher: Mit den Einstellungen oben reichten 16 GB; ohne sie brach der Server-Build einmal ab. Installation als normaler Benutzer, nicht als root.
