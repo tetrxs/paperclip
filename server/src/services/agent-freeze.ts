@@ -37,6 +37,8 @@ export type AgentFreezeDeps = {
   };
   /** False once the agent was resumed while a run still waited for its tool. */
   stillPaused?(agentId: string): Promise<boolean>;
+  /** After a run froze late: let the pause's own stop pass run now, not on its backoff. */
+  afterLateFreeze?(agentId: string): Promise<unknown>;
   limitMs?: number;
 };
 
@@ -46,6 +48,9 @@ export type AgentResumeDeps = {
   /** Claims a frozen run for this resume; false when another resume claimed it first. */
   markResumed(runId: string, at: Date): Promise<boolean>;
   wakeup(agentId: string, options: Record<string, unknown>): Promise<unknown>;
+  retryDelaysMs?: number[];
+  sleep?(ms: number): Promise<void>;
+  onWakeError?(runId: string, error: unknown, attempt: number): void;
 };
 
 export async function freezeAgentWork(deps: AgentFreezeDeps, agentId: string, now = new Date()) {
@@ -83,6 +88,7 @@ export async function freezeAgentWork(deps: AgentFreezeDeps, agentId: string, no
           ...(waited.waitedForTool ? { waitedForTool: waited.waitedForTool } : {}),
           ...(waited.timedOut && waited.waitedForTool ? { interruptedTool: waited.waitedForTool } : {}),
         });
+        await deps.afterLateFreeze?.(agentId).catch(() => undefined);
       })());
       continue;
     }
@@ -93,33 +99,55 @@ export async function freezeAgentWork(deps: AgentFreezeDeps, agentId: string, no
   return { frozenRunIds, resumeIssueIds, waitingRunIds, settled: Promise.all(waits).then(() => undefined) };
 }
 
+/** A resume right after a freeze can reach the task while the frozen process still shuts down. */
+export const FREEZE_RESUME_RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000];
+
 export async function resumeFrozenAgentWork(deps: AgentResumeDeps, agentId: string, now = new Date()) {
   const resumedIssueIds: string[] = [];
+  const retryingIssueIds: string[] = [];
+  const retries: Promise<void>[] = [];
   const seen = new Set<string>();
+  const delays = deps.retryDelaysMs ?? FREEZE_RESUME_RETRY_DELAYS_MS;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
   for (const run of await deps.listFrozenRuns(agentId)) {
     if (!(await deps.markResumed(run.id, now))) continue;
     if (seen.has(run.issueId)) continue;
     seen.add(run.issueId);
+    const wake = (attempt: number) => deps.wakeup(agentId, {
+      source: "automation",
+      triggerDetail: "system",
+      reason: "resume_after_freeze",
+      allowRunCoalescing: false,
+      idempotencyKey: attempt === 0 ? `resume_after_freeze:${run.id}` : `resume_after_freeze:${run.id}:${attempt}`,
+      payload: { issueId: run.issueId, frozenRunId: run.id },
+      contextSnapshot: {
+        issueId: run.issueId,
+        taskId: run.issueId,
+        wakeReason: "resume_after_freeze",
+        frozenRunId: run.id,
+        paperclipAgentMessage: { text: freezeResumeMessage(run.interruptedTool), source: "freeze" },
+      },
+    });
     try {
-      await deps.wakeup(agentId, {
-        source: "automation",
-        triggerDetail: "system",
-        reason: "resume_after_freeze",
-        allowRunCoalescing: false,
-        idempotencyKey: `resume_after_freeze:${run.id}`,
-        payload: { issueId: run.issueId, frozenRunId: run.id },
-        contextSnapshot: {
-          issueId: run.issueId,
-          taskId: run.issueId,
-          wakeReason: "resume_after_freeze",
-          frozenRunId: run.id,
-          paperclipAgentMessage: { text: freezeResumeMessage(run.interruptedTool), source: "freeze" },
-        },
-      });
-    } catch {
-      continue;
+      await wake(0);
+      resumedIssueIds.push(run.issueId);
+    } catch (error) {
+      deps.onWakeError?.(run.id, error, 0);
+      // Try again in the background, so the resume answers at once.
+      retryingIssueIds.push(run.issueId);
+      retries.push((async () => {
+        for (const [index, delay] of delays.entries()) {
+          await sleep(delay);
+          try {
+            await wake(index + 1);
+            return;
+          } catch (retryError) {
+            deps.onWakeError?.(run.id, retryError, index + 1);
+          }
+        }
+      })());
     }
-    resumedIssueIds.push(run.issueId);
   }
-  return { resumedIssueIds };
+  return { resumedIssueIds, retryingIssueIds, settled: Promise.all(retries).then(() => undefined) };
 }

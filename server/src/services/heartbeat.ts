@@ -585,6 +585,7 @@ import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 
 import { freezeAgentWork, resumeFrozenAgentWork } from "./agent-freeze.js";
 import { runToolTracker } from "./run-tool-tracker.js";
+import { wakeStoppingAgentLifecycle } from "./environment-lease-release-deferral.js";
 import { computeTaskDrain, applyTaskDrain, startTaskDrain, stopTaskDrain, readTaskDrain, subscribeTaskDrainChanges,
   subscribeTaskDrainExpiry } from "./task-admission.js";
 
@@ -4925,6 +4926,7 @@ export function heartbeatService(
         openTool: (runId) => runToolTracker.openTool(runId),
         wait: (runId, limitMs) => runToolTracker.waitForSafePoint(runId, limitMs),
       },
+      afterLateFreeze: (id) => db.transaction((tx) => wakeStoppingAgentLifecycle(tx as unknown as Db, id)),
       // The grace for a running tool can be set for the lab; the default is 120 s.
       limitMs: Number(process.env.PAPERCLIP_FREEZE_TOOL_GRACE_MS) || undefined,
       stillPaused: async (id) => (await db
@@ -4957,6 +4959,8 @@ export function heartbeatService(
         .where(and(eq(heartbeatRuns.id, runId), sql`${heartbeatRuns.resultJson}->>'freezeResumedAt' is null`))
         .returning({ id: heartbeatRuns.id })).length > 0,
       wakeup: (id, options) => trackWakeup(id, options as Parameters<typeof trackWakeup>[1]),
+      onWakeError: (runId, error, attempt) => logger.info({ runId, attempt, err: error instanceof Error ? error.message : String(error) },
+        "freeze resume not delivered yet"),
     }, agentId),
 
     cancelInvocationsForAgents: (agentIds: string[], reason: string) =>

@@ -6171,7 +6171,7 @@ export function agentRoutes(
       action: "agent.resumed",
       entityType: "agent",
       entityId: agent.id,
-      details: { resumedIssueIds: resumed.resumedIssueIds },
+      details: { resumedIssueIds: resumed.resumedIssueIds, ...(resumed.retryingIssueIds?.length ? { resumeRetryingIssueIds: resumed.retryingIssueIds } : {}) },
     });
 
     res.json(redactAgentRowForResponse(agent));

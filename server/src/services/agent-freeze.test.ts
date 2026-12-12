@@ -60,6 +60,15 @@ describe("freezeAgentWork at a safe point", () => {
     expect(resultJson.frozen.interruptedTool).toBeUndefined();
   });
 
+  it("lets the pause finish right after a late freeze", async () => {
+    const afterLateFreeze = vi.fn(async () => true);
+    const d = { ...freezeDeps([{ id: "run-1", issueId: "issue-1" }]), safePoint: safePoint("Bash", { waitedForTool: "Bash", timedOut: false }), afterLateFreeze };
+    const result = await freezeAgentWork(d, "agent-1", new Date());
+    await result.settled;
+    expect(afterLateFreeze).toHaveBeenCalledWith("agent-1");
+    expect(d.cancelRun.mock.invocationCallOrder[0]).toBeLessThan(afterLateFreeze.mock.invocationCallOrder[0]);
+  });
+
   it("freezes after the limit and names the tool that was cut off", async () => {
     const d = { ...freezeDeps([{ id: "run-1", issueId: "issue-1" }]), safePoint: safePoint("Bash", { waitedForTool: "Bash", timedOut: true }) };
     const result = await freezeAgentWork(d, "agent-1", new Date());
@@ -84,6 +93,19 @@ describe("freezeAgentWork at a safe point", () => {
 });
 
 describe("resumeFrozenAgentWork", () => {
+  it("keeps trying when the task is not ready for the resume yet", async () => {
+    const d = { ...resumeDeps([{ id: "run-1", issueId: "issue-1" }]), retryDelaysMs: [1, 1, 1], sleep: async () => {} };
+    d.wakeup.mockRejectedValueOnce(new Error("busy")).mockRejectedValueOnce(new Error("busy"));
+    const result = await resumeFrozenAgentWork(d, "agent-1", new Date());
+    expect(result.resumedIssueIds).toEqual([]);
+    expect(result.retryingIssueIds).toEqual(["issue-1"]);
+    await result.settled;
+    expect(d.wakeup).toHaveBeenCalledTimes(3);
+    const keys = d.wakeup.mock.calls.map((call) => (call[1] as { idempotencyKey: string }).idempotencyKey);
+    expect(keys).toEqual(["resume_after_freeze:run-1", "resume_after_freeze:run-1:1", "resume_after_freeze:run-1:2"]);
+  });
+
+
   it("tells the agent which tool was cut off", async () => {
     const d = resumeDeps([{ id: "run-1", issueId: "issue-1", interruptedTool: "Bash" } as any]);
     await resumeFrozenAgentWork(d, "agent-1", new Date());
@@ -109,7 +131,7 @@ describe("resumeFrozenAgentWork", () => {
         paperclipAgentMessage: { text: AGENT_FREEZE_RESUME_MESSAGE, source: "freeze" },
       },
     });
-    expect(result).toEqual({ resumedIssueIds: ["issue-1"] });
+    expect(result).toMatchObject({ resumedIssueIds: ["issue-1"], retryingIssueIds: [] });
   });
 
   it("wakes a task only once even if it was frozen twice", async () => {
@@ -129,7 +151,7 @@ describe("resumeFrozenAgentWork", () => {
   });
 
   it("keeps going when a wake is refused", async () => {
-    const d = resumeDeps([{ id: "run-1", issueId: "issue-1" }, { id: "run-2", issueId: "issue-2" }]);
+    const d = { ...resumeDeps([{ id: "run-1", issueId: "issue-1" }, { id: "run-2", issueId: "issue-2" }]), retryDelaysMs: [] };
     d.wakeup.mockRejectedValueOnce(new Error("refused"));
     const result = await resumeFrozenAgentWork(d, "agent-1", new Date());
     expect(result.resumedIssueIds).toEqual(["issue-2"]);
