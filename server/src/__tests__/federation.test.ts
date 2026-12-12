@@ -229,10 +229,10 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: last.id });
     await a.fed.deliverDue();
     expect((await commentsOf(there!.id)).at(-1)!.body).toMatch(/^Partner conversation paused/);
-    last = await comment(task!.id, "Macht weiter.", { userId: "vincent" });
+    last = await comment(task!.id, `[@LAB · Paul](agent://${paulHere}) Macht weiter.`, { userId: "vincent" });
     await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: last.id });
     await a.fed.deliverDue();
-    expect((await commentsOf(there!.id)).at(-1)!.body).toBe("**A person on the other side writes:**\n\nMacht weiter.");
+    expect((await commentsOf(there!.id)).at(-1)!.body).toBe("**A person on the other side writes:**\n\n@LAB · Paul Macht weiter.");
   });
 
   it("holds messages while the other side is paused and delivers them after resume", async () => {
@@ -288,6 +288,58 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     await b.fed.deliverDue();
     const [seen] = await db.select().from(federationLinks).where(eq(federationLinks.id, linkA.id));
     expect(seen!.peerAgents.map((x) => x.name).sort()).toEqual(["Paul", "Tom"]);
+  });
+
+  it("in its own task the asker's later comments stay home unless they answer or mention", async () => {
+    const { a, b, linkA } = await pair();
+    const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: null });
+    const [task] = await db.insert(issues).values({ companyId: a.companyId, projectId: a.projectId, title: "Eigene Aufgabe", assigneeAgentId: a.ceoId }).returning();
+    const say = async (body: string, actor: { agentId?: string; userId?: string }, extra: Partial<typeof issueComments.$inferInsert> = {}) => {
+      const [row] = await db.insert(issueComments).values({ companyId: a.companyId, issueId: task!.id, body, authorAgentId: actor.agentId ?? null, authorUserId: actor.userId ?? null, ...extra }).returning();
+      await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: row!.id });
+      await a.fed.deliverDue();
+    };
+    await say(`[@LAB · Paul](agent://${paulHere}) Ist 4711 bezahlt?`, { agentId: a.ceoId });
+    await say("Ich warte auf Paul.", { agentId: a.ceoId });
+    const [there] = await db.select().from(issues).where(eq(issues.companyId, b.companyId));
+    expect((await commentsOf(there!.id)).map((c) => c.body)).toEqual(["@LAB · Paul Ist 4711 bezahlt?"]);
+
+    // In the conversation issue Paul answers without a mention; a progress line goes too.
+    for (const body of ["Ich schaue nach.", "Ja, am 3.12."]) {
+      const answer = await comment(there!.id, body, { agentId: b.ceoId });
+      await b.fed.onCommentCreated({ companyId: b.companyId, issueId: there!.id, commentId: answer.id });
+      await b.fed.deliverDue();
+    }
+    expect((await commentsOf(task!.id)).filter((c) => c.authorAgentId === paulHere).map((c) => c.body)).toEqual(["Ich schaue nach.", "Ja, am 3.12."]);
+
+    await say("Danke, trage ich ein.", { agentId: a.ceoId });
+    await say("finished", { agentId: a.ceoId });
+    await say("Lena, bitte auch im Kassenbuch.", { userId: "vincent" });
+    await say("Paperclip retried the run.", { agentId: a.ceoId }, { presentation: { kind: "system_notice", tone: "info", detailsDefaultOpen: false } });
+    await say(`[@LAB · Paul](agent://${paulHere}) Noch eine: 4712?`, { agentId: a.ceoId });
+    expect((await commentsOf(there!.id)).map((c) => c.body)).toEqual([
+      "@LAB · Paul Ist 4711 bezahlt?",
+      "Ich schaue nach.",
+      "Ja, am 3.12.",
+      "Danke, trage ich ein.",
+      "@LAB · Paul Noch eine: 4712?",
+    ]);
+  });
+
+  it("never forwards Paperclip's own notices, not even in the conversation issue", async () => {
+    const { a, b, linkA } = await pair();
+    const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: null });
+    const [task] = await db.insert(issues).values({ companyId: a.companyId, projectId: a.projectId, title: "Hinweise", assigneeAgentId: a.ceoId }).returning();
+    const asked = await comment(task!.id, `[@LAB · Paul](agent://${paulHere}) Hallo`, { agentId: a.ceoId });
+    await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: asked.id });
+    await a.fed.deliverDue();
+    const [there] = await db.select().from(issues).where(eq(issues.companyId, b.companyId));
+    const [notice] = await db.insert(issueComments).values({ companyId: b.companyId, issueId: there!.id, body: "Paperclip exhausted the bounded repair", authorAgentId: b.ceoId, presentation: { kind: "system_notice", tone: "warning", detailsDefaultOpen: false } }).returning();
+    await b.fed.onCommentCreated({ companyId: b.companyId, issueId: there!.id, commentId: notice!.id });
+    const [system] = await db.insert(issueComments).values({ companyId: b.companyId, issueId: there!.id, body: "Run failed" }).returning();
+    await b.fed.onCommentCreated({ companyId: b.companyId, issueId: there!.id, commentId: system!.id });
+    await b.fed.deliverDue();
+    expect((await commentsOf(task!.id)).map((c) => c.body)).toEqual([`[@LAB · Paul](agent://${paulHere}) Hallo`]);
   });
 
   describe("a Paperclip behind a firewall", () => {

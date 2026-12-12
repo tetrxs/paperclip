@@ -431,7 +431,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
   /** A new comment: if it speaks to a colleague from another Paperclip, queue the message. */
   async function onCommentCreated(event: { companyId: string; issueId: string; commentId: string }) {
     const comment = await host.readComment(event.commentId);
-    if (!comment) return;
+    if (!comment || comment.system) return;
     const standIns = await standInsByIdForCompany(event.companyId);
     if (standIns.size === 0) return;
     // Our own deliveries are written by stand-ins; never send them back.
@@ -444,10 +444,20 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     for (const standIn of standIns.values()) {
       if (standIn.status !== "terminated" && comment.body.includes(`agent://${standIn.id}`)) targets.set(standIn.id, { standIn, conversation: null });
     }
-    // In a conversation, the local party and people answer without a mention.
+    // Without a mention, only the conversation's own thread goes across:
+    // - in a conversation issue this side created for the partner, everything
+    //   the local party and people write;
+    // - in one of our own tasks, one answer of the local party to the partner's
+    //   latest message. Status lines, thanks-and-done, and what people tell
+    //   their own agents stay home; a mention always goes.
+    const dedicated = issue.originKind === "federation";
     for (const conversation of await store.conversationsForIssue(event.companyId, issue.id)) {
       const fromParty = !comment.authorAgentId || comment.authorAgentId === conversation.localAgentId;
       if (!fromParty || !conversation.remoteAgentId) continue;
+      if (!dedicated) {
+        if (!comment.authorAgentId) continue;
+        if ((await store.lastMessageDirection(conversation.linkId, conversation.id)) !== "in") continue;
+      }
       const standIn = [...standIns.values()].find((s) => s.linkId === conversation.linkId && s.remoteAgentId === conversation.remoteAgentId && s.status !== "terminated");
       if (standIn) targets.set(standIn.id, { standIn, conversation });
     }
