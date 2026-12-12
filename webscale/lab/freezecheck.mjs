@@ -51,7 +51,9 @@ const issue = await api("POST", `/companies/${lab.companyId}/issues`, {
 
 const t0 = Date.now();
 // Step index 0 is the text, so tool step N has index N.
-while (Date.now() - t0 < 60000 && !steps(issue.id).some((e) => e.phase === "start" && e.key.endsWith(`:main:${pauseAfter}`))) await sleep(300);
+// With --tool-ms wait for the tool itself to start (the fake logs "tool"), not the step.
+const startPhase = toolMs ? "tool" : "start";
+while (Date.now() - t0 < 60000 + 3 * toolMs && !steps(issue.id).some((e) => e.phase === startPhase && e.key.endsWith(`:main:${pauseAfter}`))) await sleep(300);
 // With --tool-ms, pause well inside the running tool, not before it started.
 if (toolMs) await sleep(Number(opt("pause-delay", 1500)));
 const tPause = Date.now();
@@ -74,13 +76,19 @@ if (restart) {
 const tResume = Date.now();
 await api("POST", `/agents/${agent.id}/resume`, {});
 let current = issue;
-while (Date.now() - tResume < 120000) {
+while (Date.now() - tResume < 120000 + 6 * toolMs) {
   current = await api("GET", `/issues/${issue.id}`);
   if (current.status === "done") break;
   await sleep(1000);
 }
 const tDone = current.status === "done" ? Date.now() : null;
 const runs = await api("GET", `/issues/${issue.id}/runs`).catch(() => []);
+// How the work went on after the resume: the freeze resume (with its note) or a retry.
+const resumedVia = [];
+for (const r of Array.isArray(runs) ? runs : []) {
+  const detail = await api("GET", `/heartbeat-runs/${r.id ?? r.runId}`).catch(() => null);
+  if (detail && detail.status !== "cancelled") resumedVia.push(detail.contextSnapshot?.wakeReason ?? detail.invocationSource);
+}
 const log = steps(issue.id);
 const doneByKey = {};
 for (const e of log) if (e.phase === "start") doneByKey[e.key] = (doneByKey[e.key] ?? 0) + 1;
@@ -99,6 +107,7 @@ console.log(JSON.stringify({
   stepsStarted: log.filter((e) => e.phase === "start").length,
   repeatedSteps: repeated,
   repeatedTools,
+  resumedVia,
   done: current.status === "done",
   secondsResumeToDone: tDone ? (tDone - tResume) / 1000 : null,
   secondsTotal: ((tDone ?? Date.now()) - t0) / 1000,
