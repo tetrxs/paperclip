@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { prepareMissingPackageFiles, stripPackLifecycleScripts } from "./prepare-bundled-package.mjs";
+import { pinWorkspaceDependencyVersions, prepareMissingPackageFiles, stripPackLifecycleScripts } from "./prepare-bundled-package.mjs";
 
 function fixture(pkg, existing = []) {
   const dir = mkdtempSync(join(tmpdir(), "prepare-files-"));
@@ -57,4 +57,40 @@ test("staged package drops pack lifecycle scripts that only work inside the repo
     stripPackLifecycleScripts(dir);
     assert.deepEqual(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).scripts, { start: "node d" });
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// release.sh gives every package one version, so materializePublishManifest writes the
+// dependent's own version for `workspace:` ranges. A git install keeps the repo's real
+// versions (plugin-sdk is 1.0.0 while server is 0.3.1), so the staged copy needs them.
+test("staged package pins workspace dependencies to their real versions", async () => {
+  const { readFileSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "pin-root-"));
+  try {
+    mkdirSync(join(root, "scripts"));
+    writeFileSync(join(root, "scripts", "release-package-manifest.json"), JSON.stringify([
+      { name: "@x/sdk", dir: "packages/sdk" }, { name: "@x/shared", dir: "packages/shared" }, { name: "@x/server", dir: "server" },
+    ]));
+    for (const [dir, name, version] of [["packages/sdk", "@x/sdk", "1.0.0"], ["packages/shared", "@x/shared", "0.3.1"]]) {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, "package.json"), JSON.stringify({ name, version }));
+    }
+    const source = join(root, "server");
+    mkdirSync(source);
+    writeFileSync(join(source, "package.json"), JSON.stringify({
+      name: "@x/server", version: "0.3.1",
+      dependencies: { "@x/sdk": "workspace:*", "@x/shared": "workspace:^", left: "2.0.0" },
+      optionalDependencies: { "@x/sdk": "workspace:~" },
+    }));
+    const staged = join(root, "staged");
+    mkdirSync(staged);
+    writeFileSync(join(staged, "package.json"), JSON.stringify({
+      name: "@x/server", version: "0.3.1",
+      dependencies: { "@x/sdk": "0.3.1", "@x/shared": "^0.3.1", left: "2.0.0" },
+      optionalDependencies: { "@x/sdk": "~0.3.1" },
+    }));
+    pinWorkspaceDependencyVersions(source, staged, { sourceRoot: root });
+    const pinned = JSON.parse(readFileSync(join(staged, "package.json"), "utf8"));
+    assert.deepEqual(pinned.dependencies, { "@x/sdk": "1.0.0", "@x/shared": "^0.3.1", left: "2.0.0" });
+    assert.deepEqual(pinned.optionalDependencies, { "@x/sdk": "~1.0.0" });
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
