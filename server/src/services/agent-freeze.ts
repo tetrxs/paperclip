@@ -104,8 +104,9 @@ export async function freezeAgentWork(deps: AgentFreezeDeps, agentId: string, no
 
 /** A resume right after a freeze can reach the task while the frozen process still shuts down. */
 // The agent turns invokable only once the pause's stop pass has run, which can
-// take its backoff (up to a minute) after a late freeze: retry for about two.
-export const FREEZE_RESUME_RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000, 30000, 60000];
+// take its backoff (up to a minute) after a late freeze. Retry every two seconds
+// for about three minutes, so the task follows within seconds of that moment.
+export const FREEZE_RESUME_RETRY_DELAYS_MS = [500, 1000, ...Array.from({ length: 90 }, () => 2000)];
 
 export async function resumeFrozenAgentWork(deps: AgentResumeDeps, agentId: string, now = new Date()) {
   const resumedIssueIds: string[] = [];

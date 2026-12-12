@@ -4968,8 +4968,11 @@ export function heartbeatService(
         .where(and(eq(heartbeatRuns.id, runId), sql`${heartbeatRuns.resultJson}->>'freezeResumedAt' is null`))
         .returning({ id: heartbeatRuns.id })).length > 0,
       wakeup: (id, options) => trackWakeup(id, options as Parameters<typeof trackWakeup>[1]),
-      onWakeError: (runId, error, attempt) => logger.info({ runId, attempt, err: error instanceof Error ? error.message : String(error) },
-        "freeze resume not delivered yet"),
+      // Retries come every two seconds while the pause winds down: log the first and then every 15th.
+      onWakeError: (runId, error, attempt) => {
+        if (attempt % 15 !== 0) return;
+        logger.info({ runId, attempt, err: error instanceof Error ? error.message : String(error) }, "freeze resume not delivered yet");
+      },
     }, agentId),
 
     cancelInvocationsForAgents: (agentIds: string[], reason: string) =>

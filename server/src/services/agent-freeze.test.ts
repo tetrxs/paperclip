@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AGENT_FREEZE_RESUME_MESSAGE, freezeAgentWork, resumeFrozenAgentWork } from "./agent-freeze.js";
+import { AGENT_FREEZE_RESUME_MESSAGE, freezeAgentWork, resumeFrozenAgentWork, FREEZE_RESUME_RETRY_DELAYS_MS } from "./agent-freeze.js";
 
 function freezeDeps(runs: Array<{ id: string; issueId: string | null }>) {
   return {
@@ -155,5 +155,13 @@ describe("resumeFrozenAgentWork", () => {
     d.wakeup.mockRejectedValueOnce(new Error("refused"));
     const result = await resumeFrozenAgentWork(d, "agent-1", new Date());
     expect(result.resumedIssueIds).toEqual(["issue-2"]);
+  });
+});
+
+describe("resume retry pace (G1)", () => {
+  it("keeps trying often enough to follow the agent within seconds, for about three minutes", () => {
+    const total = FREEZE_RESUME_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThanOrEqual(180_000);
+    expect(Math.max(...FREEZE_RESUME_RETRY_DELAYS_MS)).toBeLessThanOrEqual(2_000);
   });
 });
