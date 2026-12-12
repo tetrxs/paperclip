@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs a lab scenario and reports Paperclip's own numbers.
-// Usage: node webscale/lab/measure.mjs <scenario> [--count N] [--timeout 300] [--label text] [--hold-approvals]
+// Usage: node webscale/lab/measure.mjs <scenario> [--count N] [--timeout 300] [--label text] [--hold-approvals] [--swap Mia:Sara]
 // --hold-approvals leaves approvals pending (nobody answers) and stops once every task waits or is done.
 // Scenarios: einfach, pruefung, leitung, freigabe, social, code, chips, blockiert, absturz,
 //   mix, ergebnisse (social and code), medien (images in two versions, PDF, video, screenshot),
@@ -28,6 +28,9 @@ const count = Number(opt("count", 5));
 const timeoutSec = Number(opt("timeout", 300));
 const label = opt("label", "run");
 const holdApprovals = args.includes("--hold-approvals");
+// --swap Mia:Sara runs every scenario role of Mia on Sara (for an agent that is stuck).
+const swap = opt("swap", null)?.split(":");
+const swapped = (s) => !swap ? s : JSON.parse(JSON.stringify(s).replaceAll(`"${swap[0]}"`, `"${swap[1]}"`));
 
 async function api(method, p, body) {
   const res = await fetch(lab.url + "/api" + p, {
@@ -237,7 +240,7 @@ const t0 = Date.now();
 // Paperclip returns the existing task for an identical create, so every run tags its titles.
 const tag = t0.toString(36).slice(-5);
 for (let i = 0; i < count; i++) {
-  const s = SCENARIOS[names[i % names.length]]();
+  const s = swapped(SCENARIOS[names[i % names.length]]());
   const issue = await api("POST", `/companies/${lab.companyId}/issues`, {
     title: `${s.title} #${i + 1} (${tag})`,
     description: `Laborszenario ${names[i % names.length]}.\n\nlab: ${JSON.stringify(s.lab)}`,

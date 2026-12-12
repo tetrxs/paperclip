@@ -391,7 +391,9 @@ async function main() {
       await reportAction({ outcome: "failed", message: `${myName} does not know how to ${actionContext.action}.` });
       return finish(false);
     }
-    await runSteps(steps, target);
+    // Own scope per run: a resumed session already holds the task's own steps
+    // under "main", and a repeated request must run its steps again.
+    await runSteps(steps, target, `action:${actionContext.action}:${runId}`);
     return finish(false);
   }
   const mentionMatch = /^\[mention\] issue=(\S+)/m.exec(prompt);
