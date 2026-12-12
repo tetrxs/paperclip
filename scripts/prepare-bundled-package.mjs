@@ -374,6 +374,30 @@ export function applyBundledDependencyPatches(destinationDir, bundledDependencie
   }
 }
 
+// A `files` entry that only a lifecycle script produces (server's `ui-dist`, made by its
+// `prepack`) is missing when a caller stages the package without `npm pack` lifecycle
+// hooks, as `paperclipai install --repo` does. Run the entry's `prepare:<entry>` script
+// for it, reusing build output that already exists.
+export function prepareMissingPackageFiles(sourceDir, { run = runPackageScript } = {}) {
+  const pkg = JSON.parse(readFileSync(resolve(sourceDir, "package.json"), "utf8"));
+  const prepared = [];
+  for (const entry of pkg.files ?? []) {
+    const script = `prepare:${entry}`;
+    if (existsSync(resolve(sourceDir, entry)) || !pkg.scripts?.[script]) continue;
+    run(script, sourceDir);
+    prepared.push(entry);
+  }
+  return prepared;
+}
+
+function runPackageScript(script, cwd) {
+  execFileSync("pnpm", ["run", script], {
+    cwd,
+    stdio: "inherit",
+    env: { ...process.env, PAPERCLIP_RELEASE_REUSE_UI_DIST: process.env.PAPERCLIP_RELEASE_REUSE_UI_DIST ?? "1" },
+  });
+}
+
 export function prepareBundledPackage(sourceDir, destinationDir, { sourceRoot = repoRoot } = {}) {
   const sourcePackagePath = resolve(sourceDir, "package.json");
   const sourcePackage = JSON.parse(readFileSync(sourcePackagePath, "utf8"));
@@ -463,5 +487,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error("Usage: prepare-bundled-package.mjs <source-dir> <destination-dir>");
     process.exit(1);
   }
+  prepareMissingPackageFiles(resolve(sourceDir));
   prepareBundledPackage(resolve(sourceDir), resolve(destinationDir));
 }
