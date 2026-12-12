@@ -3,7 +3,7 @@ import { subscribeDatabaseWork } from "@paperclipai/db";
 import * as activityLogModule from "../../services/activity-log.js";
 import { chatSlackManagerGrants, chatSlackRegistrations, toolOauthStates } from "@paperclipai/db";
 import type { PaperclipCloudConnector, SealedConnectorCredentials } from "../../services/paperclip-cloud-connector.js";
-import { buildSlackAppManifest, SLACK_MANAGER_SCOPES } from "@paperclipai/shared";
+import { buildSlackAppManifest, defaultBuiltAvatar, SLACK_MANAGER_SCOPES } from "@paperclipai/shared";
 import { registerChatActionWork } from "../../services/chat-action-work.js";
 import { createDeliveryWorkCoordinator } from "../../services/delivery-work-coordinator.js";
 import { DELIVERY_QUEUES } from "../../services/delivery-work-notifications.js";
@@ -796,7 +796,7 @@ describeEmbeddedPostgres("chat channels: slack setup and registration", () => {
       await f.create();
       const [, init] = f.provider.mock.calls.find(([url]) => String(url).endsWith("apps.icon.set"))!;
       expect(init).toMatchObject({ method: "POST", redirect: "error", headers: { authorization: `Bearer ${configToken}` } });
-      expect(f.renderAvatar).toHaveBeenCalledWith({ appearance: { schemaVersion: 1, characterVersion: "cap-v1", paletteId: "cherry-pop" },
+      expect(f.renderAvatar).toHaveBeenCalledWith({ appearance: { schemaVersion: 1, characterVersion: "cap-v1", paletteId: "cherry-pop", built: defaultBuiltAvatar(f.assignedAgentId) },
         size: 512, scale: 1, pose: "rest", muted: false, background: "paperclip-dark" });
       expect(init!.body).toBeInstanceOf(FormData);
       const fields = init!.body as FormData;

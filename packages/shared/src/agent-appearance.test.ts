@@ -1,6 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_PALETTE_IDS, agentAppearanceSchema, appearanceForPalette, legacyAgentAppearance, randomAgentAppearance, resolveAgentAppearance, agentAvatarUrl } from "./agent-appearance.js";
+import { AGENT_PALETTE_IDS, agentAppearanceSchema, appearanceForPalette, defaultBuiltAvatar, legacyAgentAppearance, randomAgentAppearance, resolveAgentAppearance, agentAvatarUrl } from "./agent-appearance.js";
 import { renderAgentSvg } from "./cliplab/static.js";
+
+describe("default avatar", () => {
+  it("gives every agent without its own picture the same built style, varied by its id", () => {
+    const one = resolveAgentAppearance(appearanceForPalette("deep-tide"), "agent-1");
+    const two = resolveAgentAppearance(null, "agent-2");
+    expect(one.built).toEqual(defaultBuiltAvatar("agent-1"));
+    expect(two.built).toEqual(defaultBuiltAvatar("agent-2"));
+    expect(one.built!.style).toBe(two.built!.style);
+    expect(one.built!.seed).not.toBe(two.built!.seed);
+    expect(one.paletteId).toBe("deep-tide");
+    expect(agentAvatarUrl(one)).toMatch(/^\/api\/agent-avatars\/built\/avataaars\.svg\?/);
+  });
+  it("keeps an uploaded picture and a built avatar the agent already has", () => {
+    const uploaded = { ...appearanceForPalette("deep-tide"), customAvatarAssetId: "22222222-2222-4222-8222-222222222222" };
+    expect(resolveAgentAppearance(uploaded, "agent-1")).toEqual(uploaded);
+    const built = { ...appearanceForPalette("deep-tide"), built: { style: "bottts" as const, seed: "x", options: {} } };
+    expect(resolveAgentAppearance(built, "agent-1")).toEqual(built);
+  });
+  it("new agents start with their own built avatar, persisted with the palette", () => {
+    const a = randomAgentAppearance(), b = randomAgentAppearance();
+    expect(agentAppearanceSchema.safeParse(a).success).toBe(true);
+    expect(a.built?.style).toBe(defaultBuiltAvatar("x").style);
+    expect(a.built?.seed).not.toBe(b.built?.seed);
+  });
+});
 
 describe("agent appearance", () => {
   it("assigns only the 17 permanent cap palettes", () => {
@@ -9,8 +34,8 @@ describe("agent appearance", () => {
   });
   it("preserves a saved appearance and resolves legacy IDs deterministically", () => {
     const appearance = appearanceForPalette("deep-tide");
-    expect(resolveAgentAppearance(appearance, "different-id")).toEqual(appearance);
-    expect(resolveAgentAppearance(null, "agent-1")).toEqual(legacyAgentAppearance("agent-1"));
+    expect(resolveAgentAppearance(appearance, "different-id").paletteId).toBe("deep-tide");
+    expect(resolveAgentAppearance(null, "agent-1").paletteId).toBe(legacyAgentAppearance("agent-1").paletteId);
     expect(legacyAgentAppearance("agent-1")).toEqual(legacyAgentAppearance("agent-1"));
     expect(agentAvatarUrl(appearance, 24, 2)).toBe("/api/agent-avatars/cap-v1/deep-tide/rest.png?size=24&scale=2");
   });

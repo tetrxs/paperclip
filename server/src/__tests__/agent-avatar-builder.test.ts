@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
 import { BUILT_AVATAR_STYLES } from "@paperclipai/shared";
-import { builtAvatarStyles, renderBuiltAvatar } from "../services/agent-avatar-builder.js";
+import { builtAvatarStyles, renderBuiltAvatar, renderBuiltAvatarPng } from "../services/agent-avatar-builder.js";
+import sharp from "sharp";
 import { agentAvatarRoutes } from "../routes/agent-avatars.js";
 
 const cleanups: Array<() => Promise<unknown>> = [];
@@ -59,5 +60,12 @@ describe("avatar builder", () => {
     expect((await fetch(`${base}/agent-avatars/built/avataaars.svg?seed=x&top=%3Cscript%3E`)).status).toBe(400);
     const styles = await (await fetch(`${base}/agent-avatar-styles`)).json() as { styles: Array<{ id: string }> };
     expect(styles.styles).toHaveLength(BUILT_AVATAR_STYLES.length);
+  });
+  it("draws a built avatar as a PNG for places that need pixels, such as a Slack app icon", async () => {
+    const png = await renderBuiltAvatarPng({ style: "avataaars", seed: "Lena", options: {} }, { size: 512, background: "#171717" });
+    const meta = await sharp(png).metadata();
+    expect(meta.format).toBe("png");
+    expect([meta.width, meta.height]).toEqual([512, 512]);
+    expect(meta.hasAlpha).toBe(false);
   });
 });

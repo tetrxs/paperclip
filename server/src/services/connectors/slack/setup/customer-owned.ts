@@ -95,8 +95,9 @@ export function createCustomerOwnedSetup(store: SlackRegistrationStore) {
       // Cloud ingress requires a tenant session. Send the preset PNG bytes so
       // Slack does not need to fetch an authenticated Paperclip URL.
       const render = renderAvatar;
-      const appearance = { ...resolveAgentAppearance(current.agentAppearance, current.endpoint.assignedAgentId) };
-      delete appearance.customAvatarAssetId; // The preset renderer cannot read private uploaded assets.
+      // The preset renderer cannot read private uploaded assets: without one, the agent's default built avatar is drawn.
+      const { customAvatarAssetId: _private, ...shareable } = resolveAgentAppearance(current.agentAppearance, current.endpoint.assignedAgentId);
+      const appearance = resolveAgentAppearance(shareable, current.endpoint.assignedAgentId);
       const png = await render({ appearance,
         size: 512, scale: 1, pose: "rest", muted: false, background: "paperclip-dark" });
       await endpoint(row.endpointId, actor);

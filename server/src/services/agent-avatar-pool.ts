@@ -1,5 +1,7 @@
 import { Worker } from "node:worker_threads";
+import { PAPERCLIP_DARK_AVATAR_BACKGROUND } from "@paperclipai/shared";
 import type { AgentAvatarRequest } from "./agent-avatars.js";
+import { renderBuiltAvatarPng } from "./agent-avatar-builder.js";
 
 type Job = { request: AgentAvatarRequest; resolve: (png: Buffer) => void; reject: (error: Error) => void };
 /** Lazy, bounded workers isolate geometry/rasterization from the API event loop. */
@@ -67,6 +69,11 @@ export function createAgentAvatarPool(concurrency = 2, maxQueue = 64) {
   }
   return {
     render(request: AgentAvatarRequest): Promise<Buffer> {
+      // Built avatars are vector art: sharp draws them here, no worker needed.
+      if (request.appearance.built && !closed) {
+        return renderBuiltAvatarPng(request.appearance.built, { size: request.size * request.scale, muted: request.muted,
+          background: request.background === "paperclip-dark" ? PAPERCLIP_DARK_AVATAR_BACKGROUND : undefined });
+      }
       if (closed || queue.length >= maxQueue) return Promise.reject(new Error("Avatar renderer is busy"));
       return new Promise((resolve, reject) => { queue.push({ request, resolve, reject }); drain(); });
     },
