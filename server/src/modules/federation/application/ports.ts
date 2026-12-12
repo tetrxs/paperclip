@@ -94,6 +94,8 @@ export interface FederationStore {
   findConversationByIssue(linkId: string, issueId: string): Promise<FederationConversation | null>;
   /** Conversations of this company whose issue is the given one, any link. */
   conversationsForIssue(companyId: string, issueId: string): Promise<FederationConversation[]>;
+  /** Direction of the conversation's latest message (`in`: the partner wrote last), or null. */
+  lastMessageDirection(linkId: string, conversationId: string): Promise<"in" | "out" | null>;
   createConversation(row: Omit<FederationConversation, "pausedAt"> & { pausedAt?: Date | null }): Promise<FederationConversation>;
   updateConversation(linkId: string, id: string, patch: Partial<Pick<FederationConversation, "issueId" | "hops" | "pausedAt">>): Promise<void>;
 
@@ -132,6 +134,8 @@ export interface IssueSnapshot {
   title: string;
   status: string;
   assigneeAgentId: string | null;
+  /** `federation` for a conversation issue this side created for a partner's message. */
+  originKind: string;
 }
 
 export interface CommentSnapshot {
@@ -141,6 +145,8 @@ export interface CommentSnapshot {
   authorAgentId: string | null;
   authorUserId: string | null;
   attachmentIds: string[];
+  /** Written by Paperclip itself (a system notice, or no author at all): never forwarded. */
+  system: boolean;
 }
 
 export interface AttachmentFile {

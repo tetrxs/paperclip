@@ -99,6 +99,13 @@ export function createPostgresFederationStore(db: Db): FederationStore {
         .where(and(eq(federationConversations.companyId, companyId), eq(federationConversations.issueId, issueId)));
       return rows.map(toConversation);
     },
+    async lastMessageDirection(linkId, conversationId) {
+      const [row] = await db.select({ direction: federationMessages.direction }).from(federationMessages)
+        .where(and(eq(federationMessages.linkId, linkId), eq(federationMessages.conversationId, conversationId), eq(federationMessages.kind, "message")))
+        .orderBy(desc(federationMessages.createdAt))
+        .limit(1);
+      return row ? (row.direction as "in" | "out") : null;
+    },
     async createConversation(row) {
       const [created] = await db.insert(federationConversations).values(row).onConflictDoNothing().returning();
       if (created) return toConversation(created);

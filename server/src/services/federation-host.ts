@@ -107,6 +107,7 @@ export function createFederationHost(db: Db, deps: {
         title: issue.title,
         status: issue.status,
         assigneeAgentId: issue.assigneeAgentId ?? null,
+        originKind: issue.originKind ?? "manual",
       };
     },
 
@@ -126,6 +127,7 @@ export function createFederationHost(db: Db, deps: {
         authorAgentId: comment.authorAgentId ?? null,
         authorUserId: comment.authorUserId ?? null,
         attachmentIds,
+        system: comment.presentation?.kind === "system_notice" || (!comment.authorAgentId && !comment.authorUserId),
       };
     },
 
@@ -152,6 +154,7 @@ export function createFederationHost(db: Db, deps: {
         title: issue.title,
         status: issue.status,
         assigneeAgentId: issue.assigneeAgentId ?? null,
+        originKind: issue.originKind ?? "manual",
       };
     },
 
