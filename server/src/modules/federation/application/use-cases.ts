@@ -4,6 +4,8 @@ import { generateKeyPair, hashInviteSecret, looksFresh, newInviteSecret, readLin
 import {
   FEDERATION_INVITE_TTL_MS,
   FEDERATION_MAX_ATTACHMENT_BYTES,
+  FEDERATION_MAX_LEARNINGS,
+  FEDERATION_MAX_LEARNING_TEXT,
   FEDERATION_MAX_HOPS,
   FEDERATION_MAX_MESSAGES_PER_HOUR,
   FEDERATION_MAX_MESSAGE_BYTES,
@@ -26,6 +28,7 @@ import type {
   StandInLook,
   FederationConversation,
   FederationHost,
+  FederationLearning,
   FederationLink,
   FederationMessage,
   FederationStore,
@@ -442,6 +445,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
         received24h: await store.countMessagesSince(link.id, "in", since),
         pending: (await store.pendingOutgoing(link.id, 100)).length,
         recent: await store.recentMessages(link.id, 10),
+        learnings: await store.listLearnings([link.id], 50),
       });
     }
     return result;
@@ -637,6 +641,72 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     }
   }
 
+  // -------------------------------------------------------------- learnings
+
+  /**
+   * A learning for the partners of a project: to one link, or to every link of
+   * the project that is not removed. Nobody is woken; agents read learnings in
+   * their task prompt.
+   */
+  async function addLearnings(input: { companyId: string; projectId: string; linkId?: string; text: string; author: { agentId: string | null; userId: string | null; name?: string | null } }) {
+    const text = input.text.trim().replace(/\s+\n/g, "\n");
+    if (!text) throw new FederationError(422, "A learning needs text.", "learning_empty");
+    if (text.length > FEDERATION_MAX_LEARNING_TEXT) throw new FederationError(422, `A learning has at most ${FEDERATION_MAX_LEARNING_TEXT} characters.`, "learning_too_long");
+    const links = input.linkId
+      ? [await requireLink(input.companyId, input.linkId)].filter((l) => l.projectId === input.projectId)
+      : (await store.listLinks(input.companyId, input.projectId));
+    // A paused link is frozen: its learnings wait until someone resumes it and writes again.
+    const open = links.filter((l) => l.status === "active");
+    if (open.length === 0) throw new FederationError(404, "This project has no active partner to share a learning with.", "no_partner");
+    const authorName = input.author.name?.trim()
+      || (input.author.agentId ? (await store.getAgents(input.companyId, [input.author.agentId]))[0]?.name : null)
+      || "Someone";
+    const added: FederationLearning[] = [];
+    for (const link of open) {
+      if (await store.countLearnings(link.id) >= FEDERATION_MAX_LEARNINGS) {
+        throw new FederationError(409, `${link.name} already has ${FEDERATION_MAX_LEARNINGS} learnings. Take old ones back first.`, "learnings_full");
+      }
+      const learning = { id: randomUUID(), companyId: link.companyId, linkId: link.id, origin: "local" as const, text,
+        authorName: authorName.slice(0, 80), authorAgentId: input.author.agentId, authorUserId: input.author.userId, createdAt: host.now() };
+      await store.insertLearning(learning);
+      await queue(link, { kind: "learning", fromAgentId: input.author.agentId,
+        body: { learning: { id: learning.id, text, authorName: learning.authorName, createdAt: learning.createdAt.toISOString() } } });
+      added.push({ ...learning, removedAt: null });
+    }
+    return added;
+  }
+
+  async function removeLearning(input: { companyId: string; linkId: string; learningId: string }) {
+    const link = await requireLink(input.companyId, input.linkId);
+    const learning = await store.getLearning(link.id, input.learningId);
+    if (!learning || learning.removedAt) throw new FederationError(404, "Learning not found", "learning_not_found");
+    if (learning.origin !== "local") throw new FederationError(403, "Only the side that wrote a learning can take it back.", "learning_not_ours");
+    await store.removeLearning(link.id, learning.id, host.now());
+    if (link.status !== "removed") await queue(link, { kind: "learning", body: { learning: { id: learning.id, removed: true } } });
+  }
+
+  async function learnings(companyId: string, linkId: string, limit = FEDERATION_MAX_LEARNINGS) {
+    const link = await requireLink(companyId, linkId);
+    return store.listLearnings([link.id], limit);
+  }
+
+  async function receiveLearning(link: FederationLink, body: FederationMessageBody) {
+    const learning = body?.learning;
+    if (!learning?.id || typeof learning.id !== "string") return;
+    if (learning.removed) {
+      const stored = await store.getLearning(link.id, learning.id);
+      if (stored?.origin === "peer") await store.removeLearning(link.id, learning.id, host.now());
+      return;
+    }
+    const text = String(learning.text ?? "").trim().slice(0, FEDERATION_MAX_LEARNING_TEXT);
+    if (!text || await store.countLearnings(link.id) >= FEDERATION_MAX_LEARNINGS) return;
+    const sent = Date.parse(String(learning.createdAt ?? ""));
+    await store.insertLearning({ id: learning.id, companyId: link.companyId, linkId: link.id, origin: "peer", text,
+      authorName: String(learning.authorName ?? "").slice(0, 80) || link.name, authorAgentId: null, authorUserId: null,
+      // Their clock orders the list, but never from the future.
+      createdAt: Number.isFinite(sent) && sent <= host.now().getTime() ? new Date(sent) : host.now() });
+  }
+
   // -------------------------------------------------------------- incoming
 
   async function standInFor(link: FederationLink, remoteAgentId: string, fallbackName: string | undefined) {
@@ -685,6 +755,10 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     if (message.kind === "roster") {
       const updated = await store.updateLink(link.id, { peerAgents: Array.isArray(message.body?.agents) ? message.body.agents : [] });
       await refreshStandIns(updated ?? current);
+      return;
+    }
+    if (message.kind === "learning") {
+      if (current.status !== "removed") await receiveLearning(current, message.body);
       return;
     }
     if (message.kind === "status") {
@@ -803,7 +877,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     for (const message of (parsed.messages ?? []).slice(0, 50)) {
       if (!message?.id || typeof message.id !== "string") continue;
       // Paused freezes the link: messages wait on the other side until we resume.
-      if (link.status === "paused" && (message.kind === "message" || message.kind === "pause")) continue;
+      if (link.status === "paused" && (message.kind === "message" || message.kind === "pause" || message.kind === "learning")) continue;
       try {
         await receive(link, message);
         accepted.push(message.id);
@@ -909,7 +983,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       if (!message?.id || typeof message.id !== "string") continue;
       const current = (await store.getLink(link.id)) ?? link;
       // Paused freezes the link: those wait on the other side until we resume.
-      if (current.status === "paused" && (message.kind === "message" || message.kind === "pause")) continue;
+      if (current.status === "paused" && (message.kind === "message" || message.kind === "pause" || message.kind === "learning")) continue;
       try {
         await receive(current, message);
         handled.push(message.id);
@@ -952,6 +1026,9 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     onAgentChanged,
     removeColleague,
     renameColleague,
+    addLearnings,
+    removeLearning,
+    learnings,
     overview,
     onCommentCreated,
     deliver,

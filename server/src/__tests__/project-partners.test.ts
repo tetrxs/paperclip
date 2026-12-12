@@ -4,7 +4,7 @@ import { formatPartnerGuidance, type PartnerFacts } from "../services/project-pa
 const vincent: PartnerFacts = {
   name: "Vincent", status: "active", projectId: "p1", projectName: "Webshop", peerCompanyName: "Webscale Media", peerProjectName: "Shop für Berg",
   colleagues: [{ mention: "WM · Lena", name: "Lena", title: "CEO", description: "Plans the work and decides." }],
-  notInTeam: ["Emil"], sharedWithThem: ["Paul"],
+  notInTeam: ["Emil"], sharedWithThem: ["Paul"], companyId: "c1", learnings: [],
 };
 
 describe("partner guidance for agents", () => {
@@ -31,5 +31,20 @@ describe("partner guidance for agents", () => {
     expect(text).not.toContain("When someone says");
     expect(formatPartnerGuidance([vincent], null)).toContain('in project "Webshop"');
     expect(formatPartnerGuidance([{ ...vincent, name: "Webscale Media" }], null)).toContain('- "Webscale Media" in project');
+  });
+  it("lists the shared learnings newest first and tells how to add one, without waking anybody", () => {
+    const text = formatPartnerGuidance([{ ...vincent, learnings: [
+      { text: "Zahlungen nach ID entprellen.", authorName: "Lena", origin: "peer" },
+      { text: "Steuer pro Position runden.", authorName: "Paul", origin: "local" },
+    ] }], "p1")!;
+    expect(text).toContain("Learnings shared with Vincent (newest first, both sides read them):");
+    expect(text).toContain("- Zahlungen nach ID entprellen. (Lena, Vincent)");
+    expect(text).toContain("- Steuer pro Position runden. (Paul, here)");
+    expect(text).toContain("POST /api/companies/c1/projects/p1/federation/learnings");
+    // Elsewhere only the shared project tells about learnings.
+    expect(formatPartnerGuidance([{ ...vincent, learnings: [{ text: "x", authorName: "L", origin: "peer" }] }], "other")).not.toContain("Learnings shared");
+  });
+  it("invites a first learning when there is none yet", () => {
+    expect(formatPartnerGuidance([vincent], "p1")).toContain("No learnings shared with Vincent yet.");
   });
 });

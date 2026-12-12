@@ -328,6 +328,33 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     void linkB;
   });
 
+  it("shares learnings with every agent of the partner project; only the writer takes one back", async () => {
+    const { a, b, linkA, linkB } = await pair();
+    // An agent of A writes a learning for all partners of the project.
+    const added = await a.fed.addLearnings({ companyId: a.companyId, projectId: a.projectId, text: "  Steuer pro Position runden, nicht auf die Summe.  ",
+      author: { agentId: a.ceoId, userId: null, name: "Lena" } });
+    expect(added).toHaveLength(1);
+    await a.fed.deliverDue();
+    const onB = await b.fed.learnings(b.companyId, linkB.id);
+    expect(onB.map((l) => [l.text, l.authorName, l.origin])).toEqual([["Steuer pro Position runden, nicht auf die Summe.", "Lena", "peer"]]);
+    // A person on B answers with one of their own a minute later; both sides list both, newest first.
+    clock = new Date(clock.getTime() + 60_000);
+    await b.fed.addLearnings({ companyId: b.companyId, projectId: b.projectId, linkId: linkB.id, text: "Zahlungen nach ID entprellen.", author: { agentId: null, userId: "u1", name: "Berg Board" } });
+    await b.fed.deliverDue();
+    expect((await a.fed.learnings(a.companyId, linkA.id)).map((l) => [l.text, l.origin])).toEqual([["Zahlungen nach ID entprellen.", "peer"], ["Steuer pro Position runden, nicht auf die Summe.", "local"]]);
+
+    // The other side cannot take back what it did not write.
+    await expect(b.fed.removeLearning({ companyId: b.companyId, linkId: linkB.id, learningId: onB[0]!.id })).rejects.toMatchObject({ status: 403 });
+    await a.fed.removeLearning({ companyId: a.companyId, linkId: linkA.id, learningId: added[0]!.id });
+    await a.fed.deliverDue();
+    expect((await b.fed.learnings(b.companyId, linkB.id)).map((l) => l.text)).toEqual(["Zahlungen nach ID entprellen."]);
+
+    // Learnings are knowledge, not messages: nobody is woken, no task is made.
+    const tasksOnB = await db.select().from(issues).where(eq(issues.companyId, b.companyId));
+    expect(tasksOnB).toHaveLength(0);
+    await expect(a.fed.addLearnings({ companyId: a.companyId, projectId: a.projectId, text: "x".repeat(501), author: { agentId: null, userId: null, name: "A" } })).rejects.toMatchObject({ status: 422 });
+  });
+
   it("in its own task the asker's later comments stay home unless they answer or mention", async () => {
     const { a, b, linkA } = await pair();
     const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: null });

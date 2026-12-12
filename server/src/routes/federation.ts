@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { FederationError, type FederationUseCases, type PairRequest } from "../modules/federation/index.js";
-import { assertBoard, assertCompanyAccess } from "./authz.js";
+import { assertBoard, assertBoardOrAgent, assertCompanyAccess } from "./authz.js";
 
 const inviteSchema = z.object({ selfUrl: z.string().trim().min(1).max(300) });
 // selfUrl empty: this Paperclip cannot be reached from outside and fetches its messages.
@@ -16,6 +16,7 @@ const updateSchema = z.object({
 });
 const colleagueSchema = z.object({ remoteAgentId: z.string().uuid() });
 const renameSchema = z.object({ name: z.string().trim().min(1).max(80) });
+const learningSchema = z.object({ text: z.string().trim().min(1).max(500), linkId: z.string().uuid().optional() });
 
 function send(res: Response, error: unknown) {
   if (error instanceof FederationError) {
@@ -61,6 +62,10 @@ function presentLink(link: Awaited<ReturnType<FederationUseCases["overview"]>>[n
     lastError: link.lastError,
     createdAt: link.createdAt,
   };
+}
+
+function presentLearning(l: Awaited<ReturnType<FederationUseCases["learnings"]>>[number]) {
+  return { id: l.id, linkId: l.linkId, origin: l.origin, text: l.text, authorName: l.authorName, authorAgentId: l.authorAgentId, createdAt: l.createdAt };
 }
 
 /**
@@ -129,9 +134,10 @@ export function federationRoutes(federation: FederationUseCases, opts: { publicB
         sharedAgents: entry.sharedAgents.map((a) => ({ id: a.id, name: a.name, title: a.title, role: a.role, icon: a.icon })),
         recent: entry.recent.map((m) => ({
           id: m.id, direction: m.direction, kind: m.kind, status: m.status, createdAt: m.createdAt, deliveredAt: m.deliveredAt,
-          fromAgentId: m.fromAgentId, toAgentId: m.toAgentId, preview: (m.body.text ?? "").slice(0, 140), fromName: m.body.fromName ?? null,
+          fromAgentId: m.fromAgentId, toAgentId: m.toAgentId, preview: (m.body.text ?? m.body.learning?.text ?? "").slice(0, 140), fromName: m.body.fromName ?? null,
           attachments: (m.body.attachments ?? []).length, lastError: m.lastError,
         })),
+        learnings: entry.learnings.map(presentLearning),
       })),
     });
   });
@@ -216,6 +222,45 @@ export function federationRoutes(federation: FederationUseCases, opts: { publicB
     const userId = boardUser(req, companyId);
     try {
       await federation.removeColleague({ companyId, agentId: req.params.agentId as string, userId });
+      res.status(204).end();
+    } catch (error) {
+      if (!send(res, error)) throw error;
+    }
+  });
+
+  // Learnings: people and agents of the company share them with the project's partners.
+  router.get("/companies/:companyId/federation/links/:linkId/learnings", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    try {
+      res.json({ learnings: (await federation.learnings(companyId, req.params.linkId as string)).map(presentLearning) });
+    } catch (error) {
+      if (!send(res, error)) throw error;
+    }
+  });
+
+  router.post("/companies/:companyId/projects/:projectId/federation/learnings", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    assertBoardOrAgent(req);
+    const body = parse(learningSchema, req, res);
+    if (!body) return;
+    const agentId = req.actor.type === "agent" ? req.actor.agentId ?? null : null;
+    const userId = req.actor.type === "board" ? req.actor.userId ?? null : null;
+    try {
+      const added = await federation.addLearnings({ companyId, projectId: req.params.projectId as string, linkId: body.linkId, text: body.text,
+        author: { agentId, userId, name: agentId ? null : req.actor.userName ?? "Board" } });
+      res.status(201).json({ learnings: added.map(presentLearning) });
+    } catch (error) {
+      if (!send(res, error)) throw error;
+    }
+  });
+
+  router.delete("/companies/:companyId/federation/links/:linkId/learnings/:learningId", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    boardUser(req, companyId);
+    try {
+      await federation.removeLearning({ companyId, linkId: req.params.linkId as string, learningId: req.params.learningId as string });
       res.status(204).end();
     } catch (error) {
       if (!send(res, error)) throw error;
