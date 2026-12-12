@@ -4,6 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, Check, Copy, Link2, Paperclip, Pencil, Tra
 import { agentsApi } from "../api/agents";
 import { federationApi, type FederationColleague, type FederationLinkOverview } from "../api/federation";
 import { useToastActions } from "../context/ToastContext";
+import { copyTextToClipboard } from "../lib/clipboard";
 import { queryKeys } from "../lib/queryKeys";
 import { timeAgo } from "../lib/timeAgo";
 import type { AgentAppearance } from "@paperclipai/shared";
@@ -121,7 +122,7 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
               <span className="text-xs text-muted-foreground">Send this code to the other side. It works once, until {new Date(invite.expiresAt).toLocaleString()}.</span>
               <div className="flex items-start gap-2">
                 <code className="block max-w-xl flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{invite.code}</code>
-                <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard?.writeText(invite.code); setCopied(true); }}>
+                <Button size="sm" variant="outline" onClick={() => { void copyTextToClipboard(invite.code).then(() => setCopied(true), () => setCopied(false)); }}>
                   {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
                 </Button>
               </div>

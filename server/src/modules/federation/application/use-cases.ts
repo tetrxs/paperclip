@@ -808,6 +808,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     }
     const standIn = await standInFor(current, message.fromAgentId, message.body?.fromName);
     let conversation = await store.getConversation(current.id, message.conversationId);
+    let opened: { identifier: string | null } | null = null;
     if (!conversation || !conversation.issueId) {
       const title = message.body?.issueTitle ? `${current.shortCode} · ${message.body.issueTitle}` : `${current.shortCode} · Conversation`;
       const issue = await host.createIssue({
@@ -834,6 +835,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
             hops: message.hop,
           });
       if (conversation.issueId !== issue.id) await store.updateConversation(current.id, conversation.id, { issueId: issue.id });
+      opened = { identifier: issue.identifier };
     }
     await store.updateConversation(current.id, conversation.id, { hops: message.hop, pausedAt: null });
 
@@ -850,6 +852,28 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     const text = `${prefix}${message.body?.text ?? ""}${lines.length ? `\n\n${lines.join("\n")}` : ""}`.trim();
     const comment = await host.addComment({ companyId: current.companyId, issueId: conversation.issueId!, body: text || "(empty message)", authorAgentId: standIn.id, attachmentIds });
     await host.wakeAgent({ companyId: current.companyId, agentId: message.toAgentId, issueId: conversation.issueId!, commentId: comment.id });
+    if (opened) await noteInWorkingIssue(current, standIn, message.toAgentId, conversation.issueId!, opened.identifier, text);
+  }
+
+  /**
+   * A partner's new conversation also shows up in the task the agent is working
+   * on in the linked project, so a learning reaches the running work. Only when
+   * that task is clear (exactly one in progress); the note wakes no one and,
+   * written by the stand-in, never goes back.
+   */
+  async function noteInWorkingIssue(link: FederationLink, standIn: StandIn, agentId: string, conversationIssueId: string, identifier: string | null, text: string) {
+    const working = (await host.workingIssues({ companyId: link.companyId, projectId: link.projectId, agentId }))
+      .filter((issue) => issue.id !== conversationIssueId);
+    if (working.length !== 1) return;
+    const excerpt = text.length > 600 ? `${text.slice(0, 600)}…` : text;
+    const where = identifier ? `conversation ${identifier}` : "a new conversation task";
+    const quoted = excerpt.split("\n").map((line) => `> ${line}`).join("\n");
+    await host.addComment({
+      companyId: link.companyId,
+      issueId: working[0]!.id,
+      body: `${standIn.name} from ${link.name} wrote to you (${where}); in case it matters for this task:\n\n${quoted}\n\nAnswer in the conversation task, not here.`,
+      authorAgentId: standIn.id,
+    });
   }
 
   /** Before the body is read: is this a known link and a fresh request? */

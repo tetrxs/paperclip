@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_PALETTE_IDS, agentAppearanceSchema, appearanceForPalette, defaultBuiltAvatar, legacyAgentAppearance, randomAgentAppearance, resolveAgentAppearance, agentAvatarUrl } from "./agent-appearance.js";
+import { AGENT_PALETTE_IDS, agentAppearanceSchema, appearanceForPalette, defaultBuiltAvatar, legacyAgentAppearance, randomAgentAppearance, resolveAgentAppearance, agentAvatarUrl, withPaletteColor } from "./agent-appearance.js";
 import { renderAgentSvg } from "./cliplab/static.js";
 
 describe("default avatar", () => {
@@ -24,6 +24,23 @@ describe("default avatar", () => {
     expect(agentAppearanceSchema.safeParse(a).success).toBe(true);
     expect(a.built?.style).toBe(defaultBuiltAvatar("x").style);
     expect(a.built?.seed).not.toBe(b.built?.seed);
+  });
+});
+
+describe("agent colour in the avatar (A1)", () => {
+  it("dresses a built avatar in the agent's palette colour unless a colour was chosen", () => {
+    const appearance = resolveAgentAppearance(appearanceForPalette("deep-tide"), "agent-1");
+    const dressed = withPaletteColor(appearance.built!, "deep-tide");
+    expect(dressed.options.clothesColor).toMatch(/^[0-9a-f]{6}$/);
+    expect(agentAvatarUrl(appearance)).toContain(`clothesColor=${dressed.options.clothesColor}`);
+    expect(withPaletteColor(appearance.built!, "cherry-pop").options.clothesColor).not.toBe(dressed.options.clothesColor);
+    const chosen = { ...appearance.built!, options: { ...appearance.built!.options, clothesColor: "ff0000" } };
+    expect(withPaletteColor(chosen, "deep-tide")).toEqual(chosen);
+  });
+  it("uses each style's own clothing part and leaves styles without one alone", () => {
+    expect(withPaletteColor({ style: "openPeeps", seed: "s", options: {} }, "deep-tide").options).toHaveProperty("clothingColor");
+    expect(withPaletteColor({ style: "bottts", seed: "s", options: {} }, "deep-tide").options).toHaveProperty("baseColor");
+    expect(withPaletteColor({ style: "notionists", seed: "s", options: {} }, "deep-tide").options).toEqual({});
   });
 });
 

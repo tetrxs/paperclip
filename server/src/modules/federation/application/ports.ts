@@ -199,6 +199,8 @@ export interface FederationHost {
   readIssue(issueId: string): Promise<IssueSnapshot | null>;
   readComment(commentId: string): Promise<CommentSnapshot | null>;
   createIssue(input: { companyId: string; projectId: string; title: string; description: string; assigneeAgentId: string | null; createdByAgentId: string }): Promise<IssueSnapshot>;
+  /** Open tasks of an agent in a project that are in progress (not conversations with a partner). */
+  workingIssues(input: { companyId: string; projectId: string; agentId: string }): Promise<IssueSnapshot[]>;
   /** Writes a comment as the stand-in and publishes `issue.comment_added`. */
   addComment(input: { companyId: string; issueId: string; body: string; authorAgentId: string; attachmentIds?: string[] }): Promise<{ id: string }>;
   /** Wakes an agent to read a new comment in an issue. */

@@ -37,6 +37,8 @@ const NAMES = {
   unassigned: () => /no one|unassigned|not assigned|needs an assignee|assign/i,
   blocker: (c) => new RegExp(`blocked by|waiting (for|on) ${c.blocker ?? "LAB-"}|${c.blocker ?? "\\bLAB-x\\b"}`, "i"),
   agent_paused: () => /paused/i,
+  budget: () => /budget/i,
+  monitor: () => /check|monitor|looks again|next look/i,
 };
 
 const browser = await playwright.chromium.launch();
