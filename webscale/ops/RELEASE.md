@@ -18,7 +18,7 @@ Voraussetzungen: Linux oder macOS, Node 22 oder neuer (mit `corepack`, ist bei N
 Bei wenig Arbeitsspeicher baut man nacheinander statt parallel, das dauert länger, bricht aber nicht ab:
 
 ```bash
-export npm_config_workspace_concurrency=1 CARGO_BUILD_JOBS=2
+export npm_config_workspace_concurrency=1 CARGO_BUILD_JOBS=2 PAPERCLIP_TYPECHECK_LOW_MEMORY=1
 ```
 
 Der Installationsbefehl übernimmt diese Einstellungen aus der Shell, also davor in derselben Shell setzen. Sie gelten genauso für `paperclipai update`.
