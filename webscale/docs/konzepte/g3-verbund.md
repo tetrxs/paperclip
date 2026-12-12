@@ -128,6 +128,7 @@ Gebaut nach Vincents Go vom 2026-12-12 (Branch `feat/federation`). Abholen hinte
 | E23 | Wiederverbinden | Die abholende Seite versucht es nach einem Fehler nach 5 s, 10 s, dann alle 15 s, nicht wie die Zustellung bis 10 Minuten. | Nur sie kann die Verbindung wieder aufnehmen; Messung: 25 s Verzug mit langer Wartezeit |
 | E24 | Fortsetzen | Hebt eine Seite die Pause auf, werden wartende Nachrichten der Gegenseite sofort fällig, beim Abholen und bei direkter Zustellung. | Vorher bis zu 10 Minuten Verzug nach dem Fortsetzen |
 | E25 | Umschalten | In der Karte umschaltbar; zurück auf direkt nur mit Adresse, und die Gegenseite prüft sie, bevor sie wieder direkt sendet. Holt eine Seite ab, stellt die Gegenseite ihre Zustellung von selbst um. | Nichts geht verloren, wenn sich das Netz ändert |
+| E26 | Was ohne Erwähnung hinübergeht | In der Gesprächsaufgabe alles vom Zuständigen und von Menschen; in der eigenen Aufgabe nur eine Antwort auf die letzte Partnernachricht; Menschen dort nur mit Erwähnung; Systemhinweise nie. | Labor: "finished" und Abschlussnotizen landeten beim Partner |
 
 ## Oberfläche
 
