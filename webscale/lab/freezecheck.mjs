@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Pause and resume an agent in the middle of a long task (G1 stage B).
-//   node webscale/lab/freezecheck.mjs [--agent Paul] [--pause-after 3] [--hold 10] [--restart]
+//   node webscale/lab/freezecheck.mjs [--agent Paul] [--pause-after 3] [--hold 10] [--restart] [--tool-ms 8000]
+// With --tool-ms each tool keeps running that long (a test, a build), so the pause lands
+// inside a running tool (G1 safe point).
 // Creates a task with six tool steps of three seconds each, pauses the agent once the
 // given step has started, waits, (optionally restarts the lab server), resumes the
 // agent and waits until the task is done. Reads the scripted agent's step log
@@ -19,6 +21,7 @@ const agentName = opt("agent", "Paul");
 const pauseAfter = Number(opt("pause-after", 3));
 const holdSec = Number(opt("hold", 10));
 const restart = args.includes("--restart");
+const toolMs = Number(opt("tool-ms", 0));
 const stepLog = path.join(labHome, "fake-steps.jsonl");
 
 async function api(method, p, body) {
@@ -37,7 +40,7 @@ const steps = (issueId) => {
 const agents = await api("GET", `/companies/${lab.companyId}/agents`);
 const agent = agents.find((a) => a.name === agentName);
 const work = [{ text: "Lange Aufgabe, sechs Schritte." }];
-for (let i = 1; i <= 6; i++) work.push({ tool: "Bash", input: { command: `step ${i}` }, output: `step ${i} ok`, sleepMs: 3000 });
+for (let i = 1; i <= 6; i++) work.push({ tool: "Bash", input: { command: `step ${i}` }, output: `step ${i} ok`, ...(toolMs ? { runMs: toolMs, sleepMs: 200 } : { sleepMs: 3000 }) });
 work.push({ status: "done", comment: "Alle sechs Schritte erledigt." });
 const tag = Date.now().toString(36).slice(-5);
 const issue = await api("POST", `/companies/${lab.companyId}/issues`, {
@@ -49,11 +52,22 @@ const issue = await api("POST", `/companies/${lab.companyId}/issues`, {
 const t0 = Date.now();
 // Step index 0 is the text, so tool step N has index N.
 while (Date.now() - t0 < 60000 && !steps(issue.id).some((e) => e.phase === "start" && e.key.endsWith(`:main:${pauseAfter}`))) await sleep(300);
+// With --tool-ms, pause well inside the running tool, not before it started.
+if (toolMs) await sleep(Number(opt("pause-delay", 1500)));
 const tPause = Date.now();
 await api("POST", `/agents/${agent.id}/pause`, {});
+const tPaused = Date.now();
 await sleep(1500);
 const runsAfterPause = await api("GET", `/issues/${issue.id}/runs`).catch(() => []);
-await sleep(Math.max(0, holdSec * 1000 - 1500));
+// When does the run actually stop? With a running tool, only after the tool is done.
+let tStopped = null;
+while (Date.now() - tPaused < 180000) {
+  const rs = await api("GET", `/issues/${issue.id}/runs`).catch(() => []);
+  if (Array.isArray(rs) && !rs.some((r) => r.status === "running")) { tStopped = Date.now(); break; }
+  await sleep(250);
+}
+const stepsBeforeResume = steps(issue.id);
+await sleep(Math.max(0, holdSec * 1000 - (Date.now() - tPaused)));
 if (restart) {
   execFileSync("bash", ["-c", `cd ${process.cwd()} && bash webscale/lab/lab.sh stop >/dev/null; timeout 280 bash webscale/lab/lab.sh start >/dev/null`], { stdio: "ignore" });
 }
@@ -70,6 +84,10 @@ const runs = await api("GET", `/issues/${issue.id}/runs`).catch(() => []);
 const log = steps(issue.id);
 const doneByKey = {};
 for (const e of log) if (e.phase === "start") doneByKey[e.key] = (doneByKey[e.key] ?? 0) + 1;
+// A tool that really ran twice (the fake logs "tool" when the tool starts).
+const toolRuns = {};
+for (const e of log) if (e.phase === "tool") toolRuns[e.key] = (toolRuns[e.key] ?? 0) + 1;
+const repeatedTools = Object.entries(toolRuns).filter(([, n]) => n > 1).map(([k, n]) => `${k.split(":").pop()}x${n}`);
 const repeated = Object.entries(doneByKey).filter(([, n]) => n > 1).map(([k, n]) => `${k.split(":").pop()}x${n}`);
 const activity = await api("GET", `/issues/${issue.id}/activity`).catch(() => []);
 const actions = (Array.isArray(activity) ? activity : []).map((a) => a.action);
@@ -80,10 +98,14 @@ console.log(JSON.stringify({
   sessions: [...new Set(log.map((e) => e.sessionId))].length,
   stepsStarted: log.filter((e) => e.phase === "start").length,
   repeatedSteps: repeated,
+  repeatedTools,
   done: current.status === "done",
   secondsResumeToDone: tDone ? (tDone - tResume) / 1000 : null,
   secondsTotal: ((tDone ?? Date.now()) - t0) / 1000,
   pausedAtSecond: (tPause - t0) / 1000,
+  toolMs,
+  secondsPauseToStopped: tStopped ? (tStopped - tPaused) / 1000 : null,
+  pausedStepFinishedBeforeStop: stepsBeforeResume.some((e) => e.phase === "done" && e.key.endsWith(`:main:${pauseAfter}`)),
   retryActivities: actions.filter((a) => /continued|retry/.test(a)),
   finalStatus: current.status,
 }));
