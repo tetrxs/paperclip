@@ -1,6 +1,6 @@
 # Betrieb: bauen, einspielen, zurückdrehen
 
-**Ganze Releases** installieren und aktualisieren wir über Paperclips eigene Git-Installation, siehe [RELEASE.md](RELEASE.md). Das Overlay unten bleibt für kleine Korrekturen auf einer npm-Installation.
+**Umstieg einer laufenden Instanz** auf unsere Version: [UMSTIEG.md](UMSTIEG.md). **Ganze Releases** installieren und aktualisieren wir über Paperclips eigene Git-Installation, siehe [RELEASE.md](RELEASE.md). Das Overlay unten bleibt für kleine Korrekturen auf einer npm-Installation.
 
 Für eine Paperclip-Installation per npm (`~/.paperclip/cli/installs/npm/<version>`), Version wie in `../BASE_VERSION`.
 
@@ -38,6 +38,7 @@ Für eine Paperclip-Installation per npm (`~/.paperclip/cli/installs/npm/<versio
 ## Hilfen
 
 - `node active-runs.mjs` zählt laufende Läufe, `--list` zeigt sie (nur lesend).
+- `node snapshot.mjs > vorher.json`, später `node snapshot.mjs --compare vorher.json`: zählt nur lesend alle Tabellen und Aufgaben pro Status und meldet, ob etwas fehlt.
 
 ## Links in Benachrichtigungen
 
