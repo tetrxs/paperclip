@@ -76,3 +76,5 @@ Zahlen, vorher und nachher:
 Vincent: "Ok für G1 & G2." Für die offenen Fragen gelten die Vorschläge: Antworten aus Discord stehen unter dem Namen des Menschen. Echte DMs weiterhin erst nach Vincents Go (Plan 08).
 
 Nachtrag (2026-12-11): Mail über AgentMail und Chat in Paperclip hatte Vincent nie verlangt. Mail war mein eigener Vorschlag, den ich zu Unrecht als freigegeben behandelt habe; Chat in Paperclip stand nur im ersten Ideentext. Beides ist gestrichen. Stufe C (bevorzugter Kanal, Ruhezeiten) ist zurückgestellt. Reihenfolge laut Vincent ("joo passt so"): Stufe D (Agenten untereinander), dann M6 bis M8, dann das Konzept für G3.
+
+Nachtrag (2026-12-12, selbst entschieden): Stufe C bleibt bis zum ersten Release zurückgestellt. Ein bevorzugter Kanal ergibt erst Sinn, wenn es mehr als einen Kanal gibt, und es gibt nur Discord. Ruhezeiten lohnen sich erst, wenn echte DMs laufen (nach Vincents Go) und jemand sagt, dass sie zur falschen Zeit kommen. Bis dahin reicht die Taktung aus Stufe A. Wieder aufnehmen, sobald echte DMs eine Woche laufen.

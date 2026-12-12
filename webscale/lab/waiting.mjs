@@ -31,14 +31,15 @@ const create = (title, extra = {}) => api("POST", `/companies/${lab.companyId}/i
 const cases = [];
 const add = (expect, issue) => cases.push({ expect, id: issue.id, identifier: issue.identifier, title: issue.title });
 
-// Agent-driven
+// Agent-driven. Mia hangs in the lifecycle state pausing since LAB-226, so the
+// approval and question cases run on Sara.
 add("approval", await create("Newsletter freigeben lassen", {
-  assigneeAgentId: agentId("Mia"),
-  description: lab$({ Mia: [{ text: "Entwurf steht." }, { ifNoApproval: [{ approval: { title: "Newsletter verschicken?" } }, { status: "in_review", comment: "Wartet auf Freigabe." }] }] }),
+  assigneeAgentId: agentId("Sara"),
+  description: lab$({ Sara: [{ text: "Entwurf steht." }, { ifNoApproval: [{ approval: { title: "Newsletter verschicken?" } }, { status: "in_review", comment: "Wartet auf Freigabe." }] }] }),
 }));
 add("question", await create("Post-Sprache klären", {
-  assigneeAgentId: agentId("Mia"),
-  description: lab$({ Mia: [{ text: "Kurze Rückfrage." }, { ask: "Soll ich den Post auf Englisch schreiben?" }] }),
+  assigneeAgentId: agentId("Sara"),
+  description: lab$({ Sara: [{ text: "Kurze Rückfrage." }, { ask: "Soll ich den Post auf Englisch schreiben?" }] }),
 }));
 add("subtask", await create("Quartalsbericht zusammenstellen", {
   assigneeAgentId: agentId("Lena"),
@@ -64,6 +65,38 @@ add("agent_paused", await create("Pressetext korrigieren", {
   description: lab$({ Paul: [{ status: "done", comment: "Korrigiert." }] }),
 }));
 
+// Budget: a lab agent with a budget of one cent spends it on its first task and
+// Paperclip pauses it for the budget; the task then waits for money, not for work.
+let kasse = agents.find((a) => a.name === "Kasse");
+if (!kasse) {
+  // Same setup as seed.mjs; the API returns env values redacted, so Mia's config cannot be copied.
+  const mia = await api("GET", `/agents/${agentId("Mia")}`);
+  const { env: _redacted, ...config } = mia.adapterConfig ?? {};
+  kasse = await api("POST", `/companies/${lab.companyId}/agents`, {
+    name: "Kasse", role: "general", title: "Laboragent mit kleinem Budget",
+    reportsTo: mia.reportsTo ?? null,
+    adapterType: mia.adapterType,
+    adapterConfig: { ...config, env: { LAB_FAKE_MODEL: "claude-sonnet-4-5", ANTHROPIC_API_KEY: "lab-placeholder-not-a-key", LAB_TRACE_FILE: path.join(labHome, "fake-claude.trace.jsonl") } },
+    runtimeConfig: { heartbeat: { enabled: false, intervalSec: 0, wakeOnDemand: true } },
+  });
+}
+await api("PATCH", `/agents/${kasse.id}/budgets`, { budgetMonthlyCents: 1 });
+if (kasse.status === "paused") await api("POST", `/agents/${kasse.id}/resume`, {}).catch(() => {});
+const kasseSteps = [];
+for (let i = 1; i <= 4; i++) kasseSteps.push({ tool: "Bash", input: { command: `angebot ${i}` }, output: "ok" });
+add("budget", await create("Angebote vergleichen", {
+  assigneeAgentId: kasse.id,
+  description: lab$({ Kasse: [...kasseSteps, { text: "Weiter morgen." }] }),
+}));
+// Monitor: the agent schedules a check later (a print shop answers in two hours).
+// Paperclip schedules a monitor only on a task an agent is working on.
+add("monitor", await create("Druckfreigabe abwarten", {
+  assigneeAgentId: agentId("Sara"),
+  status: "in_progress",
+  executionPolicy: { monitor: { nextCheckAt: new Date(Date.now() + 2 * 3600_000).toISOString(), notes: "Druckerei meldet sich" } },
+  description: lab$({ Sara: [{ text: "Druckdaten sind raus, ich schaue in zwei Stunden nach." }] }),
+}));
+
 await new Promise((r) => setTimeout(r, settle));
 for (const c of cases) c.status = (await api("GET", `/issues/${c.id}`)).status;
 const out = { tag, at: new Date().toISOString(), cases };
@@ -71,3 +104,4 @@ fs.mkdirSync(path.join(labHome, "results"), { recursive: true });
 fs.writeFileSync(path.join(labHome, "results", `waiting-${tag}.json`), JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out, null, 2));
 // Paul stays paused so the case keeps waiting; `POST /agents/:id/resume` ends it.
+// Kasse stays paused for its budget; `PATCH /agents/:id/budgets` with a higher budget ends it.

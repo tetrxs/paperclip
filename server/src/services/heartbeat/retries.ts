@@ -502,6 +502,13 @@ export function createHeartbeatRetries(db: Db, dependencies: HeartbeatRetryDepen
     applyRunDispatchPostCommitEffects,
   } = dependencies;
 
+  async function isFrozenByPause(run: typeof heartbeatRuns.$inferSelect) {
+    const frozen = (row: { errorCode: string | null; resultJson: unknown } | null | undefined) =>
+      Boolean(row && row.errorCode === "agent_paused" && parseObject(row.resultJson).frozen);
+    if (frozen(run)) return true;
+    return frozen(await dependencies.getRun(run.id).catch(() => null));
+  }
+
   async function scheduleBoundedRetryForRun(
     run: typeof heartbeatRuns.$inferSelect,
     agent: typeof agents.$inferSelect,
@@ -695,6 +702,14 @@ export function createHeartbeatRetries(db: Db, dependencies: HeartbeatRetryDepen
         issueId: readNonEmptyString(run.contextSnapshot?.issueId),
       };
     }
+    // G1: a run frozen by a pause did not fail. Its task continues through the
+    // resume after the pause, with the freeze note, and spends no retry budget.
+    // The process exit can arrive after the freeze (and after a quick resume,
+    // when the agent is invokable again) with a stale run row, so the stored
+    // row decides.
+    if (await isFrozenByPause(run)) return { outcome: "not_scheduled" as const,
+      reason: "The run was frozen by a pause; resuming the agent continues it.",
+      issueId: readNonEmptyString(run.contextSnapshot?.issueId) };
     if (retryReason !== MAX_TURN_CONTINUATION_RETRY_REASON) {
       const invokability = await getAgentInvokability(agent);
       if (!invokability.invokable) {

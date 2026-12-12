@@ -76,6 +76,10 @@ const sent1 = (await comments(A, planA.id)).find((c) => c.body.includes("pro Pos
 const sent2 = (await comments(B, planB.id)).find((c) => c.body.includes("nach Zahlungs-ID"));
 const thanksOnA = await until(async () => (await comments(A, planA.id)).find((c) => c.body.includes("uebernehme ich in Plan 2") && !c.body.includes("Learning")) ?? null);
 const thanksOnB = await until(async () => (await comments(B, planB.id)).find((c) => c.body.includes("entprelle ich in Plan 1") && !c.body.includes("Learning")) ?? null);
+// G3 L1: the learning also shows up as a note in the plan the other Emil is working on.
+const noteIn = async (side, id, text) => until(async () => (await comments(side, id)).find((c) => c.body.includes(text) && c.body.includes("wrote to you")) ?? null, 30_000);
+const l1NoteInPlanB = await noteIn(B, planB.id, "pro Position runden");
+const l2NoteInPlanA = await noteIn(A, planA.id, "nach Zahlungs-ID");
 await sleep(8000);
 const after = { a: await entry(A, s.projectA, s.linkA), b: await entry(B, s.projectB, s.linkB) };
 const allB = convB ? await comments(B, convB.id) : [];
@@ -94,6 +98,7 @@ console.log(JSON.stringify({
   // Hop: from the learning written at home to its copy at the partner. Reply: from that copy to the answer back home.
   seconds: { learning1Hop: secs(l1OnB, sent1), learning2Hop: secs(l2OnA, sent2), reply1BackOnA: secs(thanksOnA, l1OnB), reply2BackOnB: secs(thanksOnB, l2OnA), bothDoneAfter: secs([thanksOnA, thanksOnB].sort((a, b) => Date.parse(b?.createdAt ?? 0) - Date.parse(a?.createdAt ?? 0))[0]) },
   learning1Arrived: Boolean(l1OnB?.body.includes("pro Position runden")), learning2Arrived: Boolean(l2OnA?.body.includes("nach Zahlungs-ID")),
+  noteInRunningPlan: { learning1InPlan2: Boolean(l1NoteInPlanB), learning2InPlan1: Boolean(l2NoteInPlanA), seconds1: secs(l1NoteInPlanB, sent1), seconds2: secs(l2NoteInPlanA, sent2) },
   notesStayedHome: !allB.some((c) => c.body.includes("Rechnungsnummern")) && !allA.some((c) => c.body.includes("Sandbox")),
   messages: { sentByA: after.a.sent24h - before.a.sent24h, sentByB: after.b.sent24h - before.b.sent24h },
   newIssues: { onA: newA.length, onB: newB.length }, chiefsDisturbed: chiefs,

@@ -45,12 +45,16 @@ export function WorkProductActionBarView(props: WorkProductActionBarViewProps) {
   const pending = isWorkProductActionPending(metadata, now) ? workProductPendingAction(metadata, now) : null;
   const last = workProductLastAction(metadata);
   const scheduledAt = workProductScheduledAt(metadata);
-  if (actions.length === 0 && !pending && !last && !scheduledAt && !error) return null;
+  // A request the agent never answered expires and the buttons come back; say
+  // so instead of silently dropping it (M5 follow-up).
+  const expired = pending ? null : workProductPendingAction(metadata, now);
+  const unanswered = expired && !(last?.at && Date.parse(last.at) >= Date.parse(expired.requestedAt)) ? expired : null;
+  if (actions.length === 0 && !pending && !last && !scheduledAt && !error && !unanswered) return null;
   const lastLabel = last ? actionLabel(workProduct, last.key) : null;
 
   return (
     <div className="flex flex-col gap-1.5 px-1 text-xs" data-work-product-actions>
-      {scheduledAt || pending || last ? (
+      {scheduledAt || pending || last || unanswered ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
           {scheduledAt ? (
             <span className="inline-flex items-center gap-1" data-scheduled-at={scheduledAt}>
@@ -62,6 +66,11 @@ export function WorkProductActionBarView(props: WorkProductActionBarViewProps) {
             <span className="inline-flex items-center gap-1 text-foreground" role="status">
               <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
               {pending.label} requested, {agentName ? `${agentName} is on it` : "waiting for the agent"}
+            </span>
+          ) : unanswered ? (
+            <span className="inline-flex items-center gap-1 text-foreground" data-action-unanswered>
+              <TriangleAlert aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />
+              {`${unanswered.label} requested ${minutesAgo(unanswered.requestedAt, now)} ago, no answer from ${agentName ?? "the agent"} yet. You can ask again.`}
             </span>
           ) : last ? (
             <span
@@ -109,6 +118,11 @@ export function WorkProductActionBarView(props: WorkProductActionBarViewProps) {
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     </div>
   );
+}
+
+function minutesAgo(iso: string, now: number): string {
+  const minutes = Math.max(1, Math.round((now - Date.parse(iso)) / 60_000));
+  return minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
 }
 
 function actionLabel(product: IssueWorkProduct, key: string): string {

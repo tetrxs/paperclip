@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Dices, Undo2 } from "lucide-react";
-import { AGENT_PALETTE_IDS, builtAvatarUrl, defaultBuiltAvatar, resolveAgentAppearance, type AgentAppearance, type BuiltAvatar, type BuiltAvatarStyle } from "@paperclipai/shared";
+import { AGENT_PALETTE_IDS, builtAvatarUrl, defaultBuiltAvatar, withPaletteColor, resolveAgentAppearance, type AgentAppearance, type BuiltAvatar, type BuiltAvatarStyle } from "@paperclipai/shared";
 import { agentAvatarsApi, type BuiltAvatarPart, type BuiltAvatarStyleInfo } from "@/api/agentAvatars";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -171,7 +171,7 @@ export function AgentAvatarBuilder({ open, onOpenChange, agent, onSave }: AgentA
                       <button key={value} type="button" aria-pressed={selected} aria-label={`${partLabel(part.key)}: ${value === "none" ? "none" : value}`} onClick={() => pick(part.key, value)}
                         className={cn("relative flex aspect-square items-center justify-center rounded-md border border-border bg-muted/30 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                           selected && "border-primary ring-2 ring-primary/40")}>
-                        <img src={builtAvatarUrl(preview)} alt="" loading="lazy" className="size-full p-0.5" />
+                        <img src={builtAvatarUrl(withPaletteColor(preview, draft.paletteId))} alt="" loading="lazy" className="size-full p-0.5" />
                         {value === "none" ? <span className="absolute bottom-0.5 text-[10px] text-muted-foreground">none</span> : null}
                       </button>
                     );

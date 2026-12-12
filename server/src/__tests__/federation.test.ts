@@ -193,6 +193,47 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     expect(pending).toHaveLength(0);
   });
 
+  it("a partner's message also leaves a note in the one task the agent is working on there (G3 L1)", async () => {
+    const { a, b, linkA } = await pair();
+    const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: "vincent" });
+    const [running] = await db.insert(issues).values({ companyId: b.companyId, projectId: b.projectId, title: "Plan 2: PayPal", assigneeAgentId: b.ceoId, status: "in_progress", identifier: "LAB-7" }).returning();
+    const [task] = await db.insert(issues).values({ companyId: a.companyId, projectId: a.projectId, title: "Plan 1: Rechnung", assigneeAgentId: a.ceoId, identifier: "AB-1" }).returning();
+    const learning = await comment(task!.id, `[@LAB · Paul](agent://${paulHere}) Learning: Webhooks kommen doppelt, nach Ereignis-ID entdoppeln.`, { agentId: a.ceoId });
+    await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: learning.id });
+    await a.fed.deliverDue();
+
+    const notes = await commentsOf(running!.id);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.body).toContain("Webhooks kommen doppelt");
+    expect(notes[0]!.body).toMatch(/LAB-\d+|conversation/i);
+    // Only the conversation wakes Paul; the note waits for his next look at the task.
+    expect(b.wakes).toHaveLength(1);
+    expect(b.wakes[0]!.issueId).not.toBe(running!.id);
+    // The note is not sent back to the partner.
+    await b.fed.onCommentCreated({ companyId: b.companyId, issueId: running!.id, commentId: notes[0]!.id });
+    expect(await db.select().from(federationMessages).where(and(eq(federationMessages.companyId, b.companyId), eq(federationMessages.status, "pending")))).toHaveLength(0);
+
+    // A follow-up in the same conversation does not repeat the note.
+    const more = await comment(task!.id, `[@LAB · Paul](agent://${paulHere}) Und Rückerstattungen auch.`, { agentId: a.ceoId });
+    await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: more.id });
+    await a.fed.deliverDue();
+    expect(await commentsOf(running!.id)).toHaveLength(1);
+  });
+
+  it("leaves no note when it is unclear which task the agent is on (G3 L1)", async () => {
+    const { a, b, linkA } = await pair();
+    const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: "vincent" });
+    const two = await db.insert(issues).values([
+      { companyId: b.companyId, projectId: b.projectId, title: "Plan 2", assigneeAgentId: b.ceoId, status: "in_progress" },
+      { companyId: b.companyId, projectId: b.projectId, title: "Plan 3", assigneeAgentId: b.ceoId, status: "in_progress" },
+    ]).returning();
+    const [task] = await db.insert(issues).values({ companyId: a.companyId, projectId: a.projectId, title: "Plan 1", assigneeAgentId: a.ceoId }).returning();
+    const learning = await comment(task!.id, `[@LAB · Paul](agent://${paulHere}) Learning`, { agentId: a.ceoId });
+    await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: learning.id });
+    await a.fed.deliverDue();
+    for (const issue of two) expect(await commentsOf(issue.id)).toHaveLength(0);
+  });
+
   it("does not send for agents that are not shared and says so in the issue", async () => {
     const { a, linkA } = await pair();
     const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: null });
