@@ -35,6 +35,7 @@
 //   {"ifNoApproval": [steps]}
 //   {"reportAction": {"outcome": "done"|"failed", "message": "...", "metadata": {...}}}   answers a result action (see onAction)
 //   {"fail": "message"}   ends the run with exit code 1, so Paperclip records a failed run
+//   any step with "repeat": true runs again on every wake instead of once per session
 // Result actions (M5): `lab: {"Emil": [...], "onAction": {"Emil": {"merge": [steps]}}}` runs the
 // steps when Paperclip wakes the agent with a "[work-product-action]" prompt, instead of the task steps.
 // Mentions (G2 stage D): `lab: {..., "onMention": {"Paul": [steps]}}` runs the steps when a
@@ -298,7 +299,8 @@ async function runSteps(steps, issue, scope = "main") {
     // A step that only holds conditions stays open: its condition may hold on a
     // later wake of the same session. Its nested steps keep their own scopes.
     const conditionOnly = Object.keys(step).every((key) => key.startsWith("if") || key === "then");
-    if (conditionOnly) continue;
+    // `"repeat": true` runs the step on every wake (loop scenarios, G3).
+    if (conditionOnly || step.repeat) continue;
     logStep(stepKey, "done");
     markStepDone(stepKey);
   }
