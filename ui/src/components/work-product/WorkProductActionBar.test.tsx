@@ -52,6 +52,21 @@ describe("WorkProductActionBarView", () => {
     expect(bar!.querySelector("[role=status]")).not.toBeNull();
   });
 
+  it("says so when a request got no answer, and offers the action again", () => {
+    const requestedAt = new Date(now - 20 * 60_000).toISOString();
+    const bar = render({ workProduct: product("pull_request", { state: "open", pendingAction: { key: "merge", label: "Merge", requestedAt } }), agentName: "Emil" });
+    expect(bar!.querySelector("[data-action-unanswered]")?.textContent).toBe("Merge requested 20 min ago, no answer from Emil yet. You can ask again.");
+    expect([...bar!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Merge"]);
+  });
+
+  it("does not call an answered request unanswered", () => {
+    const requestedAt = new Date(now - 20 * 60_000).toISOString();
+    const at = new Date(now - 19 * 60_000).toISOString();
+    const bar = render({ workProduct: product("pull_request", { state: "open", pendingAction: { key: "merge", label: "Merge", requestedAt }, lastAction: { key: "merge", outcome: "failed", message: "Conflict.", at } }) });
+    expect(bar!.querySelector("[data-action-unanswered]")).toBeNull();
+    expect(bar!.querySelector("[data-last-action=failed]")).not.toBeNull();
+  });
+
   it("shows how the last request ended", () => {
     const failed = render({ workProduct: product("pull_request", { state: "open", lastAction: { key: "merge", outcome: "failed", message: "Required check \"test\" is failing." } }) });
     expect(failed!.querySelector("[data-last-action=failed]")?.textContent).toBe("Merge failed: Required check \"test\" is failing.");
