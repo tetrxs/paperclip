@@ -13,7 +13,15 @@ Was `paperclipai install --repo ... --ref ...` tut: Quellcode des Commits von Gi
 
 ## Für Kollegen: erste Installation
 
-Voraussetzungen: Linux oder macOS, Node 22 oder neuer (mit `corepack`, ist bei Node dabei), `npm`, `curl`, `tar`. Das Bauen braucht einige Minuten und gut 4 GB Arbeitsspeicher.
+Voraussetzungen: Linux oder macOS, Node 22 oder neuer (mit `corepack`, ist bei Node dabei), `npm`, `curl`, `tar` und Rust mit `cargo` (über [rustup](https://rustup.rs), einmalig `curl https://sh.rustup.rs -sSf | sh`). Rust braucht der Bau von Paperclips Runner; Paperclips eigene Anleitung erwähnt das nicht. Das Bauen dauert einige Minuten und braucht viel Arbeitsspeicher: Auf unserem Testrechner mit 16 GB brach der Server-Build ab, solange daneben zwei Paperclip-Labore liefen; allein lief er durch. Auf einem kleineren Rechner vorher Swap einrichten.
+
+Bei wenig Arbeitsspeicher baut man nacheinander statt parallel, das dauert länger, bricht aber nicht ab:
+
+```bash
+export npm_config_workspace_concurrency=1 CARGO_BUILD_JOBS=2
+```
+
+Der Installationsbefehl übernimmt diese Einstellungen aus der Shell, also davor in derselben Shell setzen. Sie gelten genauso für `paperclipai update`.
 
 ```bash
 npx paperclipai@latest install --repo tetrxs/paperclip --ref webscale/stable --yes
