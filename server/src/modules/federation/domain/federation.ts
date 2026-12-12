@@ -10,6 +10,18 @@ export const FEDERATION_MAX_MESSAGE_BYTES = 50 * 1024 * 1024;
 /** Age a signed request may have. */
 export const FEDERATION_MAX_CLOCK_SKEW_MS = 5 * 60_000;
 export const FEDERATION_INVITE_TTL_MS = 24 * 60 * 60_000;
+/** How long a fetch from a side behind a firewall is held open when nothing is waiting. */
+export const FEDERATION_PULL_HOLD_MS = 25_000;
+
+/**
+ * How messages reach the other side. `push`: we send them. `peer_pulls`: the
+ * other side cannot be reached and fetches them from us. `self_pulls`: we
+ * cannot be reached and fetch ours from the other side.
+ */
+export type FederationReachability = "push" | "peer_pulls" | "self_pulls";
+export const REACH_PUSH: FederationReachability = "push";
+export const REACH_PEER_PULLS: FederationReachability = "peer_pulls";
+export const REACH_SELF_PULLS: FederationReachability = "self_pulls";
 
 export const FEDERATION_HEADER_LINK = "x-paperclip-federation-link";
 export const FEDERATION_HEADER_TIME = "x-paperclip-federation-time";

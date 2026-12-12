@@ -22,7 +22,8 @@ export interface FederationLink {
   peerProjectName: string | null;
   sharedAgentIds: string[];
   peerAgents: FederationPeerAgent[];
-  reachability: string;
+  /** push: we send to them; peer_pulls: they can't be reached and fetch from us; self_pulls: we can't be reached and fetch from them. */
+  reachability: "push" | "peer_pulls" | "self_pulls";
   inviteExpiresAt: string | null;
   lastContactAt: string | null;
   lastError: string | null;
@@ -73,7 +74,7 @@ export const federationApi = {
     api.post<{ code: string; expiresAt: string; linkId: string }>(`/companies/${companyId}/projects/${projectId}/federation/invites`, { selfUrl }),
   redeem: (companyId: string, projectId: string, code: string, selfUrl: string) =>
     api.post<FederationLink>(`/companies/${companyId}/projects/${projectId}/federation/redeem`, { code, selfUrl }),
-  updateLink: (companyId: string, linkId: string, patch: { name?: string; shortCode?: string; status?: "active" | "paused"; sharedAgentIds?: string[] }) =>
+  updateLink: (companyId: string, linkId: string, patch: { name?: string; shortCode?: string; status?: "active" | "paused"; sharedAgentIds?: string[]; reachability?: "push" | "self_pulls"; selfUrl?: string }) =>
     api.patch<FederationLink>(`/companies/${companyId}/federation/links/${linkId}`, patch),
   removeLink: (companyId: string, linkId: string) => api.delete<void>(`/companies/${companyId}/federation/links/${linkId}`),
   addColleague: (companyId: string, linkId: string, remoteAgentId: string) =>

@@ -277,6 +277,7 @@ import { createMentionWake } from "./modules/mention-wake/index.js";
 import { createBoardNotify } from "./modules/board-notify/index.js";
 import { createFederation, type FederationUseCases } from "./modules/federation/index.js";
 import { createFederationHost } from "./services/federation-host.js";
+import { createFederationPuller, type FederationPuller } from "./services/federation-puller.js";
 import { federationPublicRoutes, federationRoutes } from "./routes/federation.js";
 import { agentInteractionDenial } from "./services/agent-interaction-policy.js";
 import { issueService as mentionIssueService } from "./services/issues.js";
@@ -585,6 +586,15 @@ export async function createApp(
   // The large parser only runs for a known link with a fresh timestamp.
   const federationExchangeParser = express.json({ limit: FEDERATION_JSON_BODY_LIMIT, verify: captureRawBody });
   app.use("/api/federation/v1/pair", express.json({ limit: FEDERATION_PAIR_BODY_LIMIT }));
+  const federationPullParser = express.json({ limit: FEDERATION_PAIR_BODY_LIMIT, verify: captureRawBody });
+  app.use("/api/federation/v1/pull", (req, res, next) => {
+    const federation = app.locals.federation as FederationUseCases | undefined;
+    if (!federation) { res.status(503).json({ error: "Federation is starting" }); return; }
+    federation.acceptsExchange(req.headers as Record<string, unknown>).then((ok) => {
+      if (!ok) { res.status(401).json({ error: "Unknown link or stale request" }); return; }
+      federationPullParser(req, res, next);
+    }, next);
+  });
   app.use("/api/federation/v1/exchange", (req, res, next) => {
     const federation = app.locals.federation as FederationUseCases | undefined;
     if (!federation) { res.status(503).json({ error: "Federation is starting" }); return; }
@@ -742,12 +752,17 @@ export async function createApp(
   app.use(chatWebhookRoutes(chatChannels));
   // Another Paperclip paired with one of our projects. Outside the board
   // mutation guard: pairing proves the invite secret, exchange a signature.
+  let federationPuller: FederationPuller | null = null;
   const federation = createFederation(db, createFederationHost(db, {
     wakeup: (agentId, options) => heartbeatService(db, { pluginWorkerManager: workerManager })
       .wakeup(agentId, options as Parameters<ReturnType<typeof heartbeatService>["wakeup"]>[1]),
     storage: () => opts.storageService,
+    linksChanged: () => void federationPuller?.reconcile(),
   }));
+  // Links on which this Paperclip cannot be reached fetch their messages; `index.ts` starts the loops.
+  federationPuller = createFederationPuller(federation);
   app.locals.federation = federation;
+  app.locals.federationPuller = federationPuller;
   app.use(federationPublicRoutes(federation));
   // The instance validates single-use registration state and its trusted
   // current origin. These exact callback routes are the public setup returns.

@@ -60,7 +60,17 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
 
   type Side = { companyId: string; projectId: string; ceoId: string; devId: string; url: string; fed: FederationUseCases; wakes: Array<{ agentId: string; issueId: string }> };
 
-  async function side(name: string, prefix: string, url: string, sides: Record<string, Side>): Promise<Side> {
+  // Addresses behind a firewall: posts and probes to them fail.
+  const unreachable = new Set<string>();
+  const posted: string[] = [];
+  let lastPull: { headers: Record<string, string>; body: string } | null = null;
+  beforeEach(() => {
+    unreachable.clear();
+    posted.length = 0;
+    lastPull = null;
+  });
+
+  async function side(name: string, prefix: string, url: string, sides: Record<string, Side>, options: { pullHoldMs?: number } = {}): Promise<Side> {
     const companyId = randomUUID();
     await db.insert(companies).values({ id: companyId, name, issuePrefix: prefix });
     const [project] = await db.insert(projects).values({ companyId, name: `${name} Shop` }).returning();
@@ -72,27 +82,42 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
       storage: () => storage,
       now: () => clock,
       post: async (target, body, headers) => {
+        posted.push(target);
+        if ([...unreachable].some((u) => target.startsWith(u))) throw new Error("connect ETIMEDOUT");
         const peer = Object.values(sides).find((s) => target.startsWith(s.url))!;
+        const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
         try {
           if (target.endsWith("/pair")) return { status: 200, json: await peer.fed.handlePair(JSON.parse(body)) };
-          return { status: 200, json: await peer.fed.handleExchange(Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])), body) };
+          if (target.endsWith("/pull")) {
+            lastPull = { headers: lower, body };
+            return { status: 200, json: await peer.fed.handlePull(lower, body) };
+          }
+          return { status: 200, json: await peer.fed.handleExchange(lower, body) };
         } catch (error) {
           if (error instanceof FederationError) return { status: error.status, json: { error: error.message } };
           throw error;
         }
       },
     });
-    const host: FederationHost = { ...real, seal: (s) => `sealed:${s}`, unseal: (s) => s.slice("sealed:".length), notifyOutbox: () => undefined };
-    return { companyId, projectId: project!.id, ceoId: ceo!.id, devId: dev!.id, url, fed: createFederation(db, host), wakes };
+    const host: FederationHost = {
+      ...real,
+      seal: (s) => `sealed:${s}`,
+      unseal: (s) => s.slice("sealed:".length),
+      notifyOutbox: () => undefined,
+      linksChanged: () => undefined,
+      probe: async (target) => { posted.push(`${target}/api/federation/v1/hello`); return ![...unreachable].some((u) => target.startsWith(u)); },
+    };
+    return { companyId, projectId: project!.id, ceoId: ceo!.id, devId: dev!.id, url, fed: createFederation(db, host, { pullHoldMs: options.pullHoldMs ?? 50 }), wakes };
   }
 
-  async function pair() {
+  async function pair(options: { bUnreachable?: boolean; bAddress?: string; pullHoldMs?: number } = {}) {
     const sides: Record<string, Side> = {};
-    sides.a = await side("Agentur Berg", "AB", "https://a.example.ts.net", sides);
+    sides.a = await side("Agentur Berg", "AB", "https://a.example.ts.net", sides, { pullHoldMs: options.pullHoldMs });
     sides.b = await side("Labor", "LAB", "https://b.example.ts.net", sides);
     const { a, b } = sides as { a: Side; b: Side };
+    if (options.bUnreachable) unreachable.add(b.url);
     const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: a.url, userId: "vincent" });
-    const linkB = await b.fed.redeemInvite({ companyId: b.companyId, projectId: b.projectId, code: invite.code, selfUrl: b.url, userId: "partner" });
+    const linkB = await b.fed.redeemInvite({ companyId: b.companyId, projectId: b.projectId, code: invite.code, selfUrl: options.bAddress ?? b.url, userId: "partner" });
     const [linkA] = await db.select().from(federationLinks).where(eq(federationLinks.id, invite.link.id));
     return { a, b, linkA: linkA!, linkB };
   }
@@ -263,5 +288,98 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     await b.fed.deliverDue();
     const [seen] = await db.select().from(federationLinks).where(eq(federationLinks.id, linkA.id));
     expect(seen!.peerAgents.map((x) => x.name).sort()).toEqual(["Paul", "Tom"]);
+  });
+
+  describe("a Paperclip behind a firewall", () => {
+    async function ask(a: Side, linkAId: string, remoteAgentId: string, text: string) {
+      const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkAId, remoteAgentId, userId: null });
+      const [task] = await db.insert(issues).values({ companyId: a.companyId, projectId: a.projectId, title: "Hinter der Firewall", assigneeAgentId: a.ceoId }).returning();
+      const asked = await comment(task!.id, `[@LAB · Paul](agent://${paulHere}) ${text}`, { agentId: a.ceoId });
+      await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: asked.id });
+      return { task: task!, paulHere };
+    }
+
+    it("pairs, then fetches messages itself and acknowledges them on the next fetch", async () => {
+      const { a, b, linkA, linkB } = await pair({ bUnreachable: true });
+      expect(linkA.reachability).toBe("peer_pulls");
+      expect(linkB.reachability).toBe("self_pulls");
+
+      const { task } = await ask(a, linkA.id, linkA.peerAgents[0]!.id, "Kannst du das prüfen?");
+      posted.length = 0;
+      await a.fed.deliverDue();
+      expect(posted).toEqual([]);
+      expect(await a.fed.nextDueAt()).toBeNull();
+
+      expect(await b.fed.pullOnce(linkB.id)).toMatchObject({ outcome: "received", messages: 1 });
+      const [there] = await db.select().from(issues).where(eq(issues.companyId, b.companyId));
+      expect((await commentsOf(there!.id))[0]!.body).toContain("Kannst du das prüfen?");
+      const [offered] = await db.select().from(federationMessages).where(and(eq(federationMessages.linkId, linkA.id), eq(federationMessages.kind, "message")));
+      expect(offered!.status).toBe("pending");
+
+      // The answer goes the normal way: the reachable side is pushed to.
+      const answer = await comment(there!.id, "Erledigt.", { agentId: b.ceoId });
+      await b.fed.onCommentCreated({ companyId: b.companyId, issueId: there!.id, commentId: answer.id });
+      await b.fed.deliverDue();
+      expect((await commentsOf(task.id)).at(-1)!.body).toBe("Erledigt.");
+
+      expect(await b.fed.pullOnce(linkB.id)).toMatchObject({ outcome: "empty" });
+      const [acked] = await db.select().from(federationMessages).where(and(eq(federationMessages.linkId, linkA.id), eq(federationMessages.id, offered!.id)));
+      expect(acked!.status).toBe("delivered");
+      // Offered again only if never acknowledged: nothing came twice.
+      expect(await commentsOf(there!.id)).toHaveLength(2);
+    });
+
+    it("joins without an address and never gets probed", async () => {
+      const { linkA, linkB } = await pair({ bAddress: "" });
+      expect(linkB.reachability).toBe("self_pulls");
+      expect(linkB.selfUrl).toBe("");
+      expect(linkA.reachability).toBe("peer_pulls");
+      expect(posted.some((p) => p.endsWith("/hello"))).toBe(false);
+    });
+
+    it("answers a held fetch as soon as a message is queued", async () => {
+      const { a, b, linkA, linkB } = await pair({ bUnreachable: true, pullHoldMs: 10_000 });
+      const started = Date.now();
+      const pulling = b.fed.pullOnce(linkB.id);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await ask(a, linkA.id, linkA.peerAgents[0]!.id, "Jetzt?");
+      expect(await pulling).toMatchObject({ outcome: "received", messages: 1 });
+      expect(Date.now() - started).toBeLessThan(3_000);
+    });
+
+    it("a paused side leaves messages with the sender and gets them after resume", async () => {
+      const { a, b, linkA, linkB } = await pair({ bUnreachable: true });
+      await db.update(federationLinks).set({ status: "paused" }).where(eq(federationLinks.id, linkB.id));
+      await ask(a, linkA.id, linkA.peerAgents[0]!.id, "Noch da?");
+      expect(await b.fed.pullOnce(linkB.id)).toMatchObject({ outcome: "received", messages: 0 });
+      expect(await db.select().from(issues).where(eq(issues.companyId, b.companyId))).toHaveLength(0);
+
+      await b.fed.updateLink({ companyId: b.companyId, linkId: linkB.id, userId: null, status: "active" });
+      await b.fed.deliverDue();
+      await b.fed.pullOnce(linkB.id);
+      expect(await db.select().from(issues).where(eq(issues.companyId, b.companyId))).toHaveLength(1);
+    });
+
+    it("switches the other side to fetching when a side starts to fetch", async () => {
+      const { a, b, linkA, linkB } = await pair();
+      expect(linkA.reachability).toBe("push");
+      await b.fed.updateLink({ companyId: b.companyId, linkId: linkB.id, userId: null, reachability: "self_pulls" });
+      await b.fed.pullOnce(linkB.id);
+      const [after] = await db.select().from(federationLinks).where(eq(federationLinks.id, linkA.id));
+      expect(after!.reachability).toBe("peer_pulls");
+      expect(a).toBeTruthy();
+    });
+
+    it("refuses a replayed fetch and stops when the link is gone", async () => {
+      const { a, b, linkA, linkB } = await pair({ bUnreachable: true });
+      await b.fed.pullOnce(linkB.id);
+      const replay = lastPull!;
+      await expect(a.fed.handlePull(replay.headers, replay.body)).rejects.toMatchObject({ status: 401 });
+      await a.fed.removeLink({ companyId: a.companyId, linkId: linkA.id, userId: null });
+      expect(await b.fed.pullOnce(linkB.id)).toMatchObject({ outcome: "received" });
+      const [gone] = await db.select().from(federationLinks).where(eq(federationLinks.id, linkB.id));
+      expect(gone!.status).toBe("removed");
+      expect(await b.fed.pullOnce(linkB.id)).toMatchObject({ outcome: "stopped" });
+    });
   });
 });
