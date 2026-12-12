@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FederationUseCases, PullOutcome } from "../modules/federation/index.js";
-import { createFederationPuller } from "../services/federation-puller.js";
+import { createFederationPuller, fetchRetryDelayMs } from "../services/federation-puller.js";
 
 function fakeFederation(script: Record<string, PullOutcome[]>, pulling: () => string[]) {
   const calls: string[] = [];
@@ -51,5 +51,6 @@ describe("federation fetch loops", () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(calls).toEqual(["l1"]);
     puller.stop();
+    expect([1, 2, 3, 4, 5, 9].map(fetchRetryDelayMs)).toEqual([5_000, 10_000, 15_000, 15_000, 15_000, 15_000]);
   });
 });

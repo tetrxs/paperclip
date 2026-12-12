@@ -1,9 +1,19 @@
-import { retryDelayMs, type FederationUseCases } from "../modules/federation/index.js";
+import type { FederationUseCases } from "../modules/federation/index.js";
 import { logger } from "../middleware/logger.js";
 
 /** An empty answer faster than this means the other side did not hold the fetch. */
 const QUICK_EMPTY_MS = 1_000;
 const QUICK_EMPTY_PAUSE_MS = 5_000;
+
+/**
+ * Wait after a failed fetch: 5 s, 10 s, then 15 s. Much shorter than the
+ * delivery backoff because only this side can reconnect: when the other side
+ * comes back after a restart, nothing else tells us, and a refused connection
+ * costs next to nothing.
+ */
+export function fetchRetryDelayMs(failures: number) {
+  return Math.min(5_000 * Math.max(1, failures), 15_000);
+}
 
 function sleep(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
@@ -22,8 +32,7 @@ function sleep(ms: number, signal: AbortSignal) {
  * For links on which this Paperclip cannot be reached (behind a firewall):
  * one fetch loop per link keeps a request open at the other side, which
  * answers as soon as a message is queued. Loops run only while such a link is
- * active or paused; they stop on removal. Failures back off like deliveries
- * (10 s doubling to 10 min).
+ * active or paused; they stop on removal. Failures wait 5 s, 10 s, then 15 s.
  */
 export function createFederationPuller(federation: FederationUseCases) {
   const loops = new Map<string, AbortController>();
@@ -40,7 +49,7 @@ export function createFederationPuller(federation: FederationUseCases) {
         if (result.outcome === "stopped") break;
         if (result.outcome === "failed") {
           failures += 1;
-          const wait = retryDelayMs(failures);
+          const wait = fetchRetryDelayMs(failures);
           logger.warn({ linkId, failures, waitMs: wait, reason: result.error }, "federation fetch failed");
           await sleep(wait, controller.signal);
           continue;
