@@ -23,6 +23,8 @@ export npm_config_workspace_concurrency=1 CARGO_BUILD_JOBS=2 PAPERCLIP_TYPECHECK
 
 Der Installationsbefehl übernimmt diese Einstellungen aus der Shell, also davor in derselben Shell setzen. Sie gelten genauso für `paperclipai update`.
 
+Als normaler Benutzer installieren, nicht als root: Die eingebettete Datenbank startet unter root nicht. Eine Installation oder ein Update dauert auf unserem Testrechner rund 13 Minuten. Getestet am 2026-12-12, siehe `webscale/docs/messungen/2026-12-12-git-installation.md`.
+
 ```bash
 npx paperclipai@latest install --repo tetrxs/paperclip --ref webscale/stable --yes
 ```
@@ -50,6 +52,7 @@ Hat jemand Paperclip schon per npm installiert, reicht derselbe `install`-Befehl
    paperclipai update
    ```
    Das sichert zuerst die Datenbank (`db:backup`), baut den neuen Stand, stellt um, startet den Dienst neu und wartet, bis er gesund antwortet. Antwortet er nicht, stellt `update` selbst auf den vorigen Stand zurück.
+   Läuft Paperclip nicht als Dienst (`service install`), startet `update` nichts neu: dann Paperclip selbst beenden und mit `paperclipai run` neu starten.
 4. **Prüfen:** eine Aufgabe öffnen, Tasks-Seite, eine Agenten-Seite. Dann im Banner "End maintenance mode".
 
 Der Wartungsmodus übersteht den Neustart (gespeichert in `task-drain.json` im Instanzordner). Es startet also nichts, bevor jemand ihn beendet.
