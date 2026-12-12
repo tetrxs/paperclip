@@ -1,4 +1,5 @@
 import { PrimaryAgentIndicator } from "@/components/primary-agent/PrimaryAgentPresentation";
+import { PartnerAgentBadge } from "../components/PartnerAgentBadge";
 import { AgentBulkRoster } from "@/components/agents/AgentBulkRoster";
 import { AgentRosterFilters, useAgentRosterFilters } from "@/components/agents/AgentRosterFilters";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -373,7 +374,7 @@ export function Agents() {
       <EntityRow
         key={agent.id}
         title={agent.name}
-        titleAccessory={<PrimaryAgentIndicator agentId={agent.id} companyId={agent.companyId} />}
+        titleAccessory={<><PrimaryAgentIndicator agentId={agent.id} companyId={agent.companyId} /><PartnerAgentBadge agent={agent} /></>}
         // Fixed (truncating) title width at xl so the `meta` group starts at a
         // constant x on every row — that's what makes the model + timestamp
         // columns line up vertically. Below xl the meta columns are hidden, so

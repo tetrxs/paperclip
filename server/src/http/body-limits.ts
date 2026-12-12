@@ -3,6 +3,9 @@ export const DEFAULT_JSON_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
 export const CHAT_WEBHOOK_BODY_LIMIT = "1mb";
 export const CHAT_WEBHOOK_BODY_LIMIT_BYTES = 1024 * 1024;
 export const PORTABLE_JSON_BODY_LIMIT = "64mb";
+/** Federation exchange: about 50 MB of files, base64 encoded, plus text. */
+export const FEDERATION_JSON_BODY_LIMIT = "80mb";
+export const FEDERATION_PAIR_BODY_LIMIT = "256kb";
 export const PORTABLE_JSON_BODY_LIMIT_BYTES = 64 * 1024 * 1024;
 
 // A company import can also be uploaded as its raw compressed zip (multipart or

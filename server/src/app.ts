@@ -275,6 +275,9 @@ import { createPluginEventBus } from "./services/plugin-event-bus.js";
 import { setPluginEventBus, subscribeCoreDomainEvents } from "./services/activity-log.js";
 import { createMentionWake } from "./modules/mention-wake/index.js";
 import { createBoardNotify } from "./modules/board-notify/index.js";
+import { createFederation, type FederationUseCases } from "./modules/federation/index.js";
+import { createFederationHost } from "./services/federation-host.js";
+import { federationPublicRoutes, federationRoutes } from "./routes/federation.js";
 import { agentInteractionDenial } from "./services/agent-interaction-policy.js";
 import { issueService as mentionIssueService } from "./services/issues.js";
 import { createPluginDevWatcher } from "./services/plugin-dev-watcher.js";
@@ -286,6 +289,8 @@ import { createCachedViteHtmlRenderer } from "./vite-html-renderer.js";
 import {
   DEFAULT_JSON_BODY_LIMIT,
   PORTABLE_JSON_BODY_LIMIT,
+  FEDERATION_JSON_BODY_LIMIT,
+  FEDERATION_PAIR_BODY_LIMIT,
 } from "./http/body-limits.js";
 import { COMPANY_IMPORT_API_PATH } from "./routes/company-import-paths.js";
 import { apiCompression } from "./middleware/api-compression.js";
@@ -575,6 +580,19 @@ export async function createApp(
   const posthogProxy = resolvePostHogProxyMount(process.env);
   if (posthogProxy) app.use(posthogProxy.path, posthogProxy.router);
 
+  // Federation messages carry files inline (up to 50 MB per request) and are
+  // signed over the exact bytes.
+  // The large parser only runs for a known link with a fresh timestamp.
+  const federationExchangeParser = express.json({ limit: FEDERATION_JSON_BODY_LIMIT, verify: captureRawBody });
+  app.use("/api/federation/v1/pair", express.json({ limit: FEDERATION_PAIR_BODY_LIMIT }));
+  app.use("/api/federation/v1/exchange", (req, res, next) => {
+    const federation = app.locals.federation as FederationUseCases | undefined;
+    if (!federation) { res.status(503).json({ error: "Federation is starting" }); return; }
+    federation.acceptsExchange(req.headers as Record<string, unknown>).then((ok) => {
+      if (!ok) { res.status(401).json({ error: "Unknown link or stale request" }); return; }
+      federationExchangeParser(req, res, next);
+    }, next);
+  });
   app.use(
     COMPANY_IMPORT_API_PATH,
     express.json({
@@ -722,6 +740,15 @@ export async function createApp(
     budgetHooks: { cancelWorkForScope: connectionIntentHeartbeat.cancelBudgetScopeWork },
   });
   app.use(chatWebhookRoutes(chatChannels));
+  // Another Paperclip paired with one of our projects. Outside the board
+  // mutation guard: pairing proves the invite secret, exchange a signature.
+  const federation = createFederation(db, createFederationHost(db, {
+    wakeup: (agentId, options) => heartbeatService(db, { pluginWorkerManager: workerManager })
+      .wakeup(agentId, options as Parameters<ReturnType<typeof heartbeatService>["wakeup"]>[1]),
+    storage: () => opts.storageService,
+  }));
+  app.locals.federation = federation;
+  app.use(federationPublicRoutes(federation));
   // The instance validates single-use registration state and its trusted
   // current origin. These exact callback routes are the public setup returns.
   app.get("/api/chat-github/manifest/callback", async (req, res) => {
@@ -994,6 +1021,8 @@ export async function createApp(
   setPluginEventBus(eventBus);
   replaceMentionWakeListener(subscribeCoreDomainEvents(createMentionWakeListener(db, workerManager)));
   replaceBoardNotifyListener(subscribeCoreDomainEvents(createBoardNotifyListener(db, opts.authPublicBaseUrl ?? null)));
+  replaceFederationListener(subscribeCoreDomainEvents(createFederationListener(federation)));
+  api.use(federationRoutes(federation, { publicBaseUrl: opts.authPublicBaseUrl ?? null }));
   const jobStore = pluginJobStore(db);
   const lifecycle = pluginLifecycleManager(db, { workerManager });
   // Seed the plugin-provided connector lookups; readers refresh them again
@@ -1594,6 +1623,25 @@ export async function createApp(
 
 let unsubscribeMentionWake: (() => void) | null = null;
 let unsubscribeBoardNotify: (() => void) | null = null;
+let unsubscribeFederation: (() => void) | null = null;
+
+/** One federation listener per process, also when tests build the app more than once. */
+function replaceFederationListener(unsubscribe: () => void) {
+  unsubscribeFederation?.();
+  unsubscribeFederation = unsubscribe;
+}
+
+/** A new comment that speaks to a colleague from another Paperclip is queued for it. */
+function createFederationListener(federation: FederationUseCases) {
+  return (event: { eventType: string; companyId?: string | null; entityId?: string | null; payload?: unknown }) => {
+    if (event.eventType !== "issue.comment.created" || !event.companyId || !event.entityId) return;
+    const payload = (event.payload && typeof event.payload === "object" ? event.payload : {}) as Record<string, unknown>;
+    const details = (payload.details && typeof payload.details === "object" ? payload.details : {}) as Record<string, unknown>;
+    const commentId = payload.commentId ?? details.commentId;
+    if (typeof commentId !== "string") return;
+    return federation.onCommentCreated({ companyId: event.companyId, issueId: event.entityId, commentId });
+  };
+}
 
 /** One board-notify listener per process, like mention wake. */
 function replaceBoardNotifyListener(unsubscribe: () => void) {

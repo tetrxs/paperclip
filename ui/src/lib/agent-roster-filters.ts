@@ -24,6 +24,7 @@ export function buildAgentRosterIndex(agents: readonly Agent[], accounts?: AiCon
     const binding = agentConnection(agent);
     let connection: AgentRosterOption;
     if (pending) connection = { value: "unconfigured", label: "Not configured" };
+    else if (agent.adapterType === "federated") connection = { value: "partner", label: "Partner Paperclip" };
     else if (["http", "process"].includes(agent.adapterType)) connection = { value: "external", label: "Managed externally" };
     else if (!binding) connection = { value: "local", label: "Local credentials" };
     else if (binding.mode === "responsible_user") connection = { value: "responsible_user", label: "Responsible user's default" };
