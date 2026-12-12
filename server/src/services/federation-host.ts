@@ -229,7 +229,8 @@ export function createFederationHost(db: Db, deps: {
     },
 
     notifyOutbox() {
-      void notifyDeliveryWork(db, DELIVERY_QUEUES.federation).catch((error) =>
+      // Work signals are registered in a transaction and fire on commit.
+      void db.transaction((tx) => notifyDeliveryWork(tx, DELIVERY_QUEUES.federation)).catch((error) =>
         logger.warn({ err: error }, "federation outbox notification failed"));
     },
 
