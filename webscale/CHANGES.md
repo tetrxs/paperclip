@@ -67,5 +67,6 @@ Kleine, allgemein nützliche Fehlerbehebungen, als eigene Commits gehalten.
 | Die Git-Installation lieferte Server ohne `skills` (Abbruch) und die Adapter claude-local und codex-local ohne Paperclip-Skill aus; nur `release.sh` kopierte sie | `fix(release): let packages copy repo skills without release.sh` (2e010ea90) | `server/package.json`, `packages/adapters/{claude,codex}-local/package.json` |
 | Die Git-Installation packte die vorbereitete Server-Kopie mit deren `prepack`, der außerhalb des Repos scheitert | `fix(release): staged bundled packages pack without repo lifecycle scripts` (3fabb1bed) | `scripts/prepare-bundled-package.mjs` |
 | Die Git-Installation verlangte `@paperclipai/plugin-sdk@0.3.1` (es ist 1.0.0): `workspace:` wurde mit der Version des Servers ersetzt | `fix(release): pin workspace dependencies of staged packages to real versions` (63e17f144) | `scripts/prepare-bundled-package.mjs` |
+| Releases: Kollegen installieren und aktualisieren direkt aus unserem Repository (`paperclipai install --repo`, `paperclipai update`); `release.sh` setzt ein Tag und schiebt `webscale/stable` vorwärts | `feat(ops): release script for webscale/stable` (623727aaa) | `webscale/ops/release.sh`, `webscale/ops/RELEASE.md` |
 
 Was als Nächstes kommt: `webscale/docs/ideen.md`.
