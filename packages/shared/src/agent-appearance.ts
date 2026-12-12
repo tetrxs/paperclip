@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CAP_V1_COLORS } from "./cliplab/palette-tokens.js";
 
 export const AGENT_PALETTE_IDS = ["bubblegum-sky", "pink-lemonade", "orchid-peach", "coral-mint", "lime-lagoon", "arctic-blue", "solar-flare", "violet-ember", "deep-tide", "coral-current", "golden-hour", "tangerine-cobalt", "electric-grove", "flamingo-jade", "cherry-pop", "turquoise-cherry", "ultraviolet-tide"] as const;
 export type AgentPaletteId = typeof AGENT_PALETTE_IDS[number];
@@ -68,7 +69,7 @@ export function resolveAgentAppearance(appearance: unknown, id = "agent"): Agent
 }
 export function agentAvatarUrl(appearance: AgentAppearance, size: AgentAvatarSize = 512, scale: 1 | 2 = 1, pose: CharacterState = "rest", muted = false, background: AgentAvatarBackground = "transparent", view: AgentAvatarView = "front"): string {
   if (appearance.customAvatarAssetId) return `/api/assets/${appearance.customAvatarAssetId}/content`;
-  if (appearance.built) return builtAvatarUrl(appearance.built, muted);
+  if (appearance.built) return builtAvatarUrl(withPaletteColor(appearance.built, appearance.paletteId), muted);
   return `/api/agent-avatars/${appearance.characterVersion}/${muted ? "muted-dream" : appearance.paletteId}/${pose}.png?size=${size}&scale=${scale}${background === "paperclip-dark" ? "&background=paperclip-dark" : ""}${view === "portrait" ? "&view=portrait" : ""}`;
 }
 export function characterStateForAgent(status: string): CharacterState {
@@ -85,6 +86,18 @@ export function withAgentAppearance<T extends { id: string; appearance?: AgentAp
 }
 
 /** Vector artwork: one URL for every size, options sorted so equal avatars share a cache entry. */
+/** The part of each style that carries the agent's colour: clothes, or the robot's body. */
+const PALETTE_COLOR_PART: Partial<Record<BuiltAvatarStyle, string>> = { avataaars: "clothesColor", openPeeps: "clothingColor", bottts: "baseColor" };
+/**
+ * A built avatar wears the agent's palette colour, so picture and accent match,
+ * unless a colour for that part was chosen in the builder.
+ */
+export function withPaletteColor(built: BuiltAvatar, paletteId: AgentPaletteId): BuiltAvatar {
+  const part = PALETTE_COLOR_PART[built.style];
+  const color = CAP_V1_COLORS[paletteId]?.a;
+  if (!part || !color || built.options[part] !== undefined) return built;
+  return { ...built, options: { ...built.options, [part]: color.replace("#", "").toLowerCase() } };
+}
 export function builtAvatarUrl(built: BuiltAvatar, muted = false): string {
   const params = new URLSearchParams({ seed: built.seed });
   for (const key of Object.keys(built.options).sort()) params.set(key, built.options[key]!);
