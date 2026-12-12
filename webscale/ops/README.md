@@ -1,5 +1,7 @@
 # Betrieb: bauen, einspielen, zurückdrehen
 
+**Ganze Releases** installieren und aktualisieren wir über Paperclips eigene Git-Installation, siehe [RELEASE.md](RELEASE.md). Das Overlay unten bleibt für kleine Korrekturen auf einer npm-Installation.
+
 Für eine Paperclip-Installation per npm (`~/.paperclip/cli/installs/npm/<version>`), Version wie in `../BASE_VERSION`.
 
 ## Ablauf
