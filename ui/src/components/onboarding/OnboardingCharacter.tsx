@@ -39,7 +39,18 @@ export interface OnboardingCharacterProps {
  * sequence entirely: the runtime holds the first pose under that setting, so
  * the hero switches straight to its coloured idle.
  */
-export function OnboardingCharacter({ appearance, awake, className }: OnboardingCharacterProps) {
+export function OnboardingCharacter(props: OnboardingCharacterProps) {
+  const identity = resolveAgentAppearance(props.appearance);
+  // Built and uploaded avatars are flat pictures: gray while asleep, in colour once awake.
+  if (identity.built || identity.customAvatarAssetId) {
+    return <span className={cn("relative inline-block", props.className)} aria-hidden="true">
+      <AgentAvatar appearance={identity} size={256} muted={!props.awake} className="size-full" />
+    </span>;
+  }
+  return <OnboardingCharacterLive {...props} />;
+}
+
+function OnboardingCharacterLive({ appearance, awake, className }: OnboardingCharacterProps) {
   const identity = resolveAgentAppearance(appearance);
   const base = useRef<HTMLSpanElement>(null), overlay = useRef<HTMLSpanElement>(null);
   const players = useRef<{ base: Player | null; overlay: Player | null }>({ base: null, overlay: null });

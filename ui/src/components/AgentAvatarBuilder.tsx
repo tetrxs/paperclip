@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Dices, Undo2 } from "lucide-react";
-import { AGENT_PALETTE_IDS, builtAvatarUrl, resolveAgentAppearance, type AgentAppearance, type BuiltAvatar, type BuiltAvatarStyle } from "@paperclipai/shared";
+import { AGENT_PALETTE_IDS, builtAvatarUrl, defaultBuiltAvatar, resolveAgentAppearance, type AgentAppearance, type BuiltAvatar, type BuiltAvatarStyle } from "@paperclipai/shared";
 import { agentAvatarsApi, type BuiltAvatarPart, type BuiltAvatarStyleInfo } from "@/api/agentAvatars";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -107,7 +107,9 @@ export function AgentAvatarBuilder({ open, onOpenChange, agent, onSave }: AgentA
     finally { setSaving(false); }
   }
 
-  const { built: _built, ...classic } = draft;
+  const { built: _built, customAvatarAssetId: _upload, ...plain } = draft;
+  const standard = { ...plain, built: defaultBuiltAvatar(agent.id) };
+  const isStandard = JSON.stringify(draft.built) === JSON.stringify(standard.built);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
@@ -126,11 +128,11 @@ export function AgentAvatarBuilder({ open, onOpenChange, agent, onSave }: AgentA
               <Button size="xs" variant="outline" disabled={!styleInfo} onClick={() => styleInfo && setDraft({ ...draft, built: randomBuiltAvatar(styleInfo, draft.built?.seed || agent.name) })}>
                 <Dices /> Surprise me
               </Button>
-              {draft.built ? (
-                <Button size="xs" variant="ghost" onClick={() => setDraft(classic)} title="Back to the classic character">
-                  <Undo2 /> Classic
+              {isStandard ? null : (
+                <Button size="xs" variant="ghost" onClick={() => setDraft(standard)} title="Back to the default avatar">
+                  <Undo2 /> Default
                 </Button>
-              ) : null}
+              )}
             </div>
           </div>
 
@@ -180,7 +182,7 @@ export function AgentAvatarBuilder({ open, onOpenChange, agent, onSave }: AgentA
                 </p>
               </>
             ) : !styles.isLoading ? (
-              <p className="text-sm text-muted-foreground">Choose a style above to start building. Until then {agent.name} keeps the classic character.</p>
+              <p className="text-sm text-muted-foreground">Choose a style above to start building. Until then {agent.name} keeps the uploaded picture.</p>
             ) : null}
 
             <section className="grid gap-1.5" aria-label="Color">
