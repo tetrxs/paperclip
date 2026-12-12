@@ -20,6 +20,7 @@
 //   {"ifCommentFrom": "AgentName", "then": [steps]}, {"ifNoCommentFrom": "AgentName", "then": [steps]}
 //   {"status": "done" | "in_review" | "blocked" | "in_progress"}
 //   {"status": "blocked", "unblock": "what the board must do"}   (Paperclip needs a reason; agents may only name themselves as owner)
+//   {"learning": "text"}   shares a learning with the partners of the task's project (G3 L2)
 //   {"handoff": "AgentName", "status": "todo", "comment": "..."}   (in_review needs a real review path)
 //   {"subtasks": [{"title": "...", "assignee": "Name", "description": "..."}]}
 //   {"approval": {"title": "...", "summary": "..."}}
@@ -278,6 +279,9 @@ async function runSteps(steps, issue, scope = "main") {
     }
     if (step.attachment && !attachmentLink) {
       await uploadAttachment(issue, step.attachment);
+    }
+    if (step.learning) {
+      await apiTool("POST", `/companies/${issue.companyId}/projects/${issue.projectId}/federation/learnings`, { text: step.learning });
     }
     if (step.workProduct) {
       await apiTool("POST", `/issues/${issue.id}/work-products`, { status: "active", ...step.workProduct });
