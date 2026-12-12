@@ -1604,8 +1604,12 @@ export function heartbeatService(
   registerHeldPreparationResumer(resumeSettledRun);
   registerCompletedTurnCleanupResumer(resumeSettledRun);
 
-  function cancelRunInternal(...args: Parameters<typeof runControl.cancelRunInternal>) {
-    return runControl.cancelRunInternal(...args);
+  async function cancelRunInternal(...args: Parameters<typeof runControl.cancelRunInternal>) {
+    const result = await runControl.cancelRunInternal(...args);
+    // A stopped run has no tool open any more, even when it stopped mid-tool:
+    // the agent's pause must not wait for that tool (G1 safe point).
+    runToolTracker.forget(args[0]);
+    return result;
   }
 
   function resumeExecutionWaitComments(...args: Parameters<typeof runControl.resumeExecutionWaitComments>) {
@@ -4938,6 +4942,7 @@ export function heartbeatService(
           if (!executingHere && (!row || isHeartbeatRunTerminalStatus(row.status))) break;
           await new Promise((resolve) => setTimeout(resolve, 250));
         }
+        runToolTracker.forget(runId);
         return db.transaction((tx) => wakeStoppingAgentLifecycle(tx as unknown as Db, id));
       },
       // The grace for a running tool can be set for the lab; the default is 120 s.
