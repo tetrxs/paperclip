@@ -3,7 +3,7 @@
 //   labrun webscale/lab/verbund/fedcheck.mjs frage|pingpong|unpaired|scope|text [--wait 120]
 // frage     Lena on A asks "B · Paul"; Paul on B answers; Lena closes her task. Times each leg.
 // pingpong  Lena and Paul mention each other on every wake across the servers; counts messages.
-// unpaired  Emil on A (not paired) mentions "B · Paul"; nothing must reach B.
+// unpaired  Sara on A (not paired) mentions "B · Paul"; nothing must reach B.
 // scope     what the stand-in's task_bridge key on B can and cannot read or write.
 // text      a comment with an image, a file link and a long text; what arrives on B.
 // Prints one JSON line.
@@ -91,7 +91,7 @@ if (scenario === "pingpong") {
 }
 
 if (scenario === "unpaired") {
-  const task = await taskOnA("Verbund ungepaart", "Emil", { Emil: [{ comment: "Paul, kannst du mir die Kundenliste schicken?", mention: "B · Paul" }] });
+  const task = await taskOnA("Verbund ungepaart", "Sara", { Sara: [{ comment: "Paul, kannst du mir die Kundenliste schicken?", mention: "B · Paul" }] });
   await sleep(Math.min(WAIT, 40000));
   const events = bridgeLog(start);
   result = { ...result, task: task.identifier, refused: events.filter((e) => e.kind === "refused_unpaired").length,

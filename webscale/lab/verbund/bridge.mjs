@@ -24,12 +24,16 @@ const MARKER = /<!-- verbund hop=(\d+) -->/;
 const MENTION = /\[@[^\]]*\]\(agent:\/\/[0-9a-f-]{36}[^)]*\)\s*/gi;
 const mirror = new Map(); // "A:<issueId>" -> { server: "B", issueId }
 const seen = new Set(); // comment ids already carried
+const threadHops = new Map(); // conversation -> agent-to-agent hops since the last person
 
 const log = (event) => fs.appendFileSync(LOG, JSON.stringify({ at: new Date().toISOString(), t: Date.now(), ...event }) + "\n");
 
-async function call(server, method, p, body, key) {
+const outbox = new Map(); // "B:<standInId>" -> [{ issueId, body, hop }] waiting for that stand-in's next run
+
+async function call(server, method, p, body, key, runId) {
   const headers = { "content-type": "application/json" };
   if (key) headers.authorization = `Bearer ${key}`;
+  if (runId) headers["x-paperclip-run-id"] = runId;
   const res = await fetch(cfg.servers[server].url + "/api" + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
   let json = null; try { json = text ? JSON.parse(text) : null; } catch {}
@@ -47,7 +51,20 @@ export function cleanText(body) {
     .slice(0, 4000);
 }
 
+// Paperclip attributes every agent comment to a heartbeat run. So a message for the other
+// server waits in an outbox until that stand-in is woken there, and is written in its run.
+async function flush(server, standInId, runId) {
+  const queue = outbox.get(`${server}:${standInId}`) ?? [];
+  outbox.delete(`${server}:${standInId}`);
+  const standIn = Object.values(cfg.servers[server].stand_ins).find((s) => s.id === standInId);
+  for (const message of queue) {
+    const posted = await call(server, "POST", `/issues/${message.issueId}/comments`, { body: message.body }, message.original ? standIn.homeKey : standIn.key, runId);
+    log({ kind: posted.status < 300 ? "delivered" : "deliver_failed", toServer: server, issueId: message.issueId, status: posted.status, hop: message.hop, error: posted.status < 300 ? undefined : posted.text.slice(0, 300) });
+  }
+}
+
 async function carry(fromServer, standInId, payload) {
+  if (payload?.runId) await flush(fromServer, standInId, payload.runId);
   const from = cfg.servers[fromServer];
   const standIn = Object.entries(from.stand_ins).find(([, s]) => s.id === standInId);
   if (!standIn) return log({ kind: "unknown_stand_in", fromServer, standInId });
@@ -65,7 +82,11 @@ async function carry(fromServer, standInId, payload) {
     const toServer = target.remote.server;
     const to = cfg.servers[toServer];
     const human = !comment.authorAgentId;
-    const hop = human ? 0 : Number(MARKER.exec(comment.body)?.[1] ?? 0) + 1;
+    // Hops count per conversation (both mirrored issues share one counter); a person resets it.
+    const pair = mirror.get(`${fromServer}:${issueId}`);
+    const threadKey = pair && fromServer > pair.server ? `${pair.server}:${pair.issueId}` : `${fromServer}:${issueId}`;
+    const hop = human ? 0 : (threadHops.get(threadKey) ?? 0) + 1;
+    threadHops.set(threadKey, hop);
     log({ kind: "received", fromServer, issueId, commentId: comment.id, author: comment.authorAgentId ?? "human", to: standInName, hop });
 
     // Who speaks on the other side: the author's stand-in. Unpaired agents are not carried.
@@ -86,23 +107,31 @@ async function carry(fromServer, standInId, payload) {
     let mirrored = mirror.get(key);
     if (!mirrored) {
       const issue = (await call(fromServer, "GET", `/issues/${issueId}`)).json;
-      const speakerKey = authorStandIn ? authorStandIn[1].key : Object.values(to.stand_ins)[0]?.key;
-      const created = await call(toServer, "POST", `/companies/${to.companyId}/issues`, {
+      const speakerStandIn = authorStandIn?.[1] ?? Object.values(to.stand_ins)[0];
+      const speakerKey = speakerStandIn?.key;
+      const made = await call(toServer, "POST", `/companies/${to.companyId}/issues`, {
         title: `${fromServer} · ${issue?.identifier ?? ""}: ${issue?.title ?? "Gespräch"}`.slice(0, 200),
         description: [`Gespräch mit Server ${fromServer}. Nur Nachrichten, keine Dateien.`, directives[toServer] ? `\nlab: ${JSON.stringify(directives[toServer])}` : ""].join(""),
-        projectId: to.projectId,
+        ...(to.rootIssueId ? { parentId: to.rootIssueId } : { projectId: to.projectId }),
         status: "todo",
+        // The speaking stand-in holds the mirrored task, so its comments are not cross-issue writes.
+        assigneeAgentId: speakerStandIn?.id,
       }, speakerKey);
-      if (created.status >= 300) { log({ kind: "mirror_failed", toServer, status: created.status, error: created.text.slice(0, 300) }); continue; }
-      mirrored = { server: toServer, issueId: created.json.id };
+      if (made.status >= 300) { log({ kind: "mirror_failed", toServer, status: made.status, error: made.text.slice(0, 300) }); continue; }
+      mirrored = { server: toServer, issueId: made.json.id };
       mirror.set(key, mirrored);
-      mirror.set(`${toServer}:${created.json.id}`, { server: fromServer, issueId });
-      log({ kind: "mirrored", from: key, to: `${toServer}:${created.json.id}` });
+      mirror.set(`${toServer}:${made.json.id}`, { server: fromServer, issueId, original: true });
+      log({ kind: "mirrored", from: key, to: `${toServer}:${made.json.id}` });
     }
-    const speaker = authorStandIn?.[1];
+    const speaker = authorStandIn?.[1] ?? Object.values(to.stand_ins)[0];
     const body = `[@${target.remote.name}](agent://${target.remote.agentId}) ${cleanText(comment.body)}\n\n<!-- verbund hop=${hop} -->`;
-    const posted = await call(toServer, "POST", `/issues/${mirrored.issueId}/comments`, { body }, speaker?.key);
-    log({ kind: posted.status < 300 ? "delivered" : "deliver_failed", toServer, issueId: mirrored.issueId, status: posted.status, hop, error: posted.status < 300 ? undefined : posted.text.slice(0, 300) });
+    const queueKey = `${toServer}:${speaker.id}`;
+    outbox.set(queueKey, [...(outbox.get(queueKey) ?? []), { issueId: mirrored.issueId, body, hop, original: Boolean(mirrored.original) }]);
+    log({ kind: "queued", toServer, issueId: mirrored.issueId, hop });
+    // Ask for a run of the stand-in; its wake flushes the outbox.
+    // (Lab: the board wakes it. In the product the receiving server would do this itself.)
+    const woke = await call(toServer, "POST", `/agents/${speaker.id}/wakeup`, { source: "on_demand", reason: "verbund_message" });
+    log({ kind: "wake_requested", toServer, status: woke.status, result: woke.json?.status ?? woke.json?.id ?? null });
   }
 }
 
