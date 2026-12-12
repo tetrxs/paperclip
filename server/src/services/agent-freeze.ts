@@ -37,8 +37,11 @@ export type AgentFreezeDeps = {
   };
   /** False once the agent was resumed while a run still waited for its tool. */
   stillPaused?(agentId: string): Promise<boolean>;
-  /** After a run froze late: let the pause's own stop pass run now, not on its backoff. */
-  afterLateFreeze?(agentId: string): Promise<unknown>;
+  /**
+   * After a run froze late: let the pause's own stop pass run as soon as the
+   * stopped run has ended, not on its backoff.
+   */
+  afterLateFreeze?(agentId: string, runId: string): Promise<unknown>;
   limitMs?: number;
 };
 
@@ -88,7 +91,7 @@ export async function freezeAgentWork(deps: AgentFreezeDeps, agentId: string, no
           ...(waited.waitedForTool ? { waitedForTool: waited.waitedForTool } : {}),
           ...(waited.timedOut && waited.waitedForTool ? { interruptedTool: waited.waitedForTool } : {}),
         });
-        await deps.afterLateFreeze?.(agentId).catch(() => undefined);
+        await deps.afterLateFreeze?.(agentId, run.id).catch(() => undefined);
       })());
       continue;
     }
@@ -100,7 +103,9 @@ export async function freezeAgentWork(deps: AgentFreezeDeps, agentId: string, no
 }
 
 /** A resume right after a freeze can reach the task while the frozen process still shuts down. */
-export const FREEZE_RESUME_RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000];
+// The agent turns invokable only once the pause's stop pass has run, which can
+// take its backoff (up to a minute) after a late freeze: retry for about two.
+export const FREEZE_RESUME_RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000, 30000, 60000];
 
 export async function resumeFrozenAgentWork(deps: AgentResumeDeps, agentId: string, now = new Date()) {
   const resumedIssueIds: string[] = [];

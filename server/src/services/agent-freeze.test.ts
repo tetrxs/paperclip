@@ -65,7 +65,7 @@ describe("freezeAgentWork at a safe point", () => {
     const d = { ...freezeDeps([{ id: "run-1", issueId: "issue-1" }]), safePoint: safePoint("Bash", { waitedForTool: "Bash", timedOut: false }), afterLateFreeze };
     const result = await freezeAgentWork(d, "agent-1", new Date());
     await result.settled;
-    expect(afterLateFreeze).toHaveBeenCalledWith("agent-1");
+    expect(afterLateFreeze).toHaveBeenCalledWith("agent-1", "run-1");
     expect(d.cancelRun.mock.invocationCallOrder[0]).toBeLessThan(afterLateFreeze.mock.invocationCallOrder[0]);
   });
 

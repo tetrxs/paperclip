@@ -4926,7 +4926,16 @@ export function heartbeatService(
         openTool: (runId) => runToolTracker.openTool(runId),
         wait: (runId, limitMs) => runToolTracker.waitForSafePoint(runId, limitMs),
       },
-      afterLateFreeze: (id) => db.transaction((tx) => wakeStoppingAgentLifecycle(tx as unknown as Db, id)),
+      // Poke the pause's stop pass once the stopped run has really ended: an
+      // earlier poke finds it still running and backs off further.
+      afterLateFreeze: async (id, runId) => {
+        for (let waited = 0; waited < 20_000; waited += 250) {
+          const [row] = await db.select({ status: heartbeatRuns.status }).from(heartbeatRuns).where(eq(heartbeatRuns.id, runId));
+          if (!row || isHeartbeatRunTerminalStatus(row.status)) break;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        return db.transaction((tx) => wakeStoppingAgentLifecycle(tx as unknown as Db, id));
+      },
       // The grace for a running tool can be set for the lab; the default is 120 s.
       limitMs: Number(process.env.PAPERCLIP_FREEZE_TOOL_GRACE_MS) || undefined,
       stillPaused: async (id) => (await db
