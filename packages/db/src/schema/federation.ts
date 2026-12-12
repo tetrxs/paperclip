@@ -94,6 +94,8 @@ export type FederationMessageBody = {
   attachments?: Array<{ attachmentId?: string; name: string; contentType: string; byteSize: number }>;
   agents?: FederationPeerAgent[];
   fromName?: string;
+  /** kind "learning": one shared learning, added or (with removed) taken back. */
+  learning?: { id: string; text?: string; authorName?: string; createdAt?: string; removed?: boolean };
 };
 
 /**
@@ -125,4 +127,27 @@ export const federationMessages = pgTable("federation_messages", {
   pk: primaryKey({ columns: [table.linkId, table.direction, table.id] }),
   linkStatusIdx: index("federation_messages_link_status_idx").on(table.linkId, table.direction, table.status),
   companyCreatedIdx: index("federation_messages_company_created_idx").on(table.companyId, table.createdAt),
+}));
+
+/**
+ * Short lessons both sides of a link share: written by a person or an agent on
+ * either side, copied to the other side, shown to every agent of the linked
+ * project. Only the side that wrote one can take it back.
+ */
+export const federationLearnings = pgTable("federation_learnings", {
+  /** Shared by both sides. */
+  id: uuid("id").notNull(),
+  companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  linkId: uuid("link_id").notNull().references(() => federationLinks.id, { onDelete: "cascade" }),
+  /** local: written on this side; peer: received from the other side. */
+  origin: text("origin").notNull(),
+  text: text("text").notNull(),
+  authorName: text("author_name").notNull(),
+  authorAgentId: uuid("author_agent_id"),
+  authorUserId: text("author_user_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  removedAt: timestamp("removed_at", { withTimezone: true }),
+}, table => ({
+  pk: primaryKey({ columns: [table.linkId, table.id] }),
+  linkCreatedIdx: index("federation_learnings_link_created_idx").on(table.linkId, table.createdAt),
 }));
