@@ -126,6 +126,13 @@ export function createHeadlessAgentInTransaction(
   return lifecycle.createHeadlessAgentInTransaction(tx, createAgentLifecycleEffects(), input);
 }
 
+export function createFederatedAgentInTransaction(
+  tx: Db,
+  input: Parameters<typeof lifecycle.createFederatedAgentInTransaction>[2],
+) {
+  return lifecycle.createFederatedAgentInTransaction(tx, createAgentLifecycleEffects(), input);
+}
+
 function trackedDriver(driver: lifecycle.LifecycleDriver): lifecycle.LifecycleDriver {
   return { ...driver, runHost: agent => trackIdleWork(driver.runHost(agent)),
     runPlugin: (agent, pluginId) => trackIdleWork(driver.runPlugin(agent, pluginId)) };

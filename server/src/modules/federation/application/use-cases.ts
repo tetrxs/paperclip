@@ -422,12 +422,12 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       if (conversation.pausedAt && !fromPerson) continue;
       const step = nextHop({ current: conversation.hops, fromPerson });
       if (step.pause) {
-        await store.updateConversation(conversation.id, { hops: step.hops, pausedAt: host.now() });
+        await store.updateConversation(link.id, conversation.id, { hops: step.hops, pausedAt: host.now() });
         await queue(link, { kind: "pause", conversationId: conversation.id, hop: step.hops, fromAgentId: localAgentId, toAgentId: standIn.remoteAgentId });
         await noteInIssue(link, standIn, issue.id, PAUSE_NOTE(FEDERATION_MAX_HOPS));
         continue;
       }
-      await store.updateConversation(conversation.id, { hops: step.hops, pausedAt: null });
+      await store.updateConversation(link.id, conversation.id, { hops: step.hops, pausedAt: null });
 
       const files = [];
       let total = 0;
@@ -473,7 +473,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     const due = await store.dueOutgoing(link.id, host.now(), 20);
     if (due.length === 0) return true;
     if (link.status === "removed" && !due.every((m) => m.kind === "unlink")) {
-      await store.markDelivered(due.filter((m) => m.kind !== "unlink").map((m) => m.id), host.now());
+      await store.markDelivered(link.id, due.filter((m) => m.kind !== "unlink").map((m) => m.id), host.now());
     }
     const sendable = link.status === "removed" ? due.filter((m) => m.kind === "unlink") : due;
     if (sendable.length === 0) return true;
@@ -486,16 +486,20 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       if (response.status !== 200) throw new Error(`status ${response.status}: ${JSON.stringify(response.json).slice(0, 200)}`);
       const result = response.json as { accepted?: string[]; messages?: WireMessage[] };
       const accepted = new Set(result.accepted ?? []);
-      await store.markDelivered(sendable.filter((m) => accepted.has(m.id)).map((m) => m.id), host.now());
+      await store.markDelivered(link.id, sendable.filter((m) => accepted.has(m.id)).map((m) => m.id), host.now());
       const refused = sendable.filter((m) => !accepted.has(m.id));
-      if (refused.length > 0) await store.markRetry(refused.map((m) => m.id), "refused by peer", new Date(host.now().getTime() + retryDelayMs(Math.max(...refused.map((m) => m.attempts)) + 1)));
+      if (refused.length > 0) await store.markRetry(link.id, refused.map((m) => m.id), "refused by peer", new Date(host.now().getTime() + retryDelayMs(Math.max(...refused.map((m) => m.attempts)) + 1)));
       await store.updateLink(link.id, { lastContactAt: host.now(), lastError: null });
-      for (const message of result.messages ?? []) await receive(link, message);
+      for (const message of result.messages ?? []) {
+        await receive(link, message).catch((error) => host.log("warn", "federation message not handled", {
+          linkId: link.id, messageId: message?.id, reason: error instanceof Error ? error.message : String(error),
+        }));
+      }
       return true;
     } catch (error) {
       const attempts = Math.max(...sendable.map((m) => m.attempts)) + 1;
       const reason = error instanceof Error ? error.message : String(error);
-      await store.markRetry(sendable.map((m) => m.id), reason, new Date(host.now().getTime() + retryDelayMs(attempts)));
+      await store.markRetry(link.id, sendable.map((m) => m.id), reason, new Date(host.now().getTime() + retryDelayMs(attempts)));
       await store.updateLink(link.id, { lastError: reason.slice(0, 300) });
       host.log("warn", "federation delivery failed", { linkId: link.id, attempts, reason });
       return false;
@@ -536,6 +540,16 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       status: "received",
     });
     if (!fresh) return;
+    try {
+      await handleIncoming(link, message);
+    } catch (error) {
+      // Not handled: forget it, so the other side's resend is handled again.
+      await store.forgetIncoming(link.id, message.id);
+      throw error;
+    }
+  }
+
+  async function handleIncoming(link: FederationLink, message: WireMessage) {
     const current = (await store.getLink(link.id)) ?? link;
 
     if (message.kind === "roster") {
@@ -554,9 +568,9 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     if (current.status !== "active") return;
 
     if (message.kind === "pause") {
-      const conversation = await store.getConversation(message.conversationId);
+      const conversation = await store.getConversation(current.id, message.conversationId);
       if (!conversation?.issueId) return;
-      await store.updateConversation(conversation.id, { hops: message.hop, pausedAt: host.now() });
+      await store.updateConversation(current.id, conversation.id, { hops: message.hop, pausedAt: host.now() });
       const standIn = await standInFor(current, message.fromAgentId, message.body?.fromName);
       await noteInIssue(current, standIn, conversation.issueId, PAUSE_NOTE(FEDERATION_MAX_HOPS));
       return;
@@ -568,8 +582,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       return;
     }
     const standIn = await standInFor(current, message.fromAgentId, message.body?.fromName);
-    let conversation = await store.getConversation(message.conversationId);
-    if (conversation && conversation.linkId !== current.id) return;
+    let conversation = await store.getConversation(current.id, message.conversationId);
     if (!conversation || !conversation.issueId) {
       const title = message.body?.issueTitle ? `${current.shortCode} · ${message.body.issueTitle}` : `${current.shortCode} · Gespräch`;
       const issue = await host.createIssue({
@@ -595,9 +608,9 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
             remoteAgentId: message.fromAgentId,
             hops: message.hop,
           });
-      if (conversation.issueId !== issue.id) await store.updateConversation(conversation.id, { issueId: issue.id });
+      if (conversation.issueId !== issue.id) await store.updateConversation(current.id, conversation.id, { issueId: issue.id });
     }
-    await store.updateConversation(conversation.id, { hops: message.hop, pausedAt: null });
+    await store.updateConversation(current.id, conversation.id, { hops: message.hop, pausedAt: null });
 
     const attachmentIds: string[] = [];
     const lines: string[] = [];
@@ -631,15 +644,21 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     const accepted: string[] = [];
     for (const message of (parsed.messages ?? []).slice(0, 50)) {
       if (!message?.id || typeof message.id !== "string") continue;
-      await receive(link, message);
-      accepted.push(message.id);
+      // Paused freezes the link: messages wait on the other side until we resume.
+      if (link.status === "paused" && (message.kind === "message" || message.kind === "pause")) continue;
+      try {
+        await receive(link, message);
+        accepted.push(message.id);
+      } catch (error) {
+        host.log("warn", "federation message not handled", { linkId: link.id, messageId: message.id, reason: error instanceof Error ? error.message : String(error) });
+      }
     }
     await store.updateLink(link.id, { lastContactAt: host.now() });
     let back: WireMessage[] = [];
     if (link.reachability === "pull") {
       const owed = await store.pendingOutgoing(link.id, 20);
       back = await Promise.all(owed.map((m) => toWire(link, m)));
-      await store.markDelivered(owed.map((m) => m.id), host.now());
+      await store.markDelivered(link.id, owed.map((m) => m.id), host.now());
     }
     return { accepted, messages: back };
   }

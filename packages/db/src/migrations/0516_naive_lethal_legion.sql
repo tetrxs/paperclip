@@ -1,5 +1,5 @@
 CREATE TABLE "federation_conversations" (
-	"id" uuid PRIMARY KEY NOT NULL,
+	"id" uuid NOT NULL,
 	"company_id" uuid NOT NULL,
 	"link_id" uuid NOT NULL,
 	"issue_id" uuid,
@@ -8,7 +8,8 @@ CREATE TABLE "federation_conversations" (
 	"hops" integer DEFAULT 0 NOT NULL,
 	"paused_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "federation_conversations_link_id_id_pk" PRIMARY KEY("link_id","id")
 );
 --> statement-breakpoint
 CREATE TABLE "federation_links" (
@@ -40,7 +41,7 @@ CREATE TABLE "federation_links" (
 );
 --> statement-breakpoint
 CREATE TABLE "federation_messages" (
-	"id" uuid PRIMARY KEY NOT NULL,
+	"id" uuid NOT NULL,
 	"company_id" uuid NOT NULL,
 	"link_id" uuid NOT NULL,
 	"direction" text NOT NULL,
@@ -55,7 +56,8 @@ CREATE TABLE "federation_messages" (
 	"next_attempt_at" timestamp with time zone,
 	"last_error" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"delivered_at" timestamp with time zone
+	"delivered_at" timestamp with time zone,
+	CONSTRAINT "federation_messages_link_id_direction_id_pk" PRIMARY KEY("link_id","direction","id")
 );
 --> statement-breakpoint
 ALTER TABLE "federation_conversations" ADD CONSTRAINT "federation_conversations_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

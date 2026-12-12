@@ -1035,6 +1035,32 @@ Pull-only headless identity. Headless agents pull tasks and subscribe to board e
 `,
 };
 
+// Stand-in for an agent of another Paperclip (federation). It never runs:
+// the federation module carries its messages. A wake that reaches it ends at
+// once and posts nothing.
+const federatedAdapter: ServerAdapterModule = {
+  type: "federated",
+  runtimeToolDelivery: "invocation_context",
+  execute: async (ctx) => {
+    ctx.onDispatch?.();
+    return { exitCode: 0, signal: null, timedOut: false };
+  },
+  testEnvironment: async () => ({
+    adapterType: "federated",
+    status: "pass",
+    checks: [],
+    testedAt: new Date().toISOString(),
+  }),
+  models: [],
+  supportsLocalAgentJwt: false,
+  agentConfigurationDoc: `# federated agent configuration
+
+Adapter: federated (agent of another Paperclip)
+
+Created by a federation link. Messages to this agent travel to the other Paperclip; its answers arrive as comments.
+`,
+};
+
 const adaptersByType = new Map<string, ServerAdapterModule>();
 
 // For builtin types that are overridden by an external adapter, we keep the
@@ -1065,6 +1091,7 @@ function registerBuiltInAdapters() {
     processAdapter,
     httpAdapter,
     headlessAdapter,
+    federatedAdapter,
   ]) {
     adaptersByType.set(adapter.type, adapter);
   }
@@ -1165,7 +1192,7 @@ export function registerServerAdapter(adapter: ServerAdapterModule): void {
 
 export function unregisterServerAdapter(type: string): void {
   assertExternalAdapterCodeAllowed();
-  if (type === processAdapter.type || type === httpAdapter.type || type === headlessAdapter.type) return;
+  if (type === processAdapter.type || type === httpAdapter.type || type === headlessAdapter.type || type === federatedAdapter.type) return;
   if (builtinFallbacks.has(type)) {
     pausedOverrides.delete(type);
     const fallback = builtinFallbacks.get(type);

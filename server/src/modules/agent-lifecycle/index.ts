@@ -102,6 +102,55 @@ export async function createHeadlessAgentInTransaction(
   return inserted!;
 }
 
+/**
+ * A stand-in for an agent of another Paperclip (federation). It never runs:
+ * the federation module carries its conversations, so it starts ready with
+ * every wake source off, like a headless identity.
+ */
+export async function createFederatedAgentInTransaction(
+  tx: Db,
+  effects: LifecycleEffects,
+  input: {
+    companyId: string;
+    name: string;
+    title: string;
+    icon: string | null;
+    adapterConfig: Record<string, unknown>;
+    createdByUserId: string | null;
+  },
+) {
+  if (!("nestedIndex" in tx)) {
+    throw new AgentLifecycleConflict("Federated agent creation requires a database transaction");
+  }
+  const [inserted] = await tx
+    .insert(agents)
+    .values({
+      companyId: input.companyId,
+      name: input.name,
+      role: "general",
+      title: input.title,
+      icon: input.icon,
+      adapterType: "federated",
+      adapterConfig: input.adapterConfig,
+      status: "idle",
+      lifecycleState: "ready",
+      lifecycleVersion: 1,
+      lifecycleHolds: [],
+      runtimeConfig: {
+        heartbeat: {
+          enabled: false,
+          wakeOnAssignment: false,
+          wakeOnOnDemand: false,
+          wakeOnAutomation: false,
+        },
+      },
+      createdByUserId: input.createdByUserId,
+    })
+    .returning();
+  await effects.recordCreation(tx, input.companyId, inserted!.id);
+  return inserted!;
+}
+
 export function createAgentLifecycle(db: Db, effects: LifecycleEffects) {
   assertRootDatabase(db);
   const records = agentRecords(db, effects);

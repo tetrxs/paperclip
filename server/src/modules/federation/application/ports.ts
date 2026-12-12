@@ -90,20 +90,22 @@ export interface FederationStore {
   listLinks(companyId: string, projectId?: string): Promise<FederationLink[]>;
   updateLink(id: string, patch: Partial<FederationLink>): Promise<FederationLink | null>;
 
-  getConversation(id: string): Promise<FederationConversation | null>;
+  getConversation(linkId: string, id: string): Promise<FederationConversation | null>;
   findConversationByIssue(linkId: string, issueId: string): Promise<FederationConversation | null>;
   /** Conversations of this company whose issue is the given one, any link. */
   conversationsForIssue(companyId: string, issueId: string): Promise<FederationConversation[]>;
   createConversation(row: Omit<FederationConversation, "pausedAt"> & { pausedAt?: Date | null }): Promise<FederationConversation>;
-  updateConversation(id: string, patch: Partial<Pick<FederationConversation, "issueId" | "hops" | "pausedAt">>): Promise<void>;
+  updateConversation(linkId: string, id: string, patch: Partial<Pick<FederationConversation, "issueId" | "hops" | "pausedAt">>): Promise<void>;
 
   /** False when a message with this id is already stored (replay). */
   insertMessage(row: Omit<FederationMessage, "createdAt" | "deliveredAt" | "attempts" | "nextAttemptAt" | "lastError"> & { nextAttemptAt?: Date | null }): Promise<boolean>;
   dueOutgoing(linkId: string, now: Date, limit: number): Promise<FederationMessage[]>;
   /** Pending outgoing messages for the link, due or not (for piggyback replies). */
   pendingOutgoing(linkId: string, limit: number): Promise<FederationMessage[]>;
-  markDelivered(ids: string[], now: Date): Promise<void>;
-  markRetry(ids: string[], error: string, nextAttemptAt: Date): Promise<void>;
+  markDelivered(linkId: string, ids: string[], now: Date): Promise<void>;
+  /** Forgets an incoming message whose handling failed, so a resend is handled again. */
+  forgetIncoming(linkId: string, id: string): Promise<void>;
+  markRetry(linkId: string, ids: string[], error: string, nextAttemptAt: Date): Promise<void>;
   countMessagesSince(linkId: string, direction: "out" | "in", since: Date): Promise<number>;
   recentMessages(linkId: string, limit: number): Promise<FederationMessage[]>;
   /** Link ids with pending outgoing messages, with the earliest due time. */

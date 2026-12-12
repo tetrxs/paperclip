@@ -1,5 +1,5 @@
 {
-  "id": "20edfe54-ae12-449c-8f15-05677c4587ee",
+  "id": "63228d07-ef37-4f78-8590-0a8fd2312498",
   "prevId": "2fb93cbc-ef31-4d82-ba94-cbe78eabc6ce",
   "version": "7",
   "dialect": "postgresql",
@@ -33851,7 +33851,7 @@
         "id": {
           "name": "id",
           "type": "uuid",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true
         },
         "company_id": {
@@ -33976,7 +33976,15 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "federation_conversations_link_id_id_pk": {
+          "name": "federation_conversations_link_id_id_pk",
+          "columns": [
+            "link_id",
+            "id"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -34223,7 +34231,7 @@
         "id": {
           "name": "id",
           "type": "uuid",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true
         },
         "company_id": {
@@ -34399,7 +34407,16 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "federation_messages_link_id_direction_id_pk": {
+          "name": "federation_messages_link_id_direction_id_pk",
+          "columns": [
+            "link_id",
+            "direction",
+            "id"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

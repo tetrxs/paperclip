@@ -1,4 +1,4 @@
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companies } from "./companies.js";
 import { projects } from "./projects.js";
 import { issues } from "./issues.js";
@@ -60,10 +60,11 @@ export const federationLinks = pgTable("federation_links", {
 
 /**
  * One conversation between agents across a link. Both sides share the
- * conversation id; each side maps it to its own issue.
+ * conversation id; each side maps it to its own issue. The key includes the
+ * link, so two companies of one server can be paired with each other.
  */
 export const federationConversations = pgTable("federation_conversations", {
-  id: uuid("id").primaryKey(),
+  id: uuid("id").notNull(),
   companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   linkId: uuid("link_id").notNull().references(() => federationLinks.id, { onDelete: "cascade" }),
   issueId: uuid("issue_id").references(() => issues.id, { onDelete: "set null" }),
@@ -77,6 +78,7 @@ export const federationConversations = pgTable("federation_conversations", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => ({
+  pk: primaryKey({ columns: [table.linkId, table.id] }),
   linkIssueIdx: index("federation_conversations_link_issue_idx").on(table.linkId, table.issueId),
 }));
 
@@ -95,7 +97,8 @@ export type FederationMessageBody = {
  * durable outbox; incoming rows guard against replays.
  */
 export const federationMessages = pgTable("federation_messages", {
-  id: uuid("id").primaryKey(),
+  /** Shared by both sides; unique per link and direction. */
+  id: uuid("id").notNull(),
   companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   linkId: uuid("link_id").notNull().references(() => federationLinks.id, { onDelete: "cascade" }),
   /** out | in */
@@ -115,6 +118,7 @@ export const federationMessages = pgTable("federation_messages", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   deliveredAt: timestamp("delivered_at", { withTimezone: true }),
 }, table => ({
+  pk: primaryKey({ columns: [table.linkId, table.direction, table.id] }),
   linkStatusIdx: index("federation_messages_link_status_idx").on(table.linkId, table.direction, table.status),
   companyCreatedIdx: index("federation_messages_company_created_idx").on(table.companyId, table.createdAt),
 }));

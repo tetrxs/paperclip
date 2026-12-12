@@ -78,8 +78,9 @@ export function createPostgresFederationStore(db: Db): FederationStore {
       return row ? toLink(row) : null;
     },
 
-    async getConversation(id) {
-      const [row] = await db.select().from(federationConversations).where(eq(federationConversations.id, id)).limit(1);
+    async getConversation(linkId, id) {
+      const [row] = await db.select().from(federationConversations)
+        .where(and(eq(federationConversations.linkId, linkId), eq(federationConversations.id, id))).limit(1);
       return row ? toConversation(row) : null;
     },
     async findConversationByIssue(linkId, issueId) {
@@ -101,11 +102,13 @@ export function createPostgresFederationStore(db: Db): FederationStore {
     async createConversation(row) {
       const [created] = await db.insert(federationConversations).values(row).onConflictDoNothing().returning();
       if (created) return toConversation(created);
-      const [existing] = await db.select().from(federationConversations).where(eq(federationConversations.id, row.id)).limit(1);
+      const [existing] = await db.select().from(federationConversations)
+        .where(and(eq(federationConversations.linkId, row.linkId), eq(federationConversations.id, row.id))).limit(1);
       return toConversation(existing);
     },
-    async updateConversation(id, patch) {
-      await db.update(federationConversations).set({ ...patch, updatedAt: new Date() }).where(eq(federationConversations.id, id));
+    async updateConversation(linkId, id, patch) {
+      await db.update(federationConversations).set({ ...patch, updatedAt: new Date() })
+        .where(and(eq(federationConversations.linkId, linkId), eq(federationConversations.id, id)));
     },
 
     async insertMessage(row) {
@@ -135,16 +138,21 @@ export function createPostgresFederationStore(db: Db): FederationStore {
         .limit(limit);
       return rows.map(toMessage);
     },
-    async markDelivered(ids, now) {
+    async markDelivered(linkId, ids, now) {
       if (ids.length === 0) return;
-      await db.update(federationMessages).set({ status: "delivered", deliveredAt: now, nextAttemptAt: null, lastError: null }).where(inArray(federationMessages.id, ids));
+      await db.update(federationMessages).set({ status: "delivered", deliveredAt: now, nextAttemptAt: null, lastError: null })
+        .where(and(eq(federationMessages.linkId, linkId), eq(federationMessages.direction, "out"), inArray(federationMessages.id, ids)));
     },
-    async markRetry(ids, error, nextAttemptAt) {
+    async forgetIncoming(linkId, id) {
+      await db.delete(federationMessages)
+        .where(and(eq(federationMessages.linkId, linkId), eq(federationMessages.direction, "in"), eq(federationMessages.id, id)));
+    },
+    async markRetry(linkId, ids, error, nextAttemptAt) {
       if (ids.length === 0) return;
       await db
         .update(federationMessages)
         .set({ attempts: sql`${federationMessages.attempts} + 1`, lastError: error.slice(0, 500), nextAttemptAt })
-        .where(inArray(federationMessages.id, ids));
+        .where(and(eq(federationMessages.linkId, linkId), eq(federationMessages.direction, "out"), inArray(federationMessages.id, ids)));
     },
     async countMessagesSince(linkId, direction, since) {
       const [row] = await db
