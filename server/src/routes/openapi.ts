@@ -3647,6 +3647,34 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/api/companies/{companyId}/federation/links/{linkId}/learnings",
+  tags: ["projects"],
+  summary: "Learnings shared with a partner",
+  request: { params: z.object({ companyId: z.string(), linkId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/projects/{projectId}/federation/learnings",
+  tags: ["projects"],
+  summary: "Share a learning with the project's partners (all, or one link)",
+  request: { params: z.object({ companyId: z.string(), projectId: z.string() }),
+    body: { content: { "application/json": { schema: z.object({ text: z.string().max(500), linkId: z.string().uuid().optional() }) } } } },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/api/companies/{companyId}/federation/links/{linkId}/learnings/{learningId}",
+  tags: ["projects"],
+  summary: "Take back a learning this side wrote",
+  request: { params: z.object({ companyId: z.string(), linkId: z.string(), learningId: z.string() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/api/companies/{companyId}/agent-updates",
   tags: ["agents"],
   summary: "Agent results and problems for the signed-in person's inbox",

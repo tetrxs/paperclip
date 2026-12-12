@@ -7,6 +7,12 @@ export const FEDERATION_MAX_TEXT = 20_000;
 /** Bytes per attachment and per message. */
 export const FEDERATION_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const FEDERATION_MAX_MESSAGE_BYTES = 50 * 1024 * 1024;
+/** Characters of one shared learning. */
+export const FEDERATION_MAX_LEARNING_TEXT = 500;
+/** Learnings a link keeps at once (both sides together). */
+export const FEDERATION_MAX_LEARNINGS = 200;
+/** Newest learnings per partner that go into an agent's task prompt. */
+export const FEDERATION_LEARNINGS_IN_PROMPT = 12;
 /** Age a signed request may have. */
 export const FEDERATION_MAX_CLOCK_SKEW_MS = 5 * 60_000;
 export const FEDERATION_INVITE_TTL_MS = 24 * 60 * 60_000;
@@ -148,4 +154,6 @@ export type FederationMessageBody = {
   attachments?: Array<{ attachmentId?: string; name: string; contentType: string; byteSize: number }>;
   agents?: FederationPeerAgent[];
   fromName?: string;
+  /** kind "learning": one shared learning, added or (with removed) taken back. */
+  learning?: { id: string; text?: string; authorName?: string; createdAt?: string; removed?: boolean };
 };

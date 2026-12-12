@@ -3,6 +3,7 @@ import {
   agents,
   companies,
   federationConversations,
+  federationLearnings,
   federationLinks,
   federationMessages,
   projects,
@@ -10,6 +11,7 @@ import {
 } from "@paperclipai/db";
 import type {
   FederationConversation,
+  FederationLearning,
   FederationLink,
   FederationMessage,
   FederationStore,
@@ -37,6 +39,9 @@ const toConversation = (row: ConversationRow): FederationConversation => ({
   hops: row.hops,
   pausedAt: row.pausedAt,
 });
+
+type LearningRow = typeof federationLearnings.$inferSelect;
+const toLearning = (row: LearningRow): FederationLearning => ({ ...row, origin: row.origin as FederationLearning["origin"] });
 
 const agentColumns = {
   id: agents.id,
@@ -120,6 +125,30 @@ export function createPostgresFederationStore(db: Db): FederationStore {
         .where(and(eq(federationConversations.linkId, linkId), eq(federationConversations.id, id)));
     },
 
+    async insertLearning(row) {
+      const inserted = await db.insert(federationLearnings).values(row).onConflictDoNothing().returning({ id: federationLearnings.id });
+      return inserted.length > 0;
+    },
+    async listLearnings(linkIds, limit) {
+      if (linkIds.length === 0) return [];
+      const rows = await db.select().from(federationLearnings)
+        .where(and(inArray(federationLearnings.linkId, linkIds), isNull(federationLearnings.removedAt)))
+        .orderBy(desc(federationLearnings.createdAt)).limit(limit);
+      return rows.map(toLearning);
+    },
+    async getLearning(linkId, id) {
+      const [row] = await db.select().from(federationLearnings).where(and(eq(federationLearnings.linkId, linkId), eq(federationLearnings.id, id)));
+      return row ? toLearning(row) : null;
+    },
+    async removeLearning(linkId, id, at) {
+      await db.update(federationLearnings).set({ removedAt: at })
+        .where(and(eq(federationLearnings.linkId, linkId), eq(federationLearnings.id, id), isNull(federationLearnings.removedAt)));
+    },
+    async countLearnings(linkId) {
+      const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(federationLearnings)
+        .where(and(eq(federationLearnings.linkId, linkId), isNull(federationLearnings.removedAt)));
+      return row?.n ?? 0;
+    },
     async insertMessage(row) {
       const inserted = await db.insert(federationMessages).values(row).onConflictDoNothing().returning({ id: federationMessages.id });
       return inserted.length > 0;

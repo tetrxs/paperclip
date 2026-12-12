@@ -1,5 +1,5 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
-import { agents, federationLinks, projects, type Db } from "@paperclipai/db";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { agents, federationLearnings, federationLinks, projects, type Db } from "@paperclipai/db";
 
 /**
  * What an agent knows about its company's partners (linked Paperclips): who
@@ -22,7 +22,13 @@ export interface PartnerFacts {
   notInTeam: string[];
   /** Our agents they can reach. */
   sharedWithThem: string[];
+  companyId: string;
+  /** Shared learnings, newest first; `local` were written on this side. */
+  learnings: PartnerLearning[];
 }
+export interface PartnerLearning { text: string; authorName: string; origin: string }
+/** Newest learnings per partner in a prompt. */
+const LEARNINGS_IN_PROMPT = 12;
 
 const MAX_PARTNERS = 10;
 
@@ -49,6 +55,13 @@ export function formatPartnerGuidance(partners: PartnerFacts[], projectId: strin
     if (partner.notInTeam.length > 0) lines.push(`Also shared by them, not in your team yet: ${partner.notInTeam.join(", ")}.`);
     if (partner.sharedWithThem.length > 0) lines.push(`They can reach these agents of yours: ${partner.sharedWithThem.join(", ")}.`);
     lines.push("Only comments that mention one of them, and an answer to their latest message, leave this Paperclip; everything else stays here. Never send secrets, credentials or internal links. If the task would go better with their help or their view, ask them.");
+    if (partner.learnings.length > 0) {
+      lines.push(`Learnings shared with ${partner.name} (newest first, both sides read them):`);
+      lines.push(...partner.learnings.slice(0, LEARNINGS_IN_PROMPT).map((l) => `- ${l.text.replace(/\s*\n\s*/g, " ")} (${l.authorName}, ${l.origin === "local" ? "here" : partner.name})`));
+    } else {
+      lines.push(`No learnings shared with ${partner.name} yet.`);
+    }
+    lines.push(`When you learn something ${partner.name}'s agents should know for their work too (a pitfall, a decision, a convention), share it in one or two sentences: POST /api/companies/${partner.companyId}/projects/${partner.projectId}/federation/learnings with {"text": "..."}. It reaches every agent on both sides in their next task and wakes nobody; ask them in a comment if you need an answer. No secrets.`);
   }
   if (elsewhere.length > 0) {
     if (here.length > 0) lines.push("");
@@ -70,6 +83,11 @@ export async function loadPartnerFacts(db: Db, companyId: string): Promise<Partn
     .where(inArray(projects.id, [...new Set(links.map((l) => l.projectId))]));
   const companyAgents = await db.select({ id: agents.id, name: agents.name, title: agents.title, capabilities: agents.capabilities, adapterType: agents.adapterType, adapterConfig: agents.adapterConfig })
     .from(agents).where(and(eq(agents.companyId, companyId), ne(agents.status, "terminated")));
+  const learningRows = await db.select({ linkId: federationLearnings.linkId, text: federationLearnings.text, authorName: federationLearnings.authorName, origin: federationLearnings.origin })
+    .from(federationLearnings)
+    .where(and(inArray(federationLearnings.linkId, links.map((l) => l.id)), isNull(federationLearnings.removedAt)))
+    .orderBy(desc(federationLearnings.createdAt))
+    .limit(LEARNINGS_IN_PROMPT * links.length);
   return links.map((link) => {
     const standIns = companyAgents.filter((a) => a.adapterType === "federated" && (a.adapterConfig as Record<string, unknown> | null)?.linkId === link.id);
     const inTeam = new Set(standIns.map((a) => String((a.adapterConfig as Record<string, unknown>).remoteAgentId)));
@@ -86,6 +104,8 @@ export async function loadPartnerFacts(db: Db, companyId: string): Promise<Partn
       }),
       notInTeam: (link.peerAgents ?? []).filter((p) => !inTeam.has(p.id)).map((p) => p.name),
       sharedWithThem: companyAgents.filter((a) => link.sharedAgentIds.includes(a.id)).map((a) => a.name),
+      companyId,
+      learnings: learningRows.filter((l) => l.linkId === link.id).slice(0, LEARNINGS_IN_PROMPT),
     };
   });
 }

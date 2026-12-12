@@ -56,6 +56,17 @@ export interface FederationMessagePreview {
   lastError: string | null;
 }
 
+/** A lesson shared with a partner; `local` was written on this side. */
+export interface FederationLearning {
+  id: string;
+  linkId: string;
+  origin: "local" | "peer";
+  text: string;
+  authorName: string;
+  authorAgentId: string | null;
+  createdAt: string;
+}
+
 export interface FederationLinkOverview {
   link: FederationLink;
   colleagues: FederationColleague[];
@@ -64,6 +75,7 @@ export interface FederationLinkOverview {
   received24h: number;
   pending: number;
   recent: FederationMessagePreview[];
+  learnings: FederationLearning[];
 }
 
 export interface FederationOverview {
@@ -86,4 +98,8 @@ export const federationApi = {
   renameColleague: (companyId: string, agentId: string, name: string) =>
     api.patch<void>(`/companies/${companyId}/federation/colleagues/${agentId}`, { name }),
   removeColleague: (companyId: string, agentId: string) => api.delete<void>(`/companies/${companyId}/federation/colleagues/${agentId}`),
+  addLearning: (companyId: string, projectId: string, linkId: string, text: string) =>
+    api.post<{ learnings: FederationLearning[] }>(`/companies/${companyId}/projects/${projectId}/federation/learnings`, { text, linkId }),
+  removeLearning: (companyId: string, linkId: string, learningId: string) =>
+    api.delete<void>(`/companies/${companyId}/federation/links/${linkId}/learnings/${learningId}`),
 };

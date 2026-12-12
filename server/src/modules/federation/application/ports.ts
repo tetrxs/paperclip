@@ -30,7 +30,21 @@ export interface FederationLink {
   updatedAt: Date;
 }
 
-export type MessageKind = "message" | "roster" | "pause" | "unlink" | "status" | "reach";
+export type MessageKind = "message" | "roster" | "pause" | "unlink" | "status" | "reach" | "learning";
+
+/** A lesson shared on a link; `local` was written on this side. */
+export interface FederationLearning {
+  id: string;
+  companyId: string;
+  linkId: string;
+  origin: "local" | "peer";
+  text: string;
+  authorName: string;
+  authorAgentId: string | null;
+  authorUserId: string | null;
+  createdAt: Date;
+  removedAt: Date | null;
+}
 
 export interface FederationMessage {
   id: string;
@@ -129,6 +143,14 @@ export interface FederationStore {
   rescheduleOutgoing(linkId: string, now: Date): Promise<void>;
   /** Links on which this side fetches its messages (cannot be reached). */
   listPullingLinks(): Promise<string[]>;
+
+  /** False when a learning with this id is already stored on the link. */
+  insertLearning(row: Omit<FederationLearning, "removedAt">): Promise<boolean>;
+  /** Live learnings of the links, newest first. */
+  listLearnings(linkIds: string[], limit: number): Promise<FederationLearning[]>;
+  getLearning(linkId: string, id: string): Promise<FederationLearning | null>;
+  removeLearning(linkId: string, id: string, at: Date): Promise<void>;
+  countLearnings(linkId: string): Promise<number>;
 
   listStandIns(companyId: string, linkId?: string): Promise<StandIn[]>;
   getAgents(companyId: string, ids: string[]): Promise<LocalAgent[]>;

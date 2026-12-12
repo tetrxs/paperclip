@@ -10,6 +10,7 @@ import type { AgentAppearance } from "@paperclipai/shared";
 import { AgentAvatar } from "./AgentAvatar";
 import { agentAccentColor } from "../lib/agent-accent";
 import { StatusBadge } from "./StatusBadge";
+import { FederationLearnings } from "./FederationLearnings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -314,6 +315,12 @@ function LinkCard({ entry, companyId, localAgents, refresh }: {
             ))}
           </div>
         </div>
+      )}
+
+      {link.status !== "invited" && (
+        <FederationLearnings partnerName={link.name} learnings={entry.learnings ?? []} canWrite={link.status === "active"} pending={run.isPending}
+          onAdd={(text) => run.mutate(() => federationApi.addLearning(companyId, link.projectId, link.id, text))}
+          onRemove={(learning) => run.mutate(() => federationApi.removeLearning(companyId, link.id, learning.id))} />
       )}
 
       {link.status !== "invited" && (
