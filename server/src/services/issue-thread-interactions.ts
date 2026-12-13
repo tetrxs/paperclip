@@ -5254,6 +5254,7 @@ export function issueThreadInteractionService(
               .then((rows) => rows[0]?.responsibleUserId ?? null)
           : null;
         const humanOnly = qualityItems.length > 0 ||
+          policy.effectiveResolverPolicy === "human_only" ||
           (normalizedData.kind === "request_confirmation" &&
             (normalizedData.payload.toolAction !== undefined || normalizedData.payload.secretProposal !== undefined));
         const resolved = resolveInteractionAddressee({
@@ -5268,8 +5269,20 @@ export function issueThreadInteractionService(
           assigneeReportsTo: reachable(reportsTo) ? reportsTo : null,
           responsibleUserId,
         });
+        // Only a candidate who can answer is used; otherwise the card stays
+        // as requested and the later checks decide as before.
+        const usable = resolved.kind === "agent"
+          ? await db.select({ id: agents.id, companyId: agents.companyId, name: agents.name, reportsTo: agents.reportsTo, status: agents.status })
+              .from(agents).where(eq(agents.id, resolved.agentId))
+              .then(async (rows) => Boolean(rows[0]) && (await evaluateAgentInvokabilityFromDb(db, rows[0]!)).invokable)
+          : resolved.kind === "user"
+            ? await assertInteractionAddresseeUserAvailable(db, issue, owner as Record<string, unknown> | undefined, resolved.userId)
+                .then(() => true, () => false)
+            : false;
         // The insert reads `data`; idempotency compares `normalizedData`.
-        if (resolved.kind === "agent") {
+        if (!usable) {
+          // keep the request as it is
+        } else if (resolved.kind === "agent") {
           data.addresseeAgentId = normalizedData.addresseeAgentId = resolved.agentId;
         } else if (resolved.kind === "user") {
           data.addresseeAgentId = normalizedData.addresseeAgentId = undefined;

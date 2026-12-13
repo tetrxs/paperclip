@@ -486,6 +486,43 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     expect(await interactionsSvc.create(scope, { ...input, addresseeUserId }, actor)).toMatchObject({ addresseeUserId });
   });
 
+  describe("addressee of a card an agent creates (webscale flow-through step 03)", () => {
+    async function seedTeam(withReviewStage: boolean) {
+      const { companyId, issueId } = await seedConfirmationIssue("Card addressee");
+      const [assigneeId, managerId, reviewerId] = [randomUUID(), randomUUID(), randomUUID()];
+      await db.insert(agents).values(activeCodexAgentRow(managerId, companyId, "Manager", "manager"));
+      await db.insert(agents).values({ ...activeCodexAgentRow(assigneeId, companyId, "Worker", "engineer"), reportsTo: managerId });
+      await db.insert(agents).values(activeCodexAgentRow(reviewerId, companyId, "Reviewer", "engineer"));
+      await db.update(issues).set({
+        assigneeAgentId: assigneeId,
+        ...(withReviewStage ? { executionPolicy: { mode: "normal", commentRequired: false, stages: [
+          { id: randomUUID(), type: "review", approvalsNeeded: 1, participants: [{ id: randomUUID(), type: "agent", agentId: reviewerId }] },
+        ] } } : {}),
+      }).where(eq(issues.id, issueId));
+      return { companyId, issueId, assigneeId, managerId, reviewerId };
+    }
+    const confirmation = { kind: "request_confirmation" as const, payload: { version: 1 as const, prompt: "Review the PR?" } };
+
+    it("sends a card without addressee to the reviewer of the review stage", async () => {
+      const team = await seedTeam(true);
+      const card = await interactionsSvc.create({ id: team.issueId, companyId: team.companyId }, confirmation, { agentId: team.assigneeId });
+      expect(card.addresseeAgentId).toBe(team.reviewerId);
+    });
+
+    it("sends a card without addressee to the assignee's manager when there is no review stage", async () => {
+      const team = await seedTeam(false);
+      const card = await interactionsSvc.create({ id: team.issueId, companyId: team.companyId }, confirmation, { agentId: team.assigneeId });
+      expect(card.addresseeAgentId).toBe(team.managerId);
+    });
+
+    it("replaces the assignee as addressee", async () => {
+      const team = await seedTeam(false);
+      const card = await interactionsSvc.create({ id: team.issueId, companyId: team.companyId },
+        { ...confirmation, addresseeAgentId: team.assigneeId }, { agentId: team.reviewerId });
+      expect(card.addresseeAgentId).toBe(team.managerId);
+    });
+  });
+
   it("keeps ordinary task addressing optional and enforces valid explicit recipients", async () => {
     const fixture = await seedSourceQuestionFixture({});
     const scope = { id: fixture.issueId, companyId: fixture.companyId };
