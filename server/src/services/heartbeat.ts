@@ -533,7 +533,7 @@ import {
   type StrandedRecoveryNoticeSeed,
 } from "./recovery/stranded-notice.js";
 
-import { recoveryService } from "./recovery/service.js";
+import { recoveryService, type ChainEndLinkRepairOutcome } from "./recovery/service.js";
 import {
   createRunDispatch,
   type PostCommitEffect,
@@ -1828,6 +1828,11 @@ export function heartbeatService(
   /** Re-admit the next owner's wake that a legacy self-handoff lost to its own lease cleanup. */
   function rewakeNextOwnerAfterHandoffCleanup(runId: string) {
     return rewakeHandoffOwner(db, runId, trackWakeup);
+  }
+
+  /** Flow-through step 05: give a waited-on task whose owner is unreachable to the owner's manager. */
+  function repairChainEndLink(input: { companyId: string; issueId: string }): Promise<ChainEndLinkRepairOutcome> {
+    return recovery.repairChainEndLink(input);
   }
 
   async function reconcileResolvedDependencyWakes(opts?: Parameters<typeof recovery.reconcileResolvedDependencyWakeBackstop>[0]) {
@@ -4875,6 +4880,7 @@ export function heartbeatService(
     sweepStaleIssueLocks,
 
     reconcileResolvedDependencyWakes,
+    repairChainEndLink,
     rewakeNextOwnerAfterHandoffCleanup,
 
     scanSilentActiveRuns,

@@ -1029,6 +1029,10 @@ function nextActorManagerInstruction(explanation: string) {
   );
 }
 
+/** Outcome of the step 05 repair at the end link of a waiting chain. */
+export type ChainEndLinkRepairOutcome =
+  | "handed_to_manager" | "owner_reachable" | "nobody_waits" | "already_with_manager" | "manager_unavailable" | "skipped";
+
 export function recoveryService(
   db: Db,
   deps: {
@@ -4348,6 +4352,49 @@ export function recoveryService(
     return escalated ? "escalated" : "skipped";
   }
 
+  /**
+   * Flow-through step 05: the end link of a waiting chain lost its owner (paused,
+   * terminated, out of budget). Before the board, the owner's manager gets one
+   * mandate to give the task a reachable next actor. Only tasks others wait on
+   * are repaired here; everything else keeps the ordinary recovery path.
+   */
+  async function repairChainEndLink(input: { companyId: string; issueId: string }): Promise<ChainEndLinkRepairOutcome> {
+    const [issue] = await db.select(recoveryIssueFields).from(issues)
+      .where(and(eq(issues.id, input.issueId), eq(issues.companyId, input.companyId))).limit(1);
+    if (!issue || issue.hiddenAt || ["done", "cancelled"].includes(issue.status)) return "skipped";
+    if (!issue.assigneeAgentId || issue.assigneeUserId) return "skipped";
+    const owner = await getAgent(issue.assigneeAgentId);
+    if (owner && owner.companyId === issue.companyId && (await isAgentInvokable(owner))
+      && isHeartbeatWakeOnDemandEnabled(owner) && !(await isInvocationBudgetBlocked(issue, owner.id))) {
+      return "owner_reachable";
+    }
+    const [waiter] = await db.select({ id: issues.id }).from(issues).where(and(
+      eq(issues.companyId, issue.companyId),
+      notInArray(issues.status, ["done", "cancelled"]),
+      or(
+        issue.parentId ? eq(issues.id, issue.parentId) : sql`false`,
+        inArray(issues.id, db.select({ id: issueRelations.relatedIssueId }).from(issueRelations).where(and(
+          eq(issueRelations.companyId, issue.companyId),
+          eq(issueRelations.issueId, issue.id),
+          eq(issueRelations.type, "blocks"),
+        ))),
+      ),
+    )).limit(1);
+    if (!waiter) return "nobody_waits";
+    const active = await recoveryActionsSvc.getActiveForIssue(issue.companyId, issue.id);
+    if (parseObject(active?.wakePolicy).type === "next_actor_manager_repair") return "already_with_manager";
+    const state = await collectDispositionRepairSourceState(db, { issue });
+    const latestRun = await getLatestIssueRun(issue.companyId, issue.id);
+    const handed = await handNextActorRepairToManager({
+      issue,
+      latestRun,
+      fingerprint: state.fingerprint,
+      attemptCount: 0,
+      missingReason: "owner_unreachable",
+    });
+    return handed === "queued" ? "handed_to_manager" : "manager_unavailable";
+  }
+
   async function reconcileLegacyContinuation(runId: string) {
     const [run] = await db.select(recoveryRunFields).from(heartbeatRuns).where(and(
       eq(heartbeatRuns.id, runId), not(eq(heartbeatRuns.runtimeMode, "native")), eq(heartbeatRuns.status, "succeeded"),
@@ -7392,6 +7439,7 @@ export function recoveryService(
     reconcileActiveRecoveryActions,
     reconcileLegacyContinuation,
     reconcileNextActorRepair,
+    repairChainEndLink,
     legacyRepairDispatchBlock,
     sweepStaleIssueLocks,
     reconcileResolvedDependencyWakeBackstop,
