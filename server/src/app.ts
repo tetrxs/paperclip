@@ -274,6 +274,7 @@ import {
 import { createPluginEventBus } from "./services/plugin-event-bus.js";
 import { setPluginEventBus, subscribeCoreDomainEvents } from "./services/activity-log.js";
 import { createMentionWake } from "./modules/mention-wake/index.js";
+import { createFlowCheck } from "./modules/flow-check/index.js";
 import { createBoardNotify } from "./modules/board-notify/index.js";
 import { createFederation, type FederationUseCases } from "./modules/federation/index.js";
 import { createFederationHost } from "./services/federation-host.js";
@@ -1035,6 +1036,7 @@ export async function createApp(
   const eventBus = createPluginEventBus();
   setPluginEventBus(eventBus);
   replaceMentionWakeListener(subscribeCoreDomainEvents(createMentionWakeListener(db, workerManager)));
+  replaceFlowCheckListener(subscribeCoreDomainEvents(createFlowCheckListener(db, workerManager)));
   replaceBoardNotifyListener(subscribeCoreDomainEvents(createBoardNotifyListener(db, opts.authPublicBaseUrl ?? null)));
   replaceFederationListener(subscribeCoreDomainEvents(createFederationListener(federation)));
   api.use(federationRoutes(federation, { publicBaseUrl: opts.authPublicBaseUrl ?? null }));
@@ -1637,6 +1639,7 @@ export async function createApp(
 }
 
 let unsubscribeMentionWake: (() => void) | null = null;
+let unsubscribeFlowCheck: (() => void) | null = null;
 let unsubscribeBoardNotify: (() => void) | null = null;
 let unsubscribeFederation: (() => void) | null = null;
 
@@ -1683,6 +1686,25 @@ function createBoardNotifyListener(db: Db, baseUrl: string | null) {
 function replaceMentionWakeListener(unsubscribe: () => void) {
   unsubscribeMentionWake?.();
   unsubscribeMentionWake = unsubscribe;
+}
+
+/** One chain-check listener per process, also when tests build the app more than once. */
+function replaceFlowCheckListener(unsubscribe: () => void) {
+  unsubscribeFlowCheck?.();
+  unsubscribeFlowCheck = unsubscribe;
+}
+
+/** A waiting chain is checked the moment a link stalls or an agent's status changes, and repaired at its end link. */
+function createFlowCheckListener(db: Db, workerManager: PluginWorkerManager) {
+  const heartbeat = heartbeatService(db, { pluginWorkerManager: workerManager });
+  const flowCheck = createFlowCheck(db, {
+    repairEndLink: (input) => heartbeat.repairChainEndLink(input),
+    log(level, message, fields) {
+      logger[level](fields, message);
+    },
+  });
+  return (event: { eventType: string; companyId?: string | null; entityId?: string | null; entityType?: string | null; actorType?: string | null; payload?: unknown }) =>
+    flowCheck.onDomainEvent(event);
 }
 
 /** Agents mentioned in a new issue comment get their own run and answer in the issue. */
