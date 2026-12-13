@@ -9,7 +9,9 @@ Auftrag: jede offene Aufgabe hat genau einen nächsten Handelnden, den Paperclip
 | 0 Befund und Plan, 12 Labor und Ausgangsmessung | `docs/flow-through-plan` | tetrxs/paperclip#1 (Entwurf) | Totzeit 13,6 min, 9 Eingriffe, 4 von 6 Erwähnungen verloren, 3 Selbstblockaden |
 | 01 Erwähnung nie verwerfen | `feat/mention-never-dropped` (auf #1 gestapelt) | tetrxs/paperclip#2 (Entwurf) | Totzeit 7,5 min, 5 Eingriffe, 0 von 2 verloren, Erwähnungsläufe 2 von 2 mit Aufgabe |
 
-Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`.
+| 02 blocked nur mit anderem Zuständigen | `feat/blocked-needs-other-owner` (auf 01 gestapelt) | siehe unten | Totzeit 4,5 min, 3 Eingriffe, 0 Selbstblockaden |
+
+Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`.
 
 ## Wichtig für die nächste Sitzung
 
@@ -25,4 +27,4 @@ Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-1
 
 ## Offen
 
-- Schritt 02 und alle folgenden. Der Fall `langjob` fehlt im Szenario bis Schritt 08.
+- Schritt 03 ist in Arbeit auf `feat/card-addressee` (Regel und Verdrahtung beim Anlegen der Karte fertig, Messung offen). Danach 04, 05, 06, 11, 07, 08, 09, 10, 12. Der Fall `langjob` fehlt im Szenario bis Schritt 08.

@@ -29,3 +29,12 @@ Mindestens 13 Weckrufe `issue_unblock_requested` gingen an den Bearbeiter selbst
 - Unit-Tests für jede Kombination.
 - Route-Test: Agent blockiert mit sich selbst als Owner bekommt 422 mit Anleitung; mit anderem Agenten 200, und `routable-blocked` weckt den anderen.
 - Labor `durchlauf`: Selbstblockaden vorher und nachher.
+
+## Nachtrag
+
+- Die Prüfung steht als reine Funktion in `server/src/services/blocked-transition.ts` (`checkBlockedNextActor`), nicht neben `routable-blocked.ts` als Teil davon, weil sie nichts zustellt.
+- Paperclip verbot Agenten bisher mit 403, einen Menschen oder das Board zu nennen. Diese 403 ist weg; ein Agent darf jetzt einen anderen Agenten der Firma, ein aktives Mitglied oder `board` nennen. Firmengrenze und Mitgliedschaft prüft die Route wie zuvor.
+- 422 trägt zusätzlich ein Feld `code` (`blocked_owner_is_self`, `blocked_without_next_actor`), damit Agenten und Skill darauf reagieren können.
+- Geprüft wird beim Wechsel auf `blocked` und, wenn ein Agent den Zuständigen einer schon blockierten Aufgabe ändert. Menschen behalten die alte Regel.
+- Eine offene Fragekarte zählt nur mit Adressat, der nicht der Bearbeiter ist; eine Karte ohne Adressat zählt nicht. Schritt 03 sorgt dafür, dass Karten von Agenten immer einen Adressaten haben.
+- Ein eigener Route-Test, dass `routable-blocked` den anderen Agenten weckt, fehlt; dieser Weg ist unverändert und war schon getestet. Im Labor zeigt `mensch`, dass der Wechsel auf `board` gelingt; die Benachrichtigung des Menschen ist Schritt 06.
