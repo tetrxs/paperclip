@@ -58,9 +58,9 @@ describe("resolveInteractionAddressee", () => {
       .toEqual({ kind: "agent", agentId: manager, source: "manager" });
   });
 
-  it("asks the responsible person first for a question to the user", () => {
+  it("uses the same order for a question card", () => {
     expect(resolveInteractionAddressee(facts({ kind: "ask_user_questions", reviewer: { agentId: reviewer }, responsibleUserId: "user-1" })))
-      .toEqual({ kind: "user", userId: "user-1", source: "responsible_user" });
+      .toEqual({ kind: "agent", agentId: reviewer, source: "reviewer" });
   });
 
   it("sends a card that only a person may answer to a person, never to an agent", () => {

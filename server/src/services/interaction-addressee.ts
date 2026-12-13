@@ -28,8 +28,7 @@ export type InteractionAddressee =
  * A card an agent creates must reach someone other than the assignee, or no
  * one answers it and the task waits. Without a usable addressee the card goes
  * to the reviewer of the review stage, else to the assignee's manager, else to
- * the responsible person. A question to the user (`ask_user_questions`) goes
- * to the responsible person first. Cards by people stay as they are.
+ * the responsible person. Cards by people stay as they are.
  */
 export function resolveInteractionAddressee(facts: InteractionAddresseeFacts): InteractionAddressee {
   if (!facts.creatorIsAgent) return { kind: "unchanged" };
@@ -49,7 +48,6 @@ export function resolveInteractionAddressee(facts: InteractionAddresseeFacts): I
   const person = facts.responsibleUserId
     ? ({ kind: "user", userId: facts.responsibleUserId, source: "responsible_user" } as const)
     : null;
-  if (facts.kind === "ask_user_questions" && person) candidates.push(person);
   if (notAssignee(facts.reviewer?.agentId)) candidates.push({ kind: "agent", agentId: facts.reviewer.agentId, source: "reviewer" });
   else if (facts.reviewer?.userId) candidates.push({ kind: "user", userId: facts.reviewer.userId, source: "reviewer" });
   if (notAssignee(facts.assigneeReportsTo)) candidates.push({ kind: "agent", agentId: facts.assigneeReportsTo, source: "manager" });
