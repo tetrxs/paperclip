@@ -48,7 +48,7 @@ Szenario `durchlauf` in `webscale/lab/`, das alle Fälle des Befunds nachstellt,
 ## Nachtrag
 
 - Der Fall `langjob` ist noch nicht im Szenario. Er braucht Hintergrundjobs aus Schritt 08; ohne sie misst er nur die bekannte Zeitüberschreitung. Er kommt mit Schritt 08 dazu.
-- Die Eingriffe sind je Fall festgelegt: `erwaehnung` erwähnt Emil erneut, `karte` erwähnt den gemeinten Prüfer, `mensch` beantwortet als Mensch, `verbindung` und `selbstblock` setzen die Aufgabe auf `todo` und wecken den Bearbeiter, `backlog` befördert von Hand auf `todo`. So bleibt jeder Eingriff das, was heute ein Mensch tun müsste.
+- Die Eingriffe sind je Fall festgelegt und sind das, was heute ein Mensch tun müsste: `kette` schreibt als Board "Bitte weitermachen.", `erwaehnung` erwähnt Emil erneut, `karte` beantwortet die offene Fragekarte als Board, `mensch` schreibt "Recht ist erteilt.", `verbindung` schreibt "Slack ist egal, mach weiter.", `backlog` setzt eine Backlog-Aufgabe von Hand auf `todo`, `selbstblock` schreibt "Du brauchst nichts, mach weiter."
 - Totzeit: eine offene Aufgabe gilt als tot, wenn sie weder einen eingereihten oder laufenden Lauf hat (auch über `contextSnapshot.issueId`), noch eine adressierte Karte, noch einen offenen Blocker, noch blockiert ist mit einem anderen Agenten als Zuständigem, noch blockiert ist mit einem Menschen als Zuständigem, dem nach dem Blockieren eine DM ging.
 - Verlorene Erwähnungen werden seit `4c106d9b2` streng gezählt (siehe `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`).
 - Der Fake-Agent kann dafür zusätzlich: Schritt `ifCommentContains`, beim Statuswechsel `unblockOwner`, `blockedBy` und `onReject`; Erwähnungsläufe mit Aufgabe führen `onMention` aus.
