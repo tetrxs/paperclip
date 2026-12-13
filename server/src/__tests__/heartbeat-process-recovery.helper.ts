@@ -21,6 +21,7 @@ import * as executionContinuation from "../services/execution-continuation.js";
 import * as environmentOrchestrator from "../services/environment-run-orchestrator.js";
 import { remoteTerminationReceipt } from "../services/remote-execution-termination.js";
 import { legacyDispositionFingerprint, LEGACY_DISPOSITION_REPAIR_INSTRUCTION } from "../services/recovery/legacy-continuation.js";
+
 import * as controllerLeases from "../services/legacy-controller-lease.js";
 import * as instructionWorkingCopies from "../services/agent-instruction-working-copies.js";
 import * as runEvents from "../services/heartbeat-run-events.js";
@@ -47,7 +48,7 @@ import { createOwnershipReportState, runOwnershipReconciliationPass } from "../s
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { and, eq, or, inArray, sql } from "drizzle-orm";
+import { and, eq, or, inArray, not, sql } from "drizzle-orm";
 import {
   afterAll,
   afterEach,
@@ -58,6 +59,7 @@ import {
   it,
   vi,
 } from "vitest";
+
 import {
   activityLog,
   agents,
@@ -301,6 +303,11 @@ import {
   UNMANAGED_BACKGROUND_TASK_LIVENESS_REASON,
   UNMANAGED_BACKGROUND_TASK_STOP_REASON,
 } from "@paperclipai/adapter-utils/server-utils";
+
+// Flow-through step 04: the repair instruction names the concrete gap after the base text.
+const legacyRepairInstructionWithGap = expect.stringMatching(
+  new RegExp(`^${LEGACY_DISPOSITION_REPAIR_INSTRUCTION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} Missing next actor: `),
+);
 const externalTestDatabaseUrl = process.env.PAPERCLIP_TEST_DATABASE_URL?.trim();
 const embeddedPostgresSupport = externalTestDatabaseUrl
   ? { supported: true }
@@ -7837,7 +7844,7 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     const repair = await heartbeat.getRun(repairs[0].runId!);
     expect(repair?.contextSnapshot).toMatchObject({
       legacyDispositionEpisode: { id: runId, attempt: 1, maxAttempts: 2 },
-      dispositionRepairInstruction: LEGACY_DISPOSITION_REPAIR_INSTRUCTION,
+      dispositionRepairInstruction: legacyRepairInstructionWithGap,
     });
     expect({ status: repair?.status, errorCode: repair?.errorCode, error: repair?.error })
       .toEqual({ status: "succeeded", errorCode: null, error: null });
@@ -7905,7 +7912,7 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     const repair = await heartbeat.getRun(repairs[0].runId!);
     expect(repair?.contextSnapshot).toMatchObject({
       legacyDispositionEpisode: { id: runId, attempt: 1, maxAttempts: 2 },
-      dispositionRepairInstruction: LEGACY_DISPOSITION_REPAIR_INSTRUCTION,
+      dispositionRepairInstruction: legacyRepairInstructionWithGap,
     });
     expect(repair?.status).toBe("succeeded");
     expect((await db.select().from(issues).where(eq(issues.id, issueId)))[0].status).toBe("done");
@@ -7996,7 +8003,7 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     const repair = await heartbeat.getRun(repairs[0].runId!);
     expect(repair?.contextSnapshot).toMatchObject({
       legacyDispositionEpisode: { id: runId, attempt: 1, maxAttempts: 2 },
-      dispositionRepairInstruction: LEGACY_DISPOSITION_REPAIR_INSTRUCTION,
+      dispositionRepairInstruction: legacyRepairInstructionWithGap,
     });
     expect(repair?.status).toBe("succeeded");
     expect((await db.select().from(issues).where(eq(issues.id, issueId)))[0].status).toBe("done");
@@ -8051,7 +8058,7 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     const repair = await heartbeat.getRun(repairs[0].runId!);
     expect(repair?.contextSnapshot).toMatchObject({
       legacyDispositionEpisode: { id: runId, attempt: 1, maxAttempts: 2 },
-      dispositionRepairInstruction: LEGACY_DISPOSITION_REPAIR_INSTRUCTION,
+      dispositionRepairInstruction: legacyRepairInstructionWithGap,
     });
     expect(repair?.status).toBe("succeeded");
     expect((await db.select().from(issues).where(eq(issues.id, issueId)))[0].status).toBe("done");
@@ -9141,7 +9148,7 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     });
   });
 
-  it("escalates exhausted source-owner repair to the board without a substitute wake", async () => {
+  it("asks the manager once, then escalates exhausted source-owner repair to the board without reassigning", async () => {
     const { companyId, agentId, runId, issueId } =
       await seedStrandedIssueFixture({
         status: "in_progress",
@@ -9179,11 +9186,29 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
       })
       .where(eq(heartbeatRuns.id, runId));
 
+    // Flow-through step 04: the owner's manager gets one repair mandate before the board.
     const result = await heartbeatService(db).reconcileStrandedAssignedIssues();
     expect(result).toMatchObject({
-      dispositionRepairRequeued: 0,
-      escalated: 1,
+      dispositionRepairRequeued: 1,
+      escalated: 0,
     });
+    const managerRuns = await db.select().from(heartbeatRuns).where(and(
+      eq(heartbeatRuns.companyId, companyId),
+      eq(heartbeatRuns.agentId, managerId),
+    ));
+    expect(managerRuns).toHaveLength(1);
+    expect(managerRuns[0].contextSnapshot).toMatchObject({
+      issueId,
+      wakeReason: "source_scoped_recovery_action",
+      nextActorRepair: { role: "manager", assigneeAgentId: agentId },
+    });
+    expect(await selectRecoveryIssueById(issueId)).toMatchObject({ status: "in_progress", assigneeAgentId: agentId });
+    // The manager run ends without giving the task a next actor: now the board decides.
+    await db.update(heartbeatRuns).set({ status: "succeeded", finishedAt: new Date() }).where(eq(heartbeatRuns.id, managerRuns[0].id));
+    if (managerRuns[0].wakeupRequestId) {
+      await db.update(agentWakeupRequests).set({ status: "completed" }).where(eq(agentWakeupRequests.id, managerRuns[0].wakeupRequestId));
+    }
+    expect(await recoveryService(db, { enqueueWakeup: vi.fn() }).reconcileNextActorRepair(managerRuns[0].id)).toBe("escalated");
 
     const [sourceAfter, action, substituteWakes, sourceAttemptSix] =
       await Promise.all([
@@ -9196,6 +9221,7 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
             and(
               eq(agentWakeupRequests.companyId, companyId),
               eq(agentWakeupRequests.agentId, managerId),
+              not(eq(agentWakeupRequests.status, "completed")),
             ),
           ),
         db
@@ -9221,10 +9247,10 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
       previousOwnerAgentId: agentId,
       returnOwnerAgentId: agentId,
       maxAttempts: null,
-      resolutionNote: "unchanged_source_state_exhausted",
+      resolutionNote: "manager_repair_without_next_actor",
       wakePolicy: expect.objectContaining({
         type: "board_escalation",
-        reason: "unchanged_source_state_exhausted",
+        reason: "manager_repair_without_next_actor",
         preservesSourceAssignee: true,
       }),
       evidence: expect.objectContaining({
@@ -9236,7 +9262,7 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     const notices = await selectRecoveryCommentsForIssue(issueId);
     expect(notices.some(comment => comment.metadata?.recovery?.kind === "disposition_repair_escalated")).toBe(true);
     const snapshot = notices.find(comment => comment.metadata?.recovery?.kind === "disposition_repair_escalated")!.metadata!.recovery;
-    expect(snapshot).toEqual({ kind: "disposition_repair_escalated", actionId: action!.id, assigneeAgentId: agentId, attemptCount: 5, maxAttempts: 5, reason: "unchanged_source_state_exhausted" });
+    expect(snapshot).toEqual({ kind: "disposition_repair_escalated", actionId: action!.id, assigneeAgentId: agentId, attemptCount: 5, maxAttempts: 5, reason: "manager_repair_without_next_actor" });
     expect(substituteWakes).toHaveLength(0);
     expect(sourceAttemptSix).toHaveLength(0);
   });
