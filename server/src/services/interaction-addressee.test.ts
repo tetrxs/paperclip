@@ -53,9 +53,20 @@ describe("resolveInteractionAddressee", () => {
       .toEqual({ kind: "agent", agentId: manager, source: "manager" });
   });
 
+  it("never picks the agent that creates the card", () => {
+    expect(resolveInteractionAddressee(facts({ creatorAgentId: reviewer, reviewer: { agentId: reviewer }, assigneeReportsTo: manager })))
+      .toEqual({ kind: "agent", agentId: manager, source: "manager" });
+  });
+
   it("asks the responsible person first for a question to the user", () => {
     expect(resolveInteractionAddressee(facts({ kind: "ask_user_questions", reviewer: { agentId: reviewer }, responsibleUserId: "user-1" })))
       .toEqual({ kind: "user", userId: "user-1", source: "responsible_user" });
+  });
+
+  it("sends a card that only a person may answer to a person, never to an agent", () => {
+    expect(resolveInteractionAddressee(facts({ humanOnly: true, reviewer: { agentId: reviewer }, assigneeReportsTo: manager, responsibleUserId: "user-1" })))
+      .toEqual({ kind: "user", userId: "user-1", source: "responsible_user" });
+    expect(resolveInteractionAddressee(facts({ humanOnly: true, reviewer: { agentId: reviewer } }))).toEqual({ kind: "none" });
   });
 
   it("returns none when nobody other than the assignee exists", () => {

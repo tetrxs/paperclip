@@ -4,6 +4,10 @@
 export type InteractionAddresseeFacts = {
   kind: string;
   creatorIsAgent: boolean;
+  /** The creating agent; never chosen as addressee. */
+  creatorAgentId?: string | null;
+  /** Tool actions, secret proposals and quality reviews may be answered only by a person. */
+  humanOnly?: boolean;
   assigneeAgentId: string | null;
   addresseeAgentId: string | null;
   addresseeUserId: string | null;
@@ -31,7 +35,14 @@ export function resolveInteractionAddressee(facts: InteractionAddresseeFacts): I
   if (!facts.creatorIsAgent) return { kind: "unchanged" };
   if (facts.addresseeUserId) return { kind: "user", userId: facts.addresseeUserId, source: "given" };
   const notAssignee = (agentId: string | null | undefined): agentId is string =>
-    Boolean(agentId) && agentId !== facts.assigneeAgentId;
+    Boolean(agentId) && agentId !== facts.assigneeAgentId && agentId !== facts.creatorAgentId;
+  if (facts.humanOnly) {
+    return facts.responsibleUserId
+      ? { kind: "user", userId: facts.responsibleUserId, source: "responsible_user" }
+      : facts.reviewer?.userId
+        ? { kind: "user", userId: facts.reviewer.userId, source: "reviewer" }
+        : { kind: "none" };
+  }
   if (notAssignee(facts.addresseeAgentId)) return { kind: "agent", agentId: facts.addresseeAgentId, source: "given" };
 
   const candidates: InteractionAddressee[] = [];
