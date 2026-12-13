@@ -119,7 +119,7 @@ export interface HeartbeatRunCompletionDependencies extends Pick<RunState,
   Pick<HeartbeatRetryDependencies, "finalizeAgentStatus">,
   Pick<ReturnType<typeof createHeartbeatQueue>, "enqueueWakeup"> {
   issuesSvc: Pick<ReturnType<typeof issueService>, "addComment">;
-  recovery: Pick<ReturnType<typeof recoveryService>, "reconcileLegacyContinuation" | "reconcileResolvedDependencyWakeBackstop">;
+  recovery: Pick<ReturnType<typeof recoveryService>, "reconcileLegacyContinuation" | "reconcileNextActorRepair" | "reconcileResolvedDependencyWakeBackstop">;
   getCurrentUserRedactionOptions: () => Promise<CurrentUserRedactionOptions>;
   budgetHooks: BudgetServiceHooks;
   runLogStore: Pick<ReturnType<typeof getRunLogStore>, "finalize">;
@@ -1128,6 +1128,9 @@ export function createHeartbeatRunCompletion(db: Db, dependencies: HeartbeatRunC
       });
       if (!conversationSettled) {
         await handleIssueReviewPathDisposition(livenessRun);
+        // A manager's repair run (flow-through step 04) either left the task
+        // with a next actor or hands it to the board, whatever its runtime.
+        await recovery.reconcileNextActorRepair(livenessRun.id);
         if (livenessRun.runtimeMode !== "native") {
           await recovery.reconcileLegacyContinuation(livenessRun.id);
         } else {
