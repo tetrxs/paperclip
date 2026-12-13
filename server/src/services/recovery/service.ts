@@ -3967,8 +3967,10 @@ export function recoveryService(
     terminalReason: string;
     legacyEpisode?: LegacyDispositionEpisode;
     missingReason?: MissingNextActorReason | null;
-    askedManagerAgentId?: string | null;
+    askedManagerName?: string | null;
+    maxAttempts?: number;
   }) {
+    const maxAttempts = input.maxAttempts ?? input.legacyEpisode?.maxAttempts ?? DISPOSITION_REPAIR_MAX_ATTEMPTS;
     const action = await ensureDispositionRepairAction({
       issue: input.issue,
       latestRun: input.latestRun,
@@ -4026,10 +4028,11 @@ export function recoveryService(
       [
         "Paperclip exhausted the bounded original-owner disposition repair without a durable source-state change.",
         "",
-        `- Attempts: ${input.attemptCount}/${input.legacyEpisode?.maxAttempts ?? DISPOSITION_REPAIR_MAX_ATTEMPTS}`,
+        `- Attempts: ${input.attemptCount}/${maxAttempts}`,
         `- Terminal reason: \`${input.terminalReason}\``,
         ...(input.missingReason ? [`- Missing next actor: ${describeMissingNextActor(input.missingReason)}`] : []),
-        ...(input.askedManagerAgentId ? [`- Manager asked first: [manager](agent://${input.askedManagerAgentId})`] : []),
+        // A plain name: an agent link here would wake the manager once more.
+        ...(input.askedManagerName ? [`- Manager asked first: ${input.askedManagerName}, without a next actor as result.`] : []),
         "- Recovery owner: board",
         "- Source ownership: unchanged; reassignment requires an explicit decision or a policy-defined serious failure.",
         "",
@@ -4053,7 +4056,7 @@ export function recoveryService(
             kind: "disposition_repair_escalated",
             actionId: action.id,
             attemptCount: input.attemptCount,
-            maxAttempts: input.legacyEpisode?.maxAttempts ?? DISPOSITION_REPAIR_MAX_ATTEMPTS,
+            maxAttempts: maxAttempts,
             reason: input.terminalReason,
             assigneeAgentId: input.issue.assigneeAgentId,
           },
@@ -4076,7 +4079,7 @@ export function recoveryService(
         previousStatus: input.issue.status,
         sourceStateFingerprint: input.fingerprint,
         attemptCount: input.attemptCount,
-        maxAttempts: input.legacyEpisode?.maxAttempts ?? DISPOSITION_REPAIR_MAX_ATTEMPTS,
+        maxAttempts: maxAttempts,
         terminalReason: input.terminalReason,
         recoveryActionId: action.id,
         recoveryOwnerAgentId: null,
@@ -4336,7 +4339,8 @@ export function recoveryService(
       attemptCount: active.attemptCount,
       terminalReason: "manager_repair_without_next_actor",
       missingReason: state.missingNextActorReason,
-      askedManagerAgentId: run.agentId,
+      askedManagerName: (await getAgent(run.agentId))?.name ?? "the manager",
+      maxAttempts: active.attemptCount,
     });
     if (escalated) {
       await logNextActorMissing({ issue, latestRun, reason: state.missingNextActorReason, repairBy: "board", repairAgentId: null });

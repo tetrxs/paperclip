@@ -3225,6 +3225,29 @@ describe("renderPaperclipWakePrompt", () => {
     expect(prompt).toMatch(/block this issue/i);
   });
 
+  it("hands a manager the mandate to give a stuck task a next actor", () => {
+    const payload = {
+      reason: "source_scoped_recovery_action",
+      issue: { id: "issue-1", identifier: "CHA-9", title: "Close the weekly plan", status: "in_progress", priority: "medium" },
+      nextActorRepair: {
+        role: "manager",
+        reason: "run_ended_without_next_step",
+        explanation: "The last run ended while the task was still open, and nobody is set to act next.",
+        assigneeAgentId: "agent-assignee",
+        sourceRunId: "run-1",
+        instruction: "Give it exactly one next actor now.",
+      },
+    };
+    expect(JSON.parse(stringifyPaperclipWakePayload(payload) ?? "{}")).toMatchObject({
+      nextActorRepair: { role: "manager", reason: "run_ended_without_next_step" },
+    });
+    const prompt = renderPaperclipWakePrompt(payload);
+    expect(prompt).toContain("## Task without next actor");
+    expect(prompt).toContain("nobody is set to act next");
+    expect(prompt).toContain("Give it exactly one next actor now.");
+    expect(prompt).toContain("agent://agent-assignee");
+  });
+
   it("includes continuation and child issue summaries in structured wake context", () => {
     const payload = {
       reason: "issue_children_completed",

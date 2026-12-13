@@ -429,7 +429,7 @@ async function main() {
   }
   // Flow-through step 04: Paperclip asks the assignee's manager to give a stuck task a next actor.
   // `"onRepair": {"Lena": [steps]}` runs when the wake carries a nextActorRepair mandate.
-  if (taskId && /"nextActorRepair":\{/.test(prompt)) {
+  if (taskId && /^## Task without next actor$/m.test(prompt)) {
     const target = (await call("GET", `/issues/${taskId}`)).json;
     const steps = parseSpec(target?.description)?.onRepair?.[myName];
     if (!steps) {

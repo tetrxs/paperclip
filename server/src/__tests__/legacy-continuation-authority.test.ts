@@ -402,6 +402,9 @@ describe("legacy continuation persisted authority", () => {
       expect((await db.select().from(issues).where(eq(issues.id, f.issueId)))[0]).toMatchObject({ status: "blocked", assigneeAgentId: f.agentId });
       const comments = await db.select().from(issueComments).where(eq(issueComments.issueId, f.issueId));
       expect(comments.map(c => c.body).join("\n")).toContain("Missing next actor:");
+      expect(comments.map(c => c.body).join("\n")).toContain("Manager asked first: Manager");
+      // A link would mention the manager and wake it once more.
+      expect(comments.map(c => c.body).join("\n")).not.toContain("agent://");
       expect((await activities(f, "issue.next_actor_missing")).map(a => (a.details as { repairBy: string }).repairBy).sort())
         .toEqual(["assignee", "board", "manager"]);
     });
