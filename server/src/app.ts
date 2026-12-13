@@ -1690,15 +1690,19 @@ function createMentionWakeListener(db: Db, workerManager: PluginWorkerManager) {
   const heartbeat = heartbeatService(db, { pluginWorkerManager: workerManager });
   const issues = mentionIssueService(db);
   const mentionWake = createMentionWake(db, {
-    async wakeAgent({ agentId, prompt, authorAgentId }) {
+    async wakeAgent({ agentId, issueId, prompt, authorAgentId, deliveryIds }) {
       const run = await heartbeat.wakeup(agentId, {
         source: "automation",
         triggerDetail: "system",
         // Not "issue_comment_mentioned": upstream drops that legacy reason on purpose.
         reason: "mention",
-        payload: { prompt },
+        payload: { prompt, ...(issueId ? { issueId } : {}), mentionDeliveryIds: deliveryIds },
         allowRunCoalescing: false,
         contextSnapshot: {
+          // Bound to the issue, so the run counts as work on it. Run dispatch lets the
+          // mentioned agent run there because a delivery row names it (mention_deliveries).
+          ...(issueId ? { issueId, taskId: issueId } : {}),
+          mentionDeliveryIds: deliveryIds,
           wakeReason: "mention",
           paperclipAgentMessage: { text: prompt, source: "issue_comment_mention" },
         },
@@ -1722,8 +1726,11 @@ function createMentionWakeListener(db: Db, workerManager: PluginWorkerManager) {
     },
   });
   return (event: { eventType: string; companyId?: string | null; entityId?: string | null; actorType?: string | null; actorId?: string | null; payload?: unknown }) => {
-    if (event.eventType !== "issue.comment.created") return;
     const payload = (event.payload && typeof event.payload === "object" ? event.payload : {}) as Record<string, unknown>;
+    if (event.eventType === "agent.run.finished" || event.eventType === "agent.run.failed" || event.eventType === "agent.run.cancelled") {
+      return mentionWake.onRunEnded({ runId: typeof payload.runId === "string" ? payload.runId : event.entityId });
+    }
+    if (event.eventType !== "issue.comment.created") return;
     const details = (payload.details && typeof payload.details === "object" ? payload.details : {}) as Record<string, unknown>;
     const commentId = payload.commentId ?? details.commentId;
     return mentionWake.onCommentCreated({

@@ -30,6 +30,7 @@ import {
   issueRecoveryActions,
   issueComments,
   issueThreadInteractions,
+  mentionDeliveries,
   issueTreeHolds,
   issues,
   nativeRunFinalizations,
@@ -728,6 +729,28 @@ export function createPostgresRunDispatchAdapter(
             .then((rows) => Boolean(rows[0]))
         : false;
 
+    // An agent mentioned on someone else's task may run there to answer. The
+    // delivery row ties the run's agent, company and issue together.
+    const mentionDeliveryIds = Array.isArray(context.mentionDeliveryIds)
+      ? context.mentionDeliveryIds.filter((id): id is string => typeof id === "string" && isUuidLike(id))
+      : [];
+    const isMentionDeliveryWake =
+      issue && wakeReason === "mention" && mentionDeliveryIds.length > 0
+        ? await dbOrTx
+            .select({ id: mentionDeliveries.id })
+            .from(mentionDeliveries)
+            .where(
+              and(
+                inArray(mentionDeliveries.id, mentionDeliveryIds),
+                eq(mentionDeliveries.companyId, input.companyId),
+                eq(mentionDeliveries.issueId, issue.id),
+                eq(mentionDeliveries.agentId, input.agentId),
+              ),
+            )
+            .limit(1)
+            .then((rows) => Boolean(rows[0]))
+        : false;
+
     const retryReasonKind = classifyRetryReasonKind(retryReason);
     // Dependency edges can change after scheduled promotion without changing
     // the displayed status. Read them again under the queued/final issue lock.
@@ -774,6 +797,7 @@ export function createPostgresRunDispatchAdapter(
         || context.source === "connection_tools.refreshed",
       isInteractionWake,
       isAddressedPendingInteractionWake,
+      isMentionDeliveryWake,
       isAuthorizedSourceScopedRecovery,
       isNonAssigneeWorkspaceBusyRetry: isNonAssigneeWorkspaceBusyRetry(retryReason, context),
       resumeIntent,
