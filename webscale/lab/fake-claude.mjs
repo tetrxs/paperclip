@@ -36,6 +36,10 @@
 //   {"ifNoApproval": [steps]}
 //   {"reportAction": {"outcome": "done"|"failed", "message": "...", "metadata": {...}}}   answers a result action (see onAction)
 //   {"fail": "message"}   ends the run with exit code 1, so Paperclip records a failed run
+//   {"ifCommentContains": "text", "then": [steps]}   runs once a comment by someone else contains the text
+//   {"status": "blocked", "unblock": "...", "unblockOwner": "AgentName" | "board", "onReject": [steps]}
+//       names another owner; onReject runs when Paperclip refuses the status change (flow-through step 02)
+//   {"blockedBy": ["LAB-12"]} on a status step sets blockedByIssueIds (identifiers or ids)
 //   any step with "repeat": true runs again on every wake instead of once per session
 // Result actions (M5): `lab: {"Emil": [...], "onAction": {"Emil": {"merge": [steps]}}}` runs the
 // steps when Paperclip wakes the agent with a "[work-product-action]" prompt, instead of the task steps.
@@ -190,6 +194,12 @@ async function commentsFrom(issue, name) {
   return list.filter((c) => id && c.authorAgentId === id);
 }
 
+async function commentsContaining(issue, needle) {
+  const res = await call("GET", `/issues/${issue.id}/comments`);
+  const list = Array.isArray(res.json) ? res.json : res.json?.items ?? res.json?.comments ?? [];
+  return list.filter((c) => c.authorAgentId !== agentId && String(c.body ?? "").includes(needle));
+}
+
 async function interactionsOf(issue) {
   const res = await call("GET", `/issues/${issue.id}/interactions`);
   return Array.isArray(res.json) ? res.json : res.json?.items ?? [];
@@ -297,11 +307,19 @@ async function runSteps(steps, issue, scope = "main") {
         comment: step.comment ?? `Handing over to ${step.handoff}.`,
       });
     } else if (step.status) {
-      await apiTool("PATCH", `/issues/${issue.id}`, {
+      const owner = !step.unblockOwner ? { agentId }
+        : step.unblockOwner === "board" ? "board"
+        : { agentId: await agentIdByName(step.unblockOwner) };
+      const blockedByIssueIds = step.blockedBy
+        ? await Promise.all(step.blockedBy.map(async (ref) => (await call("GET", `/issues/${ref}`)).json?.id ?? ref))
+        : undefined;
+      const res = await apiTool("PATCH", `/issues/${issue.id}`, {
         status: step.status,
         ...(step.comment ? { comment: step.comment } : {}),
-        ...(step.unblock ? { unblockDescriptor: { owner: { agentId }, action: step.unblock } } : {}),
+        ...(step.unblock ? { unblockDescriptor: { owner, action: step.unblock } } : {}),
+        ...(blockedByIssueIds ? { blockedByIssueIds } : {}),
       });
+      if (!res.ok && step.onReject) await runSteps(step.onReject, issue, `${scope}:reject${index}`);
     }
     if (step.reportAction && actionContext) await reportAction(step.reportAction);
     if (step.ifNoChildren && (await children(issue)).length === 0) await runSteps(step.ifNoChildren, issue, `${scope}:nokids${index}`);
@@ -318,6 +336,7 @@ async function runSteps(steps, issue, scope = "main") {
       const questionId = open?.payload?.questions?.[0]?.id;
       if (open && questionId) await apiTool("POST", `/issues/${issue.id}/interactions/${open.id}/respond`, { answers: [{ questionId, optionIds: [step.answer] }] });
     }
+    if (step.ifCommentContains && (await commentsContaining(issue, step.ifCommentContains)).length > 0) await runSteps(step.then ?? [], issue, `${scope}:has${index}`);
     if (step.ifNoApproval && (await linkedApprovals(issue)).length === 0) await runSteps(step.ifNoApproval, issue, `${scope}:noappr${index}`);
     if (step.ifApproved && (await linkedApprovals(issue)).some((a) => a.status === "approved")) await runSteps(step.ifApproved, issue, `${scope}:appr${index}`);
     // A step that only holds conditions stays open: its condition may hold on a
@@ -397,7 +416,7 @@ async function main() {
     return finish(false);
   }
   const mentionMatch = /^\[mention\] issue=(\S+)/m.exec(prompt);
-  if (mentionMatch && !taskId) {
+  if (mentionMatch) {
     const target = (await call("GET", `/issues/${mentionMatch[1]}`)).json;
     const steps = parseSpec(target?.description)?.onMention?.[myName];
     if (!steps) {
