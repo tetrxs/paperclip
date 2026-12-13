@@ -427,6 +427,11 @@ async function main() {
     await runSteps(steps, target, "mention");
     return finish(false);
   }
+  // A waiting agent told that its blocker is stuck keeps waiting instead of spending its task steps.
+  if (taskId && /^## Stalled dependency$/m.test(prompt)) {
+    text("My blocker is stuck; I keep waiting for it.");
+    return finish(false);
+  }
   // Flow-through step 04: Paperclip asks the assignee's manager to give a stuck task a next actor.
   // `"onRepair": {"Lena": [steps]}` runs when the wake carries a nextActorRepair mandate.
   if (taskId && /^## Task without next actor$/m.test(prompt)) {

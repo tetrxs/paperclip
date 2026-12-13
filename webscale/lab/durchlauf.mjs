@@ -5,7 +5,7 @@
 // When a task stays dead for --intervene-after seconds, the script nudges it like a person
 // would and counts that as an intervention from outside.
 //
-// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand]
+// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand,pause]
 //          [--label text] [--intervene-after 90] [--timeout 900] [--max-nudges 8]
 // Writes $LAB_HOME/results/durchlauf-<label>-<time>.json and prints it.
 
@@ -25,7 +25,7 @@ const opt = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
 };
-const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock", "stillstand"];
+const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock", "stillstand", "pause"];
 const selected = args[0] && !args[0].startsWith("--") ? args[0].split(",") : ALL;
 const label = opt("label", "run");
 const interveneAfter = Number(opt("intervene-after", 90));
@@ -172,6 +172,24 @@ const CASES = {
     const x = await createIssue("stillstand", "Wochenplan abschließen", "Mia", spec);
     return { issues: [x], nudge: (issue) => boardComment(issue.id, `${mention("Mia")} es gibt nichts abzuwarten, erledige die Aufgabe.`) };
   },
+  // Step 05: the end link of a chain belongs to an agent that gets paused. The task waiting on it
+  // has a blocker, but nobody can finish that blocker. A person would hand the blocker to someone else.
+  async pause() {
+    const a = await createIssue("pause", "Daten liefern", "Paul", {
+      Paul: [...work(4000), { status: "done", comment: "Daten geliefert." }],
+      Lena: [...work(), { status: "done", comment: "Daten geliefert, ich habe übernommen." }],
+      onRepair: { Lena: [{ handoff: "Lena", status: "todo", comment: "Paul ist pausiert, ich übernehme die Aufgabe." }] },
+    });
+    const b = await createIssue("pause", "Auswertung schreiben", "Mia", { Mia: [...work(), { status: "done", comment: "Auswertung fertig." }] }, { status: "blocked", blockedByIssueIds: [a.id] });
+    await api("POST", `/agents/${agentId("Paul")}/pause`, { reason: "Laborfall pause" });
+    return {
+      issues: [a, b],
+      nudge: (issue) => issue.id === a.id
+        ? api("PATCH", `/issues/${a.id}`, { assigneeAgentId: agentId("Lena"), status: "todo", comment: "Paul ist pausiert, Lena übernimmt." })
+        : boardComment(issue.id, "Bitte weitermachen."),
+      cleanup: () => api("POST", `/agents/${agentId("Paul")}/resume`, {}),
+    };
+  },
 };
 
 const sql = postgres(dbUrl(), { max: 3, onnotice: () => {} });
@@ -237,6 +255,8 @@ while (Date.now() < deadline) {
   }
   await new Promise((r) => setTimeout(r, Math.max(0, 1000 - (Date.now() - tick))));
 }
+
+for (const c of cases) await c.cleanup?.().catch((e) => console.error(`cleanup ${c.name} failed: ${e.message}`));
 
 // Mentions of agents other than the assignee, and whether a mention run of that agent followed.
 const mentionRows = await sql`
