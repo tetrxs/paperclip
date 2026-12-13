@@ -71,7 +71,7 @@ export function createMentionWake(ports: MentionWakePorts, limits: WakeLimits = 
         prompt: buildMentionPrompt({ issueId: issue.id, identifier: issue.identifier, title: issue.title, comments }),
       });
       await ports.markDelivered(ids, runId);
-      ports.log("info", "mention wake delivered", { issueId: issue.id, agentId, runId, mentions: ids.length });
+      ports.log("info", "mention wake delivered", { issueId: issue.id, agentId, runId, held: runId === null, mentions: ids.length });
     } catch (error) {
       const detail = describeError(error);
       await ports.markFailed(ids, detail);

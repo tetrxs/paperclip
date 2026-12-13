@@ -13,7 +13,8 @@ export { MENTION_PROMPT_HEADER_PREFIX } from "./domain/prompt.js";
 export interface MentionWakeHost {
   /**
    * Starts a run for the agent with the prompt and without run coalescing,
-   * bound to the issue when `issueId` is set; returns the run id or null when skipped.
+   * bound to the issue when `issueId` is set; returns the run id, or null when
+   * Paperclip did not start a run now (held behind the issue's run, or skipped).
    */
   wakeAgent(input: {
     agentId: string;
@@ -29,9 +30,14 @@ export interface MentionWakeHost {
   log(level: "info" | "warn", message: string, fields: Record<string, unknown>): void;
 }
 
+type MentionWakeStoreExtras = {
+  /** True when Paperclip holds a wake for the delivery until the current run on its issue ends. */
+  isWakeHeld(agentId: string, deliveryId: string): Promise<boolean>;
+};
+
 export type MentionWakeDeps = {
   /** Overrides the Postgres store; a test passes fakes. */
-  store?: Omit<MentionWakePorts, "mentionDenied" | "wakeAgent" | "writeNotice" | "log">;
+  store?: Omit<MentionWakePorts, "mentionDenied" | "wakeAgent" | "writeNotice" | "log"> & MentionWakeStoreExtras;
   limits?: WakeLimits;
 };
 
@@ -47,8 +53,10 @@ export function createMentionWake(db: Db, host: MentionWakeHost, deps: MentionWa
     mentionDenied: host.mentionDenied,
     async wakeAgent(input) {
       const runId = await host.wakeAgent(input);
-      if (!runId) throw new Error("Agent wakeup was skipped by heartbeat policy");
-      return runId;
+      if (runId) return runId;
+      // Held: Paperclip starts the run when the current run on the issue ends.
+      if (input.deliveryIds[0] && await store.isWakeHeld(input.agentId, input.deliveryIds[0])) return null;
+      throw new Error("Agent wakeup was skipped by heartbeat policy");
     },
     writeNotice: host.writeNotice,
     log: host.log,

@@ -26,6 +26,7 @@ let notices: string[];
 let logs: Array<{ level: string; message: string }>;
 let denied: Set<string>;
 let failNextWake: boolean;
+let holdNextWake: boolean;
 let seq: number;
 let wake: ReturnType<typeof createMentionWake>;
 
@@ -68,6 +69,10 @@ function ports(): MentionWakePorts {
         failNextWake = false;
         throw new Error("busy");
       }
+      if (holdNextWake) {
+        holdNextWake = false;
+        return null;
+      }
       const runId = `run-${wakes.length}`;
       runOwner.set(runId, input.agentId);
       runningRuns.add(runId);
@@ -109,6 +114,7 @@ beforeEach(() => {
   logs = [];
   denied = new Set();
   failNextWake = false;
+  holdNextWake = false;
   seq = 0;
   wake = createMentionWake(ports());
 });
@@ -121,6 +127,13 @@ describe("mention wake on a new comment", () => {
     expect(wakes[0].prompt).toContain('Emil mentioned you in WEB-7 "Build the plugin"');
     expect(wakes[0].issueId).toBe(issueId);
     expect(rows[0]).toMatchObject({ agentId: ids.sven, status: "delivered", runId: "run-1" });
+  });
+
+  it("counts a wake that Paperclip holds behind the current issue run as delivered", async () => {
+    holdNextWake = true;
+    await post("@Sven please take a look", { agentId: ids.emil });
+    expect(rows[0]).toMatchObject({ agentId: ids.sven, status: "delivered", runId: null });
+    expect(notices).toEqual([]);
   });
 
   it("does not bind the run to a closed issue", async () => {

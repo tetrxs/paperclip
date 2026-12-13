@@ -49,17 +49,22 @@ export interface MentionWakePorts {
   listAgents(companyId: string): Promise<MentionAgent[]>;
   /** Null when the company's agent interaction settings forbid the mention. */
   mentionDenied(input: { companyId: string; issueId: string; authorAgentId: string | null; targetAgentId: string }): Promise<string | null>;
-  /** Agents with a queued or running mention run on the issue. */
+  /** Agents with a queued or running mention run on the issue, or a mention wake Paperclip still holds for it. */
   listBusyAgents(issueId: string): Promise<Set<string>>;
   /** Delivery rows of the issue after the last comment by a person, newest first. */
   listExchangeRows(issueId: string): Promise<ExchangeRow[]>;
   recordDeliveries(rows: NewMentionDelivery[]): Promise<string[]>;
-  markDelivered(ids: string[], runId: string): Promise<void>;
+  /** `runId` is null while Paperclip holds the wake until the current run on the issue ends. */
+  markDelivered(ids: string[], runId: string | null): Promise<void>;
   markFailed(ids: string[], detail: string): Promise<void>;
   listDeferred(issueId: string, agentId: string): Promise<DeferredMention[]>;
   /** The issue and agent a mention run was started for, by its run id. */
   findDeliveryByRun(runId: string): Promise<{ companyId: string; issueId: string; agentId: string } | null>;
-  /** Starts a run for the agent bound to the issue (no checkout); returns the run id. */
+  /**
+   * Hands the wake to Paperclip: a run for the agent bound to the issue (no checkout).
+   * Returns the run id, or null when Paperclip holds the wake until the current run on
+   * the issue ends; that run carries the delivery ids. Throws when the wake was refused.
+   */
   wakeAgent(input: {
     agentId: string;
     companyId: string;
@@ -67,7 +72,7 @@ export interface MentionWakePorts {
     prompt: string;
     authorAgentId: string | null;
     deliveryIds: string[];
-  }): Promise<string>;
+  }): Promise<string | null>;
   writeNotice(input: { issueId: string; body: string }): Promise<void>;
   log(level: "info" | "warn", message: string, fields: Record<string, unknown>): void;
 }
