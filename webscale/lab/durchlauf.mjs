@@ -231,6 +231,9 @@ const mentionRows = await sql`
   select c.id, c.issue_id, c.created_at, c.body, i.assignee_agent_id, c.author_agent_id
   from issue_comments c join issues i on i.id = c.issue_id
   where c.issue_id = any(${allIds}) and c.body like '%agent://%'`;
+// Delivered means: a mention_deliveries row (flow-through step 01) says so, or, without that table,
+// a mention run of the target on this issue started within two minutes of the comment.
+const [{ has_deliveries: hasDeliveries }] = await sql`select to_regclass('public.mention_deliveries') is not null as has_deliveries`;
 let mentions = 0;
 let lostMentions = 0;
 for (const m of mentionRows) {
@@ -238,12 +241,15 @@ for (const m of mentionRows) {
     const target = match[1];
     if (target === m.assignee_agent_id || target === m.author_agent_id) continue;
     mentions += 1;
-    const [hit] = await sql`
-      select 1 from heartbeat_runs r
-      where r.agent_id = ${target} and r.created_at >= ${m.created_at}
-        and (r.issue_id = ${m.issue_id} or r.context_snapshot->>'issueId' = ${m.issue_id}
-             or r.context_snapshot->'paperclipAgentMessage'->>'text' like ${"%" + m.issue_id + "%"})
-      limit 1`;
+    const [hit] = hasDeliveries
+      ? await sql`select 1 from mention_deliveries d where d.comment_id = ${m.id} and d.agent_id = ${target} and d.status = 'delivered' limit 1`
+      : await sql`
+        select 1 from heartbeat_runs r
+        where r.agent_id = ${target} and r.created_at >= ${m.created_at}
+          and r.created_at <= ${m.created_at}::timestamptz + interval '120 seconds'
+          and (r.issue_id = ${m.issue_id} or r.context_snapshot->>'issueId' = ${m.issue_id}
+               or r.context_snapshot->'paperclipAgentMessage'->>'text' like ${"%" + m.issue_id + "%"})
+        limit 1`;
     if (!hit) lostMentions += 1;
   }
 }
