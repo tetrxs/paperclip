@@ -11,7 +11,7 @@ Auftrag: jede offene Aufgabe hat genau einen nächsten Handelnden, den Paperclip
 
 | 02 blocked nur mit anderem Zuständigen | `feat/blocked-needs-other-owner` (auf 01 gestapelt) | tetrxs/paperclip#3 (Entwurf) | Totzeit 4,5 min, 3 Eingriffe, 0 Selbstblockaden |
 | 03 Fragekarte nur mit Adressat | `feat/card-addressee` (auf 02 gestapelt) | tetrxs/paperclip#4 (Entwurf) | Totzeit 3,0 min, 2 Eingriffe |
-| 04 Zuständigkeit am Laufende | `feat/next-actor-at-run-end` (auf 03 gestapelt) | siehe PR-Liste | Fall `stillstand` von 91 s Totzeit und 1 Eingriff auf 0 und 0, erledigt nach 9 s statt 162 bis 184 s |
+| 04 Zuständigkeit am Laufende | `feat/next-actor-at-run-end` (auf 03 gestapelt) | tetrxs/paperclip#5 (Entwurf) | Fall `stillstand` von 91 s Totzeit und 1 Eingriff auf 0 und 0, erledigt nach 9 s statt 162 bis 184 s |
 
 Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`.
 
