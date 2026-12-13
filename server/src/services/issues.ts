@@ -5254,8 +5254,9 @@ async function listIssueReviewAttentionMap(
         path.kind === "interaction" && path.ref
           ? (interactionAudienceById.get(path.ref) ?? null)
           : null;
-      const candidateAgentId =
-        interactionAudience?.addresseeAgentId ?? issue.assigneeAgentId;
+      // The assignee is not the responder of its own card: a card without
+      // an agent addressee is answered by a person (flow-through step 03).
+      const candidateAgentId = interactionAudience?.addresseeAgentId ?? null;
       const interactionResponderAgentId =
         interactionAudience &&
         candidateAgentId &&

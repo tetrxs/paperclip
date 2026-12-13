@@ -237,8 +237,10 @@ describeEmbeddedPostgres("issue review attention", () => {
         paths: expect.arrayContaining([expect.objectContaining({ kind })]),
       });
     }
+    // A card without an agent addressee is answered by a person, never by
+    // the assignee itself (webscale flow-through step 03).
     expect(byId.get(interactionIssueId)?.paths).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: "interaction", responder: "Review Agent" }),
+      expect.objectContaining({ kind: "interaction", responder: "Board" }),
     ]));
     expect(byId.get(humanOnlyInteractionIssueId)?.paths).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: "interaction", responder: "Board" }),
