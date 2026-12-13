@@ -1839,34 +1839,55 @@ describe("agent issue mutation checkout ownership", () => {
     });
   });
 
+  // The generic stub answers every select with a row, which reads as a pending approval.
+  const dbWithoutPendingApproval = () =>
+    createRunContextDb({}, ownerAgentId, ownerRunId, [], false, { userId: "no-pending-approval" });
+
   it.each([
-    ["board", "board"],
+    ["the board", "board"],
     ["a company user", { userId: "board-user" }],
-  ])("rejects an agent naming %s as unblock owner", async (_label, unblockOwner) => {
+  ])("lets an agent name %s as unblock owner", async (_label, unblockOwner) => {
     mockIssueService.getById.mockResolvedValue(makeIssue({ status: "in_progress" }));
+    mockIssueService.update.mockImplementation(async (_id: string, patch: Record<string, unknown>) => ({
+      ...makeIssue({ status: "in_progress" }),
+      ...patch,
+    }));
 
     const res = await request(await createApp(ownerActor())).patch(`/api/issues/${issueId}`).send({
       status: "blocked",
       unblockDescriptor: { owner: unblockOwner, action: "Review the blocker" },
     });
 
-    expect(res.status, JSON.stringify(res.body)).toBe(403);
-    expect(res.body.error).toBe("Agents may only name themselves as an unblock owner");
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(mockIssueService.update).toHaveBeenCalledWith(
+      issueId,
+      expect.objectContaining({ status: "blocked", unblockDescriptor: { owner: unblockOwner, action: "Review the blocker" } }),
+    );
+  });
+
+  it("rejects an agent that blocks its own task with itself as unblock owner", async () => {
+    mockIssueService.getById.mockResolvedValue(makeIssue({ status: "in_progress" }));
+
+    const res = await request(await createApp(ownerActor(), dbWithoutPendingApproval())).patch(`/api/issues/${issueId}`).send({
+      status: "blocked",
+      unblockDescriptor: { owner: { agentId: ownerAgentId }, action: "Wait for the run" },
+    });
+
+    expect(res.status, JSON.stringify(res.body)).toBe(422);
+    expect(res.body.code).toBe("blocked_owner_is_self");
+    expect(res.body.error).toContain("blockedByIssueIds");
     expect(mockIssueService.update).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["board", "board"],
-    ["a company user", { userId: "board-user" }],
-  ])("rejects an agent changing an already-blocked issue owner to %s", async (_label, unblockOwner) => {
+  it("rejects an agent that renames the owner of its blocked task to itself", async () => {
     mockIssueService.getById.mockResolvedValue(makeIssue({ status: "blocked" }));
 
-    const res = await request(await createApp(ownerActor())).patch(`/api/issues/${issueId}`).send({
-      unblockDescriptor: { owner: unblockOwner, action: "Review the blocker" },
+    const res = await request(await createApp(ownerActor(), dbWithoutPendingApproval())).patch(`/api/issues/${issueId}`).send({
+      unblockDescriptor: { owner: { agentId: ownerAgentId }, action: "Wait for the run" },
     });
 
-    expect(res.status, JSON.stringify(res.body)).toBe(403);
-    expect(res.body.error).toBe("Agents may only name themselves as an unblock owner");
+    expect(res.status, JSON.stringify(res.body)).toBe(422);
+    expect(res.body.code).toBe("blocked_owner_is_self");
     expect(mockIssueService.update).not.toHaveBeenCalled();
   });
 

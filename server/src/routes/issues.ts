@@ -436,6 +436,7 @@ import {
 import { externalObjectService } from "../services/external-objects.js";
 import { getExternalChannelBindingSummary } from "../services/chat-channel-binding.js";
 import { deliverAgentUnblockNotification } from "../services/routable-blocked.js";
+import { checkBlockedNextActor } from "../services/blocked-transition.js";
 import {
   assertIssueReviewVerdictActorAllowed,
   isIssueReviewVerdictInteraction,
@@ -15960,14 +15961,6 @@ export function issueRoutes(
       const descriptor = updateFields.unblockDescriptor ?? null;
       if (descriptor && typeof descriptor === "object") {
         const owner = descriptor.owner;
-        if (
-          req.actor.type === "agent" &&
-          (owner === "board" || "userId" in owner)
-        ) {
-          throw forbidden(
-            "Agents may only name themselves as an unblock owner",
-          );
-        }
         if (owner !== "board" && "agentId" in owner) {
           const target = await db
             .select({ id: agents.id })
@@ -15984,14 +15977,6 @@ export function issueRoutes(
             throw unprocessable(
               "Unblock owner agent must belong to the issue company",
             );
-          if (
-            req.actor.type === "agent" &&
-            req.actor.agentId !== owner.agentId
-          ) {
-            throw forbidden(
-              "Agents may only name themselves as an unblock owner",
-            );
-          }
         } else if (owner !== "board" && "userId" in owner) {
           const member = await db
             .select({ id: companyMemberships.id })
@@ -16014,7 +15999,11 @@ export function issueRoutes(
       }
       const enteringBlocked =
         existing.status !== "blocked" && updateFields.status === "blocked";
-      if (enteringBlocked) {
+      // A blocked task names someone other than its assignee who acts next.
+      // Checked when it enters blocked, and when an agent renames the owner.
+      const renamingBlockedOwner =
+        req.actor.type === "agent" && Boolean(descriptor) && nextStatus === "blocked";
+      if (enteringBlocked || renamingBlockedOwner) {
         const requestedBlockerIds = Array.isArray(req.body.blockedByIssueIds)
           ? [...new Set(req.body.blockedByIssueIds as string[])]
           : null;
@@ -16034,9 +16023,12 @@ export function issueRoutes(
               .then((rows) => rows.length > 0))
           : (await svc.getDependencyReadiness(existing.id))
               .unresolvedBlockerCount > 0;
-        const [pendingInteraction, pendingApproval] = await Promise.all([
+        const [pendingInteractions, pendingApproval] = await Promise.all([
           db
-            .select({ id: issueThreadInteractions.id })
+            .select({
+              addresseeAgentId: issueThreadInteractions.addresseeAgentId,
+              addresseeUserId: issueThreadInteractions.addresseeUserId,
+            })
             .from(issueThreadInteractions)
             .where(
               and(
@@ -16046,8 +16038,7 @@ export function issueRoutes(
                 activeIssueInteractionCondition(),
               ),
             )
-            .limit(1)
-            .then((rows) => rows[0] ?? null),
+            .limit(50),
           db
             .select({ id: approvals.id })
             .from(issueApprovals)
@@ -16062,16 +16053,25 @@ export function issueRoutes(
             .limit(1)
             .then((rows) => rows[0] ?? null),
         ]);
-        if (
-          !hasUnresolvedBlocker &&
-          !pendingInteraction &&
-          !pendingApproval &&
-          !descriptor
-        ) {
-          res.status(422).json({
-            error:
-              "Entering blocked requires unresolved blockers, a pending interaction/approval, or unblockDescriptor",
-          });
+        const decision = checkBlockedNextActor({
+          actorType: req.actor.type,
+          actorAgentId: req.actor.type === "agent" ? req.actor.agentId ?? null : null,
+          assigneeAgentId:
+            updateFields.assigneeAgentId !== undefined
+              ? (updateFields.assigneeAgentId as string | null)
+              : existing.assigneeAgentId,
+          owner:
+            descriptor && typeof descriptor === "object"
+              ? descriptor.owner
+              : enteringBlocked
+                ? null
+                : (existing.unblockDescriptor?.owner ?? null),
+          hasUnresolvedBlocker,
+          hasPendingApproval: Boolean(pendingApproval),
+          pendingInteractions,
+        });
+        if (!decision.ok) {
+          res.status(422).json({ error: decision.error, code: decision.code });
           return;
         }
       }
