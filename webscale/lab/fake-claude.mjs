@@ -45,6 +45,7 @@
 // steps when Paperclip wakes the agent with a "[work-product-action]" prompt, instead of the task steps.
 // Mentions (G2 stage D): `lab: {..., "onMention": {"Paul": [steps]}}` runs the steps when a
 // mention wakes the agent for that task ("[mention] issue=..." prompt), without a checkout.
+// Repairs (step 04): `"onRepair": {"Lena": [steps]}` runs when Paperclip wakes the manager to unstick a task.
 // Questions to agents: `"onQuestion": {"Paul": [{"answer": "o1"}]}` runs when the agent is woken on a
 // task that is not its own but holds a pending question card addressed to it. Conditions:
 // {"ifNoInteractions": [steps]}, {"ifInteractionAnswered": [steps]}.
@@ -424,6 +425,18 @@ async function main() {
       return finish(false);
     }
     await runSteps(steps, target, "mention");
+    return finish(false);
+  }
+  // Flow-through step 04: Paperclip asks the assignee's manager to give a stuck task a next actor.
+  // `"onRepair": {"Lena": [steps]}` runs when the wake carries a nextActorRepair mandate.
+  if (taskId && /"nextActorRepair":\{/.test(prompt)) {
+    const target = (await call("GET", `/issues/${taskId}`)).json;
+    const steps = parseSpec(target?.description)?.onRepair?.[myName];
+    if (!steps) {
+      text(`I was asked to unstick ${target?.identifier ?? taskId}, but I do not know how.`);
+      return finish(false);
+    }
+    await runSteps(steps, target, `repair:${runId}`);
     return finish(false);
   }
   let issueId = taskId;
