@@ -3100,10 +3100,19 @@ describe("agent issue mutation checkout ownership", () => {
       },
     );
 
-    it.each(["agent", "unassigned"])("still stops the outgoing run before an %s handoff", async target => {
+    it("lets a legacy run that hands its own task to another agent finish its turn", async () => {
+      const res = await request(handoffApp({ ...ownerActor(), source: "agent_jwt" }))
+        .patch(`/api/issues/${issueId}`).send({ assigneeAgentId: peerAgentId, assigneeUserId: null });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(mockHeartbeatService.cancelRun).not.toHaveBeenCalled();
+      expect(mockIssueService.update.mock.calls[0]?.[1]).toMatchObject({ assigneeAgentId: peerAgentId });
+    });
+
+    it.each(["native_agent", "unassigned"])("still stops the outgoing run before a %s handoff", async target => {
+      if (target === "native_agent") mockHeartbeatService.getRun.mockResolvedValue({ ...runningRun, runtimeMode: "native" });
       const res = await request(handoffApp({ ...ownerActor(), source: "agent_jwt" }))
         .patch(`/api/issues/${issueId}`).send({
-          assigneeAgentId: target === "agent" ? peerAgentId : null,
+          assigneeAgentId: target === "native_agent" ? peerAgentId : null,
           assigneeUserId: null,
         });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
