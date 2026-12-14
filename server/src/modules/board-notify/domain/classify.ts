@@ -1,4 +1,9 @@
-export const NOTIFY_KINDS = ["approval_needed", "issue_blocked", "issue_done", "run_failed", "agent_message", "question_open"] as const;
+/**
+ * `issue_blocked` is no longer produced: a block a person must lift is an
+ * `action_needed`, and a block an agent owns is no news for a person. The kind
+ * stays so stored preferences keep their meaning.
+ */
+export const NOTIFY_KINDS = ["approval_needed", "issue_blocked", "issue_done", "run_failed", "agent_message", "question_open", "action_needed"] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
 /** What an agent can tell a person on its own: a result, a problem, or a status update. */
@@ -29,7 +34,11 @@ export interface NotifyEvent {
   detail: string | null;
   /** Set for agent messages. */
   messageKind?: AgentMessageKind;
+  /** Set for `action_needed`: a block the person must lift, or a task handed to them. */
+  matter?: ActionMatter;
 }
+
+export type ActionMatter = "blocked" | "assigned";
 
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -40,10 +49,57 @@ function firstLine(value: unknown): string | null {
   return line ? line.slice(0, 240) : null;
 }
 
+/** A person acts next: the block names the board or a person as the one who lifts it. */
+function actionForBlock(
+  event: DomainEventLike, companyId: string, issueId: string, payload: Record<string, unknown>, responsibleUserId: string | null,
+): NotifyEvent | null {
+  const descriptor = record(payload.unblockDescriptor);
+  const owner = descriptor.owner;
+  let recipientUserId: string | null;
+  let detail: string | null;
+  if (owner === "board") {
+    recipientUserId = responsibleUserId;
+    detail = text(descriptor.action);
+  } else if (text(record(owner).userId)) {
+    recipientUserId = text(record(owner).userId);
+    detail = text(descriptor.action);
+  } else if (!payload.unblockDescriptor && text(payload.recoveryOwnerType) === "board") {
+    recipientUserId = responsibleUserId;
+    detail = "Paperclip stopped retrying and handed it to you.";
+  } else {
+    // An agent lifts it, or nobody is named: no person has to act.
+    return null;
+  }
+  if (event.actorType === "user" && recipientUserId && event.actorId === recipientUserId) return null;
+  return {
+    kind: "action_needed", companyId, entityId: issueId, issueId, recipientUserId,
+    dedupeKey: `action_needed:${issueId}:blocked:${detail ?? ""}`, detail, matter: "blocked",
+  };
+}
+
+/** A person acts next: the task, or its review stage, was handed to them. */
+function actionForHandover(
+  event: DomainEventLike, companyId: string, issueId: string, payload: Record<string, unknown>, status: string | null,
+): NotifyEvent | null {
+  const change = record(record(payload.changes).assigneeUserId);
+  const to = text(payload.assigneeUserId) ?? text(change.to);
+  if (!to || (status && ["done", "cancelled"].includes(status))) return null;
+  const previous = record(payload._previous);
+  const from = "assigneeUserId" in previous ? text(previous.assigneeUserId) : text(change.from);
+  if (from === to) return null;
+  // Whoever takes a task themselves needs no message about it.
+  if (event.actorType === "user" && event.actorId === to) return null;
+  return {
+    kind: "action_needed", companyId, entityId: issueId, issueId, recipientUserId: to,
+    dedupeKey: `action_needed:${issueId}:assigned:${to}`, detail: "Assigned to you.", matter: "assigned",
+  };
+}
+
 /**
- * Picks the four moments a person wants to hear about from the core domain
- * events: an approval is needed, a task got blocked or finished, a run failed.
- * Everything else, and what the person did themselves, returns null.
+ * Picks the moments a person wants to hear about from the core domain
+ * events: an approval is needed, a person has to act on a task (lift a block,
+ * take a handed-over task or review), a task finished, a run failed, an agent
+ * wrote or asked. Everything else, and what the person did themselves, returns null.
  */
 export function classifyNotifyEvent(event: DomainEventLike): NotifyEvent | null {
   const companyId = text(event.companyId);
@@ -67,14 +123,13 @@ export function classifyNotifyEvent(event: DomainEventLike): NotifyEvent | null 
       const to = text(payload.toStatus) ?? text(payload.status);
       // Recovery escalations carry previousStatus.
       const from = text(payload.fromStatus) ?? text(record(payload._previous).status) ?? text(payload.previousStatus);
-      if ((to !== "blocked" && to !== "done") || from === to) return null;
-      kind = to === "blocked" ? "issue_blocked" : "issue_done";
-      issueId = entityId;
-      if (kind === "issue_blocked") {
-        detail = text(record(payload.unblockDescriptor).action)
-          ?? (text(payload.recoveryOwnerType) === "board" ? "Paperclip stopped retrying and handed it to you." : null);
+      if (to === "done" && from !== to) {
+        kind = "issue_done";
+        issueId = entityId;
+        break;
       }
-      break;
+      if (to === "blocked" && from !== to) return actionForBlock(event, companyId, entityId, payload, recipientUserId);
+      return actionForHandover(event, companyId, entityId, payload, to);
     }
     case "agent.run.failed": {
       kind = "run_failed";
