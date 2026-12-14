@@ -21,7 +21,7 @@ describeEmbeddedPostgres("agent execution stop after a cancelled startup", () =>
 
   afterAll(async () => { await tempDb?.cleanup(); });
 
-  async function seed(resultJson: Record<string, unknown>) {
+  async function seed(resultJson: Record<string, unknown>, errorCode = "cancelled", extra: Partial<typeof heartbeatRuns.$inferInsert> = {}) {
     const companyId = randomUUID();
     const agentId = randomUUID();
     await db.insert(companies).values({ id: companyId, name: "Stop", issuePrefix: `S${randomUUID().slice(0, 5).toUpperCase()}`, requireBoardApprovalForNewAgents: false });
@@ -29,8 +29,8 @@ describeEmbeddedPostgres("agent execution stop after a cancelled startup", () =>
     const finishedAt = new Date();
     await db.insert(heartbeatRuns).values({
       id: randomUUID(), companyId, agentId, status: "cancelled", runtimeMode: "legacy", executionStage: "settled",
-      invocationSource: "assignment", startedAt: new Date(finishedAt.getTime() - 200), finishedAt, errorCode: "cancelled",
-      runnerProfileJson: { adapterDispatch: { adapterType: "claude_local" } }, resultJson,
+      invocationSource: "assignment", startedAt: new Date(finishedAt.getTime() - 200), finishedAt, errorCode,
+      runnerProfileJson: { adapterDispatch: { adapterType: "claude_local" } }, resultJson, ...extra,
     });
     return agentId;
   }
@@ -55,6 +55,24 @@ describeEmbeddedPostgres("agent execution stop after a cancelled startup", () =>
   it("still waits when provider work started", async () => {
     const agentId = await seed({ ...cancelledAtStartup,
       executionRecovery: { kind: "bootstrap", providerWorkStarted: true, preparationSettledAt: new Date().toISOString() } });
+    expect(await agentExecutionStopBlocker(db, [agentId])).toBe("legacy_stop_unproven");
+  });
+
+  // A wake that reaches an agent while it is being paused is cancelled at
+  // execution start, before any adapter runs; that run must not hold the
+  // pause either.
+  const refusedAtExecutionStart = {
+    stopReason: "cancelled",
+    cancellation: { reason: "Execution stopped without a recorded cancellation request: Cancelled: agent not invokable at execution-start", source: "unknown", expected: false, initiator: { type: "system" }, recordedAt: new Date().toISOString() },
+  };
+
+  it("accepts a run refused at execution start because the agent was not invokable", async () => {
+    const agentId = await seed(refusedAtExecutionStart, "agent_not_invokable");
+    expect(await agentExecutionStopBlocker(db, [agentId])).toBeNull();
+  });
+
+  it("still waits for a refused run that shows a provider session", async () => {
+    const agentId = await seed(refusedAtExecutionStart, "agent_not_invokable", { sessionIdAfter: "session-1" });
     expect(await agentExecutionStopBlocker(db, [agentId])).toBe("legacy_stop_unproven");
   });
 });

@@ -87,11 +87,19 @@ export async function agentExecutionStopBlocker(db: Db, agentIds: string[]): Pro
  * preparation has unwound without entering the adapter. With no execution
  * event it proves that no provider process exists, for conversation adapters
  * too; without it a pause that hit a starting run held the agent in `pausing`.
+ * A run that admission refused because the agent was not invokable counts the
+ * same way: it ended before the adapter, and a wake that reached the agent
+ * while it was being paused must not hold the pause.
  */
 async function hasSettledStartupReceipt(db: Db, run: typeof heartbeatRuns.$inferSelect): Promise<boolean> {
   const recovery = run.resultJson?.executionRecovery as Record<string, unknown> | undefined;
-  if (run.executionStage !== "settled" || recovery?.kind !== "bootstrap" || recovery.providerWorkStarted !== false
-    || typeof recovery.preparationSettledAt !== "string" || run.processStartedAt || run.sessionIdAfter) return false;
+  const settledReceipt = recovery?.kind === "bootstrap" && recovery.providerWorkStarted === false
+    && typeof recovery.preparationSettledAt === "string";
+  // Admission refuses a run of an agent that is not invokable (for example
+  // while it is being paused) before any adapter runs.
+  const refusedAtAdmission = run.errorCode === "agent_not_invokable";
+  if (run.executionStage !== "settled" || !(settledReceipt || refusedAtAdmission)
+    || run.processStartedAt || run.sessionIdAfter) return false;
   const [execution] = await db.select({ id: heartbeatRunEvents.id }).from(heartbeatRunEvents).where(and(
     eq(heartbeatRunEvents.companyId, run.companyId), eq(heartbeatRunEvents.runId, run.id), executionStartedEventPredicate(),
   )).limit(1);
