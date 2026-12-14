@@ -3,7 +3,7 @@
  * `action_needed`, and a block an agent owns is no news for a person. The kind
  * stays so stored preferences keep their meaning.
  */
-export const NOTIFY_KINDS = ["approval_needed", "issue_blocked", "issue_done", "run_failed", "agent_message", "question_open", "action_needed"] as const;
+export const NOTIFY_KINDS = ["approval_needed", "issue_blocked", "issue_done", "run_failed", "agent_message", "question_open", "action_needed", "connection_outage"] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
 /** What an agent can tell a person on its own: a result, a problem, or a status update. */
@@ -156,6 +156,15 @@ export function classifyNotifyEvent(event: DomainEventLike): NotifyEvent | null 
         kind: "question_open", companyId, entityId: interactionId, issueId: entityId,
         recipientUserId: text(payload.addresseeUserId) ?? recipientUserId,
         dedupeKey: `question_open:${interactionId}`, detail: null,
+      };
+    }
+    case "connection.outage_opened": {
+      // A connection agents call started failing: one message per outage, no task.
+      const connectionId = text(payload.connectionId);
+      if (!connectionId) return null;
+      return {
+        kind: "connection_outage", companyId, entityId, issueId: null, recipientUserId: null,
+        dedupeKey: `connection_outage:${entityId}`, detail: text(payload.summary),
       };
     }
     default:

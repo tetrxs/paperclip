@@ -156,4 +156,14 @@ describe("classifyNotifyEvent for agent messages and open questions", () => {
     expect(classifyNotifyEvent({ ...event, payload: { interactionId: "ix-1", interactionKind: "ask_user_questions", addresseeAgentId: "a2" } })).toBeNull();
     expect(classifyNotifyEvent({ ...event, payload: { interactionId: "ix-1", interactionKind: "suggest_tasks" } })).toBeNull();
   });
+
+  it("tells the responsible person once about a failing connection, without a task", () => {
+    const event = { ...base, eventType: "connection.outage_opened", entityId: "o1", entityType: "connection_incident", actorType: "system",
+      payload: { connectionId: "k1", summary: "Team-Chat fails since 2026-12-14 15:20 UTC: HTTP error." } };
+    expect(classifyNotifyEvent(event)).toMatchObject({
+      kind: "connection_outage", entityId: "o1", issueId: null, recipientUserId: null,
+      dedupeKey: "connection_outage:o1", detail: "Team-Chat fails since 2026-12-14 15:20 UTC: HTTP error.",
+    });
+    expect(classifyNotifyEvent({ ...event, payload: {} })).toBeNull();
+  });
 });
