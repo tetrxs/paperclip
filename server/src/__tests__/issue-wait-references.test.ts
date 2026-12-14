@@ -23,7 +23,7 @@ describeEmbeddedPostgres("waits named only in a new task's text", () => {
 
   async function seed() {
     const companyId = randomUUID();
-    const issuePrefix = `W${randomUUID().slice(0, 4).toUpperCase().replace(/[^A-Z]/g, "Q")}`;
+    const issuePrefix = `W${[...randomUUID().replace(/-/g, "").slice(0, 6)].map((c) => String.fromCharCode(65 + parseInt(c, 16))).join("")}`;
     await db.insert(companies).values({ id: companyId, name: "Wait", issuePrefix, requireBoardApprovalForNewAgents: false });
     const svc = issueService(db);
     const open = await svc.create(companyId, { title: "Grundlage", status: "todo", priority: "medium" } as never);
