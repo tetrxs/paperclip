@@ -1033,6 +1033,9 @@ function nextActorManagerInstruction(explanation: string) {
 export type ChainEndLinkRepairOutcome =
   | "handed_to_manager" | "owner_reachable" | "nobody_waits" | "already_with_manager" | "manager_unavailable" | "skipped";
 
+/** What happened when a person who must act could not be told (webscale flow-through step 06). */
+export type UnreachedHumanRepairOutcome = "handed_to_manager" | "already_with_manager" | "manager_unavailable" | "skipped";
+
 export function recoveryService(
   db: Db,
   deps: {
@@ -4395,6 +4398,29 @@ export function recoveryService(
     return handed === "queued" ? "handed_to_manager" : "manager_unavailable";
   }
 
+  /**
+   * A person must act on the task, but their channel did not take the
+   * message: they do not know, so nobody acts next. The assignee's manager
+   * gets the task to find another way, once per gap.
+   */
+  async function repairUnreachedHuman(input: { companyId: string; issueId: string }): Promise<UnreachedHumanRepairOutcome> {
+    const [issue] = await db.select(recoveryIssueFields).from(issues)
+      .where(and(eq(issues.id, input.issueId), eq(issues.companyId, input.companyId))).limit(1);
+    if (!issue || issue.hiddenAt || ["done", "cancelled"].includes(issue.status) || !issue.assigneeAgentId) return "skipped";
+    const active = await recoveryActionsSvc.getActiveForIssue(issue.companyId, issue.id);
+    if (parseObject(active?.wakePolicy).type === "next_actor_manager_repair") return "already_with_manager";
+    const state = await collectDispositionRepairSourceState(db, { issue });
+    const latestRun = await getLatestIssueRun(issue.companyId, issue.id);
+    const handed = await handNextActorRepairToManager({
+      issue,
+      latestRun,
+      fingerprint: state.fingerprint,
+      attemptCount: 0,
+      missingReason: "human_not_reached",
+    });
+    return handed === "queued" ? "handed_to_manager" : "manager_unavailable";
+  }
+
   async function reconcileLegacyContinuation(runId: string) {
     const [run] = await db.select(recoveryRunFields).from(heartbeatRuns).where(and(
       eq(heartbeatRuns.id, runId), not(eq(heartbeatRuns.runtimeMode, "native")), eq(heartbeatRuns.status, "succeeded"),
@@ -7440,6 +7466,7 @@ export function recoveryService(
     reconcileLegacyContinuation,
     reconcileNextActorRepair,
     repairChainEndLink,
+    repairUnreachedHuman,
     legacyRepairDispatchBlock,
     sweepStaleIssueLocks,
     reconcileResolvedDependencyWakeBackstop,

@@ -533,7 +533,7 @@ import {
   type StrandedRecoveryNoticeSeed,
 } from "./recovery/stranded-notice.js";
 
-import { recoveryService, type ChainEndLinkRepairOutcome } from "./recovery/service.js";
+import { recoveryService, type ChainEndLinkRepairOutcome, type UnreachedHumanRepairOutcome } from "./recovery/service.js";
 import {
   createRunDispatch,
   type PostCommitEffect,
@@ -1833,6 +1833,11 @@ export function heartbeatService(
   /** Flow-through step 05: give a waited-on task whose owner is unreachable to the owner's manager. */
   function repairChainEndLink(input: { companyId: string; issueId: string }): Promise<ChainEndLinkRepairOutcome> {
     return recovery.repairChainEndLink(input);
+  }
+
+  /** Flow-through step 06: a person had to act but could not be told; the assignee's manager takes it. */
+  function repairUnreachedHuman(input: { companyId: string; issueId: string }): Promise<UnreachedHumanRepairOutcome> {
+    return recovery.repairUnreachedHuman(input);
   }
 
   async function reconcileResolvedDependencyWakes(opts?: Parameters<typeof recovery.reconcileResolvedDependencyWakeBackstop>[0]) {
@@ -4881,6 +4886,7 @@ export function heartbeatService(
 
     reconcileResolvedDependencyWakes,
     repairChainEndLink,
+    repairUnreachedHuman,
     rewakeNextOwnerAfterHandoffCleanup,
 
     scanSilentActiveRuns,

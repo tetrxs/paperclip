@@ -34,6 +34,7 @@ export type NextActorVia =
 
 export type MissingNextActorReason =
   | "card_waits_on_assignee"
+  | "human_not_reached"
   | "no_owner"
   | "owner_unreachable"
   | "run_ended_without_next_step";
@@ -74,6 +75,8 @@ export function resolveNextActor(facts: NextActorFacts): NextActorResult {
 const MISSING_REASON_TEXT: Record<MissingNextActorReason, string> = {
   card_waits_on_assignee:
     "The only open card on this task waits on its own assignee, so nobody else will answer it.",
+  human_not_reached:
+    "A person must act on this task, but the message to them could not be delivered, so they do not know.",
   no_owner: "The task is open but has no owner.",
   owner_unreachable: "The task's owner cannot be woken right now.",
   run_ended_without_next_step:

@@ -410,6 +410,46 @@ describe("legacy continuation persisted authority", () => {
     });
   });
 
+  describe("person not reached (webscale flow-through step 06)", () => {
+    async function blockedOnBoard(options: { manager?: boolean } = {}) {
+      const f = await fixture();
+      await db.update(issues).set({ status: "blocked", unblockDescriptor: { owner: "board", action: "Grant the app contents:write" }, blockedTransitionAt: new Date() })
+        .where(eq(issues.id, f.issueId));
+      let managerId: string | null = null;
+      if (options.manager !== false) {
+        managerId = randomUUID();
+        await db.insert(agents).values({ id: managerId, companyId: f.companyId, name: "Manager", role: "ceo", status: "idle", adapterType: "codex_local", runtimeConfig: { heartbeat: { wakeOnDemand: true } } });
+        await db.update(agents).set({ reportsTo: managerId }).where(eq(agents.id, f.agentId));
+      }
+      return { ...f, managerId };
+    }
+
+    it("hands a task whose person could not be told to the assignee's manager, once", async () => {
+      const f = await blockedOnBoard();
+      const recovery = f.createRecovery();
+      expect(await recovery.repairUnreachedHuman({ companyId: f.companyId, issueId: f.issueId })).toBe("handed_to_manager");
+      const managerRun = (await f.runs()).find(r => r.agentId === f.managerId)!;
+      expect(managerRun.contextSnapshot).toMatchObject({
+        issueId: f.issueId,
+        wakeReason: "source_scoped_recovery_action",
+        nextActorRepair: { role: "manager", reason: "human_not_reached", assigneeAgentId: f.agentId },
+      });
+      expect(await recovery.repairUnreachedHuman({ companyId: f.companyId, issueId: f.issueId })).toBe("already_with_manager");
+      expect((await f.runs()).filter(r => r.agentId === f.managerId)).toHaveLength(1);
+    });
+
+    it("reports when no manager can take it", async () => {
+      const f = await blockedOnBoard({ manager: false });
+      expect(await f.createRecovery().repairUnreachedHuman({ companyId: f.companyId, issueId: f.issueId })).toBe("manager_unavailable");
+    });
+
+    it("leaves closed tasks alone", async () => {
+      const f = await blockedOnBoard();
+      await db.update(issues).set({ status: "done" }).where(eq(issues.id, f.issueId));
+      expect(await f.createRecovery().repairUnreachedHuman({ companyId: f.companyId, issueId: f.issueId })).toBe("skipped");
+    });
+  });
+
   describe("next actor at run end (webscale flow-through step 04)", () => {
     async function withManager(f: Awaited<ReturnType<typeof fixture>>) {
       const managerId = randomUUID();
