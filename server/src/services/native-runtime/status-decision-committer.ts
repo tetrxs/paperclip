@@ -1,4 +1,5 @@
 import { NativePullRequestCompletionError, verifyNativePullRequestCompletion } from "./native-pull-request-completion.js";
+import { releaseReadyBacklogDependents } from "../backlog-dependent-release.js";
 import { nativeEffectiveTerminal } from "./native-accepted-outcome.js";
 import { notifyNativeStatusWakeWork } from "../deferred-execution-notifications.js";
 import { toolCallLoopContinuationKey } from "./repeated-tool-failure-guard.js";
@@ -2552,6 +2553,7 @@ export async function commitNativeStatusDecision(input: {
 
     if (input.decision.statusAction === "done" && issue.status !== "done") {
       const issueSvc = issueService(tx as unknown as Db);
+      await releaseReadyBacklogDependents(tx as unknown as Db, input.issueId);
       const dependents = await issueSvc.listWakeableBlockedDependents(
         input.issueId,
       );

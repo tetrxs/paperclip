@@ -1,4 +1,5 @@
 import { assertAgentInteraction } from "../services/agent-interaction-policy.js";
+import { releaseReadyBacklogDependents } from "../services/backlog-dependent-release.js";
 import { isAppQuestionCardKey } from "../services/mcp-elicitation.js";
 import { listStalledDependencies } from "../services/recovery/blocker-stall-wakeups.js";
 import { confirmMcpAttachmentCleanup, recordMcpAttachmentCleanup, type McpAttachmentCleanup } from "../services/public-mcp/upload-cleanup.js";
@@ -17685,6 +17686,10 @@ export function issueRoutes(
         const becameDone =
           existing.status !== "done" && issue.status === "done";
         if (becameDone) {
+          // The task is already done; a failed release must not fail the request
+          // or keep the other dependents from their wake.
+          await releaseReadyBacklogDependents(db, issue.id).catch((error) =>
+            logger.warn({ issueId: issue.id, err: error }, "backlog dependents not released"));
           const dependents = await svc.listWakeableBlockedDependents(issue.id);
           for (const dependent of dependents) {
             await addDependencyResolvedWakeup({
@@ -21227,6 +21232,10 @@ export function issueRoutes(
           issueBeforeCommentDecision.status !== "done" &&
           currentIssue.status === "done";
         if (becameDone) {
+          // The task is already done; a failed release must not fail the request
+          // or keep the other dependents from their wake.
+          await releaseReadyBacklogDependents(db, currentIssue.id).catch((error) =>
+            logger.warn({ issueId: currentIssue.id, err: error }, "backlog dependents not released"));
           const dependents = await svc.listWakeableBlockedDependents(
             currentIssue.id,
           );
