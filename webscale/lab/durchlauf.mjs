@@ -6,7 +6,7 @@
 // would and counts that as an intervention from outside.
 //
 // Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand,pause,schein,uebergabe,langjob]
-//          [--label text] [--intervene-after 90] [--timeout 900] [--max-nudges 8]
+//          [--label text] [--mcp-status 422] [--intervene-after 90] [--timeout 900] [--max-nudges 8]
 // Writes $LAB_HOME/results/durchlauf-<label>-<time>.json and prints it.
 
 import fs from "node:fs";
@@ -75,6 +75,31 @@ const work = (ms = 1500) => [
   { tool: "Bash", input: { command: "pnpm test" }, output: "Tests  12 passed (12)", runMs: ms },
 ];
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const FAKE_MCP = "http://127.0.0.1:3197";
+async function fakeMcp(method, p, body) {
+  const res = await fetch(FAKE_MCP + p, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return res.json();
+}
+/** The lab's "Team-Chat" app: a remote MCP connection to fake-mcp.mjs, offered to all agents, answering 422. */
+async function ensureTeamChat() {
+  await fakeMcp("POST", "/mode", { status: Number(opt("mcp-status", 422)) });
+  const listed = await api("GET", `/companies/${lab.companyId}/tools/connections`);
+  const rows = Array.isArray(listed) ? listed : listed?.connections ?? listed?.items ?? [];
+  let conn = rows.find((c) => c.name === "Team-Chat" && c.transport === "mcp_remote");
+  if (!conn) {
+    conn = await api("POST", `/companies/${lab.companyId}/tools/connections`, { name: "Team-Chat", transport: "mcp_remote", authKind: "none", config: { url: `${FAKE_MCP}/mcp` }, enabled: true });
+    await api("POST", `/companies/${lab.companyId}/tools/apps/${conn.id}/finish`, { access: "all_agents" });
+  }
+  // A health check while the app still lists its tools: Paperclip offers it to the agents.
+  await api("POST", `/tool-connections/${conn.id}/health-check`, {}).catch(() => null);
+  const profiles = await sql`select p.id from tool_profiles p join tool_profile_bindings b on b.profile_id = p.id
+    where p.company_id = ${lab.companyId} and b.target_type = 'company' and p.name = 'Team-Chat'`;
+  const entries = profiles[0] ? await sql`select 1 from tool_profile_entries where profile_id = ${profiles[0].id} and connection_id = ${conn.id}` : [1];
+  if (!entries.length) await api("POST", `/tool-profiles/${profiles[0].id}/entries`, { selectorType: "connection", connectionId: conn.id, effect: "include" });
+  return conn.id;
+}
+
 // Each case creates its tasks and names how a person would nudge a dead task.
 const CASES = {
   // WEB-62 -> WEB-83 -> WEB-90: a chain of dependencies.
@@ -138,18 +163,30 @@ const CASES = {
     // The person answers a DM that asks them to act, as they would in the task.
     return { issues: [x], nudge: (issue) => boardComment(issue.id, "Recht ist erteilt."), human: (issue) => boardComment(issue.id, "Recht ist erteilt.") };
   },
-  // Fall 4: a connection answers 422.
+  // Fall 4: a connection answers 422 (step 09: a real remote MCP connection, webscale/lab/fake-mcp.mjs).
+  // Two tasks need the same broken app, one after the other, as two routine runs would.
   async verbindung() {
-    const spec = {
-      Mia: [
-        ...work(),
-        { tool: "mcp__slack__post_message", input: { channel: "#news" }, output: "HTTP 422 Unprocessable Entity", isError: true },
-        { status: "blocked", unblock: "Slack-Verbindung reparieren", onReject: [{ comment: "Slack ist aus, ich mache ohne weiter." }, { status: "done", comment: "Fertig ohne Slack." }] },
-        { ifCommentContains: "mach weiter", then: [{ status: "done", comment: "Fertig ohne Slack." }] },
-      ],
+    const conn = await ensureTeamChat();
+    const before = (await fakeMcp("GET", "/calls")).calls.length;
+    const onError = [
+      { status: "blocked", unblock: "Team-Chat reparieren", onReject: [{ comment: "Team-Chat ist aus, ich mache ohne weiter." }, { status: "done", comment: "Fertig ohne Team-Chat." }] },
+    ];
+    const post = (text) => ({ mcpCall: { tool: "post_message", connection: "Team-Chat", args: { text }, onError } });
+    const finish = { status: "done", comment: "Fertig." };
+    const nudge = { ifCommentContains: "mach weiter", then: [{ status: "done", comment: "Fertig ohne Team-Chat." }] };
+    const a = await createIssue("verbindung", "Wochenrückblick posten", "Mia", { Mia: [...work(), post("Wochenrückblick"), finish, nudge] });
+    // The second run starts after the first call failed, as the next day's routine run would.
+    for (let i = 0; i < 60 && (await fakeMcp("GET", "/calls")).calls.length <= before; i++) await sleep(500);
+    const b = await createIssue("verbindung", "Monatszahlen posten", "Paul", { Paul: [...work(), post("Monatszahlen"), finish, nudge] });
+    return {
+      issues: [a, b],
+      nudge: (issue) => boardComment(issue.id, "Team-Chat ist egal, mach weiter."),
+      extra: async () => ({
+        connectionId: conn,
+        calls: (await fakeMcp("GET", "/calls")).calls.slice(before).map((call) => call.status),
+        outageDms: readDms().slice(dmsBefore).filter((dm) => String(dm.content).includes("Team-Chat")).map((dm) => String(dm.content).split("\n")[0]),
+      }),
     };
-    const x = await createIssue("verbindung", "Wochenrückblick posten", "Mia", spec);
-    return { issues: [x], nudge: (issue) => boardComment(issue.id, "Slack ist egal, mach weiter.") };
   },
   // WEB-65/66: a backlog task waits for another task.
   async backlog() {
@@ -376,6 +413,8 @@ for (const c of cases) {
     const [hit] = await sql`select 1 from issue_comments where issue_id in ${sql(c.ids)} and body like ${"%" + text + "%"} limit 1`;
     if (!hit) c.missingComments.push(text);
   }
+  // Step 09: what the case measures beyond the common numbers (failed app calls, outage DMs).
+  if (c.extra) c.extraResult = await c.extra().catch((error) => ({ error: String(error) }));
 }
 const mentionRunsBound = await sql`
   select count(*)::int as n, count(*) filter (where r.issue_id is not null or r.context_snapshot ? 'issueId')::int as bound
@@ -398,6 +437,7 @@ const perCase = cases.map((c) => {
     cancelledRuns: c.cancelledRuns,
     missingComments: c.missingComments,
     timedOutRuns: c.timedOutRuns,
+    ...(c.extraResult ? { extra: c.extraResult } : {}),
   };
 });
 const result = {
