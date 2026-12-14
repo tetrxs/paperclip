@@ -17,9 +17,10 @@ Auftrag: jede offene Aufgabe hat genau einen nächsten Handelnden, den Paperclip
 | 11 Regeln in den Quellcode | `feat/rules-in-source` (von `webscale/2026.1207`) | tetrxs/paperclip#8 (gemergt) | Jeder Agentenlauf bekommt die Übergaberegeln im Skill und kein `NODE_ENV` des Servers (vorher 0 von 10 Läufen, nachher 60 von 60); mitgelieferte Skills erreichen bestehende Firmen wieder; Summe unverändert 1,6 bis 1,7 min, 1 Eingriff |
 | 07 Prüfung ohne Neuzuweisung | `feat/review-without-reassign` (von `webscale/2026.1207`) | tetrxs/paperclip#9 (gemergt) | Keine Abbrüche durch Neuzuweisung mehr; Owner einer Blockade kommt zum Zug (`schein` erledigt nach 8 s statt hängend); Übergabenotiz bleibt erhalten; Summe 1,6 bis 1,7 min, 1 Eingriff, 11 von 11 Fällen erledigt |
 | 08 Lange Jobs als Ereignis | `feat/long-jobs-as-events` (von `webscale/2026.1207`) | tetrxs/paperclip#10 (gemergt) | Hintergrundjobs an der Aufgabe; Fall `langjob` erledigt nach 24 s statt hängend, 0 statt 3 Zeitüberschreitungen, keine DM "Run failed"; Summe 1,6 bis 1,7 min, 1 Eingriff, 12 von 12 Fällen erledigt |
-| 09 Störung statt Blockade | `fix/disruption-not-blockade` (von `webscale/2026.1207`) | tetrxs/paperclip#11 (Entwurf) | Kaputte App: 1 statt 2 Aufrufe, 1 DM "App failing" statt keiner, folgende Agenten machen ohne die App weiter; Paul hängt nicht mehr in `pausing`; Summe 1,6 min, 1 Eingriff, 12 von 12 Fällen erledigt, ohne Handgriff |
+| 09 Störung statt Blockade | `fix/disruption-not-blockade` (von `webscale/2026.1207`) | tetrxs/paperclip#11 (gemergt) | Kaputte App: 1 statt 2 Aufrufe, 1 DM "App failing" statt keiner, folgende Agenten machen ohne die App weiter; Paul hängt nicht mehr in `pausing`; Summe 1,6 min, 1 Eingriff, 12 von 12 Fällen erledigt, ohne Handgriff |
+| 10 Abhängigkeiten und Backlog | `feat/dependencies-and-backlog` (von `webscale/2026.1207`) | Entwurf folgt | Wartende Aufgabe im Backlog rückt nach `todo`, wenn der letzte Blocker fertig ist; Warten nur im Text lehnt Paperclip bei Agenten mit 422 ab, der Agent verbindet; `backlog` und `textwarten` 0 statt 90 s Totzeit; Summe 0,1 bis 0,2 min, 0 Eingriffe, 13 von 13 Fällen erledigt |
 
-Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`, `2026-12-13-durchlauf-05.md`, `2026-12-13-durchlauf-06.md`, `2026-12-13-durchlauf-11.md`, `2026-12-13-durchlauf-07.md`, `2026-12-13-durchlauf-08.md`, `2026-12-13-durchlauf-09.md`.
+Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`, `2026-12-13-durchlauf-05.md`, `2026-12-13-durchlauf-06.md`, `2026-12-13-durchlauf-11.md`, `2026-12-13-durchlauf-07.md`, `2026-12-13-durchlauf-08.md`, `2026-12-13-durchlauf-09.md`, `2026-12-13-durchlauf-10.md`.
 
 ## Wichtig für die nächste Sitzung
 
@@ -53,4 +54,6 @@ Erster Befund aus dem Code, im Labor noch nicht nachgestellt: der Agent-Chat mit
 
 ## Offen
 
-- Schritt 10 und die Endmessung 12. Danach der Verbund (G3): Vincent will die Zusammenarbeit zweier abgeschotteter Server ausgiebig testen und verbessern (Chat mit Partner-Agent hing bei "taking longer than usual"; Befund siehe unten). Verbleibende Totzeit im Labor: `backlog` (Schritt 10). Der Fall `langjob` fehlt im Szenario bis Schritt 08.
+- Die Endmessung 12. Danach der Verbund (G3): Vincent will die Zusammenarbeit zweier abgeschotteter Server ausgiebig testen und verbessern (Chat mit Partner-Agent hing bei "taking longer than usual"; Befund siehe oben). Seit Schritt 10 kein Fall mehr mit Eingriff von außen; das Szenario hat 13 Fälle (neu `textwarten`).
+- Schritt 10: Punkt 3 des Plans (Weckruf an den Leiter, wenn eine Teilaufgabe fertig ist) ist bewusst nicht gebaut (Plan 10, Nachtrag Punkt 8). Im Labor beobachten.
+- Fake-Discord und Fake-App laufen im Labor nicht dauerhaft; vor einer Messung prüfen, ob die Ports 3299 und 3197 antworten, sonst neu starten.
