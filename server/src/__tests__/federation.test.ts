@@ -70,7 +70,9 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     lastPull = null;
   });
 
-  async function side(name: string, prefix: string, url: string, sides: Record<string, Side>, options: { pullHoldMs?: number } = {}): Promise<Side> {
+  // A relay mailbox in these tests always belongs to side a.
+  const RELAY = "https://relay.example.com";
+  async function side(name: string, prefix: string, url: string, sides: Record<string, Side>, options: { pullHoldMs?: number; fallbackRelayUrl?: string; publicBaseUrl?: string } = {}): Promise<Side> {
     const companyId = randomUUID();
     await db.insert(companies).values({ id: companyId, name, issuePrefix: prefix });
     const [project] = await db.insert(projects).values({ companyId, name: `${name} Shop` }).returning();
@@ -84,7 +86,7 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
       post: async (target, body, headers) => {
         posted.push(target);
         if ([...unreachable].some((u) => target.startsWith(u))) throw new Error("connect ETIMEDOUT");
-        const peer = Object.values(sides).find((s) => target.startsWith(s.url))!;
+        const peer = target.startsWith(RELAY) ? sides.a! : Object.values(sides).find((s) => target.startsWith(s.url))!;
         const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
         try {
           if (target.endsWith("/pair")) return { status: 200, json: await peer.fed.handlePair(JSON.parse(body)) };
@@ -107,7 +109,7 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
       linksChanged: () => undefined,
       probe: async (target) => { posted.push(`${target}/api/federation/v1/hello`); return ![...unreachable].some((u) => target.startsWith(u)); },
     };
-    return { companyId, projectId: project!.id, ceoId: ceo!.id, devId: dev!.id, url, fed: createFederation(db, host, { pullHoldMs: options.pullHoldMs ?? 50 }), wakes };
+    return { companyId, projectId: project!.id, ceoId: ceo!.id, devId: dev!.id, url, fed: createFederation(db, host, { pullHoldMs: options.pullHoldMs ?? 50, fallbackRelayUrl: options.fallbackRelayUrl, publicBaseUrl: options.publicBaseUrl }), wakes };
   }
 
   async function pair(options: { bUnreachable?: boolean; bAddress?: string; pullHoldMs?: number } = {}) {
@@ -133,6 +135,65 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
   async function commentsOf(issueId: string) {
     return db.select().from(issueComments).where(eq(issueComments.issueId, issueId)).orderBy(issueComments.createdAt);
   }
+
+  describe("one code, the way chosen by itself (V3)", () => {
+    async function two(options: { relay?: boolean; aDirect?: string; bPublic?: string } = {}) {
+      const sides: Record<string, Side> = {};
+      sides.a = await side("Agentur Berg", "AB", "https://a.example.ts.net", sides, { fallbackRelayUrl: options.relay ? RELAY : undefined, publicBaseUrl: options.aDirect });
+      sides.b = await side("Labor", "LAB", "https://b.example.ts.net", sides, { publicBaseUrl: options.bPublic });
+      return sides as { a: Side; b: Side };
+    }
+    const linkOf = async (id: string) => (await db.select().from(federationLinks).where(eq(federationLinks.id, id)))[0]!;
+
+    it("invites with the address Paperclip already knows, and the code also carries the relay", async () => {
+      const { a } = await two({ relay: true, aDirect: "https://a.example.ts.net" });
+      const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: "", userId: "vincent" });
+      expect(invite.link.selfUrl).toBe("https://a.example.ts.net");
+      const decoded = JSON.parse(Buffer.from(invite.code.slice("pcv1.".length), "base64url").toString("utf8")) as { u: string; r?: string };
+      expect(decoded.u).toBe("https://a.example.ts.net");
+      expect(decoded.r).toMatch(/^https:\/\/relay\.example\.com\/relay\/v1\/to\/[A-Za-z0-9_-]{24}$/);
+      // The open invite fetches from its relay mailbox, so the other side can come in either way.
+      expect((await a.fed.relayMailboxes()).map((m) => m.mailbox)).toEqual([decoded.r!.split("/").at(-1)]);
+    });
+
+    it("joins directly when the inviting side answers, and the relay mailbox closes", async () => {
+      const { a, b } = await two({ relay: true, aDirect: "https://a.example.ts.net", bPublic: "https://b.example.ts.net" });
+      const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: "", userId: "vincent" });
+      const linkB = await b.fed.redeemInvite({ companyId: b.companyId, projectId: b.projectId, code: invite.code, userId: "partner" });
+      expect(linkB.peerUrl).toBe("https://a.example.ts.net");
+      expect(linkB.selfUrl).toBe("https://b.example.ts.net");
+      expect(linkB.reachability).toBe("push");
+      expect((await linkOf(invite.link.id)).selfUrl).toBe("https://a.example.ts.net");
+      expect(await a.fed.relayMailboxes()).toEqual([]);
+    });
+
+    it("joins through the relay when the inviting side does not answer directly", async () => {
+      const { a, b } = await two({ relay: true, aDirect: "https://a.example.ts.net" });
+      unreachable.add(a.url);
+      unreachable.add(b.url);
+      const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: "", userId: "vincent" });
+      const linkB = await b.fed.redeemInvite({ companyId: b.companyId, projectId: b.projectId, code: invite.code, userId: "partner" });
+      expect(linkB.peerUrl).toMatch(/^https:\/\/relay\.example\.com\/relay\/v1\/to\//);
+      expect(linkB.selfUrl).toBe("");
+      expect(linkB.reachability).toBe("self_pulls");
+      const linkA = await linkOf(invite.link.id);
+      expect(linkA.selfUrl).toBe(linkB.peerUrl); // A now gets everything through its mailbox
+      expect(linkA.reachability).toBe("peer_pulls");
+      expect((await a.fed.relayMailboxes()).map((m) => m.linkId)).toEqual([linkA.id]);
+    });
+
+    it("invites through the relay alone when Paperclip knows no usable address", async () => {
+      const { a } = await two({ relay: true, aDirect: "http://203.0.113.5:3100" });
+      const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: "", userId: "vincent" });
+      expect(invite.link.selfUrl).toMatch(/^https:\/\/relay\.example\.com\/relay\/v1\/to\//);
+    });
+
+    it("says what is missing when there is neither an address nor a relay", async () => {
+      const { a } = await two();
+      await expect(a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: "", userId: "vincent" }))
+        .rejects.toMatchObject({ code: "no_address" });
+    });
+  });
 
   it("pairs two projects and lists each side's leaders", async () => {
     const { a, b, linkA, linkB } = await pair();

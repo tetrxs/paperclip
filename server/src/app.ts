@@ -778,7 +778,11 @@ export async function createApp(
       void federationPuller?.reconcile();
       void federationRelayMailbox?.reconcile();
     },
-  }));
+  }), {
+    // Invites carry this address, and the relay as a second way in when one is set up.
+    publicBaseUrl: opts.authPublicBaseUrl ?? null,
+    fallbackRelayUrl: process.env.PAPERCLIP_FEDERATION_RELAY_URL ?? null,
+  });
   // Links on which this Paperclip cannot be reached fetch their messages; `index.ts` starts the loops.
   federationPuller = createFederationPuller(federation);
   // Invites and links reached only through a relay fetch their requests from their mailbox there.

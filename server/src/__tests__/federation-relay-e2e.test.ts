@@ -61,7 +61,7 @@ describeEmbeddedPostgres("federation through a relay, both sides unreachable", (
 
   type Side = { companyId: string; projectId: string; ceoId: string; fed: FederationUseCases; wakes: string[] };
 
-  async function side(name: string, prefix: string, ceoName: string): Promise<Side> {
+  async function side(name: string, prefix: string, ceoName: string, options: { publicBaseUrl?: string; fallbackRelay?: boolean } = {}): Promise<Side> {
     const companyId = randomUUID();
     await db.insert(companies).values({ id: companyId, name, issuePrefix: prefix });
     const [project] = await db.insert(projects).values({ companyId, name: `${name} Shop` }).returning();
@@ -81,7 +81,7 @@ describeEmbeddedPostgres("federation through a relay, both sides unreachable", (
       // Deliver right away instead of through the work queue.
       notifyOutbox: () => { setTimeout(() => void fed?.deliverDue(), 10); },
     };
-    fed = createFederation(db, host, { pullHoldMs: 1_000 });
+    fed = createFederation(db, host, { pullHoldMs: 1_000, publicBaseUrl: options.publicBaseUrl, fallbackRelayUrl: options.fallbackRelay ? relayUrl : null });
     const realPuller = createFederationPuller(fed);
     const realMailbox = createFederationRelayMailbox(fed);
     puller.reconcile = () => realPuller.reconcile();
@@ -127,6 +127,22 @@ describeEmbeddedPostgres("federation through a relay, both sides unreachable", (
       .find((c) => c.body === "Ja, am 3.12. bezahlt."));
     expect(back.authorAgentId).toBe(paulOnA);
     await waitFor(async () => a.wakes.includes(task!.id));
+  }, 60_000);
+
+  it("one code without any choice: the direct address is dead, the other side comes in through the relay", async () => {
+    const a = await side("Agentur Berg", "AB", "Lena", { publicBaseUrl: "http://127.0.0.1:9", fallbackRelay: true });
+    const b = await side("Labor", "LAB", "Paul", { publicBaseUrl: "http://127.0.0.1:9" });
+    const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, userId: "vincent" });
+    expect(invite.link.selfUrl).toBe("http://127.0.0.1:9");
+    await waitFor(async () => relay.stats().mailboxes === 1);
+    const started = Date.now();
+    const linkB = await b.fed.redeemInvite({ companyId: b.companyId, projectId: b.projectId, code: invite.code, userId: "partner" });
+    expect(linkB.peerUrl.startsWith(`${relayUrl}/relay/v1/to/`)).toBe(true);
+    expect(linkB.reachability).toBe("self_pulls"); // A could not reach B's address either
+    expect(Date.now() - started).toBeLessThan(12_000);
+    const [linkA] = await db.select().from(federationLinks).where(eq(federationLinks.id, invite.link.id));
+    expect(linkA!.selfUrl).toBe(linkB.peerUrl);
+    expect(linkA!.reachability).toBe("peer_pulls");
   }, 60_000);
 
   it("names the relay when it cannot be reached", async () => {

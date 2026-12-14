@@ -83,3 +83,8 @@ export function hashInviteSecret(secret: string) {
 export function relayMailboxKey(privateKey: string) {
   return createHash("sha256").update(`paperclip-federation-relay-key\n${privateKey}`).digest("base64url");
 }
+
+/** The mailbox a link offers as a second way in, also derived from its private key. */
+export function relayMailboxId(privateKey: string) {
+  return createHash("sha256").update(`paperclip-federation-relay-mailbox\n${privateKey}`).digest("base64url").slice(0, 24);
+}

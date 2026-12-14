@@ -13,6 +13,10 @@ export { FEDERATION_MAX_HOPS, FEDERATION_MAX_TEXT, FEDERATION_MAX_ATTACHMENT_BYT
  * messages (text, links, files) travel, signed per link.
  * `app.ts` passes the host and feeds `issue.comment.created`.
  */
-export function createFederation(db: Db, host: FederationHost, deps: { store?: FederationStore; pullHoldMs?: number } = {}) {
-  return createFederationUseCases(deps.store ?? createPostgresFederationStore(db), host, { pullHoldMs: deps.pullHoldMs });
+export function createFederation(db: Db, host: FederationHost, deps: { store?: FederationStore; pullHoldMs?: number; fallbackRelayUrl?: string | null; publicBaseUrl?: string | null } = {}) {
+  return createFederationUseCases(deps.store ?? createPostgresFederationStore(db), host, {
+    pullHoldMs: deps.pullHoldMs,
+    fallbackRelayUrl: deps.fallbackRelayUrl,
+    publicBaseUrl: deps.publicBaseUrl,
+  });
 }

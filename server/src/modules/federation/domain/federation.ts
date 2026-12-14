@@ -33,13 +33,14 @@ export const FEDERATION_HEADER_LINK = "x-paperclip-federation-link";
 export const FEDERATION_HEADER_TIME = "x-paperclip-federation-time";
 export const FEDERATION_HEADER_SIGNATURE = "x-paperclip-federation-signature";
 
-export type Invite = { url: string; linkId: string; secret: string; name: string; project: string };
+/** `relay`: a second way in, the inviting side's mailbox at a relay, for when `url` cannot be reached. */
+export type Invite = { url: string; relay?: string; linkId: string; secret: string; name: string; project: string };
 
 const INVITE_PREFIX = "pcv1.";
 
 /** The code one side copies to the other: address, link and a one-time secret. */
 export function encodeInvite(invite: Invite) {
-  const json = JSON.stringify({ u: invite.url, l: invite.linkId, s: invite.secret, n: invite.name, p: invite.project });
+  const json = JSON.stringify({ u: invite.url, ...(invite.relay ? { r: invite.relay } : {}), l: invite.linkId, s: invite.secret, n: invite.name, p: invite.project });
   return INVITE_PREFIX + Buffer.from(json).toString("base64url");
 }
 
@@ -49,7 +50,14 @@ export function decodeInvite(code: string): Invite | null {
   try {
     const raw = JSON.parse(Buffer.from(trimmed.slice(INVITE_PREFIX.length), "base64url").toString("utf8"));
     if (![raw.u, raw.l, raw.s].every((v) => typeof v === "string" && v.length > 0)) return null;
-    return { url: raw.u, linkId: raw.l, secret: raw.s, name: typeof raw.n === "string" ? raw.n : "", project: typeof raw.p === "string" ? raw.p : "" };
+    return {
+      url: raw.u,
+      ...(typeof raw.r === "string" && raw.r ? { relay: raw.r } : {}),
+      linkId: raw.l,
+      secret: raw.s,
+      name: typeof raw.n === "string" ? raw.n : "",
+      project: typeof raw.p === "string" ? raw.p : "",
+    };
   } catch {
     return null;
   }

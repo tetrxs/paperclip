@@ -239,15 +239,12 @@ export function createPostgresFederationStore(db: Db): FederationStore {
       return rows.map((r) => r.id);
     },
 
-    async listRelayedLinks() {
-      return db.select({ id: federationLinks.id, selfUrl: federationLinks.selfUrl, localPrivateKeySealed: federationLinks.localPrivateKeySealed })
+    async listRelayedLinks(now) {
+      return db.select({ id: federationLinks.id, status: federationLinks.status, selfUrl: federationLinks.selfUrl, localPrivateKeySealed: federationLinks.localPrivateKeySealed })
         .from(federationLinks)
-        .where(and(
-          like(federationLinks.selfUrl, "%/relay/v1/to/%"),
-          or(
-            inArray(federationLinks.status, ["active", "paused"]),
-            and(eq(federationLinks.status, "invited"), gte(federationLinks.inviteExpiresAt, new Date())),
-          ),
+        .where(or(
+          and(like(federationLinks.selfUrl, "%/relay/v1/to/%"), inArray(federationLinks.status, ["active", "paused"])),
+          and(eq(federationLinks.status, "invited"), gte(federationLinks.inviteExpiresAt, now)),
         ));
     },
 

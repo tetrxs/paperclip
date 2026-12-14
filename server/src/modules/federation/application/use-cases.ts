@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { personParty } from "./person-party.js";
 import { shareableAppearance, type FederationMessageBody, type FederationPeerAgent } from "../domain/federation.js";
-import { generateKeyPair, hashInviteSecret, looksFresh, newInviteSecret, readLinkHeader, relayMailboxKey, signRequest, verifyRequest } from "./signing.js";
+import { generateKeyPair, hashInviteSecret, looksFresh, newInviteSecret, readLinkHeader, relayMailboxId, relayMailboxKey, signRequest, verifyRequest } from "./signing.js";
 import {
   FEDERATION_INVITE_TTL_MS,
   FEDERATION_MAX_ATTACHMENT_BYTES,
@@ -61,6 +61,8 @@ export type WireMessage = {
 export type PairRequest = {
   inviteLinkId: string;
   secret: string;
+  /** Which of the invite's ways the redeeming side used, so the inviting side keeps that address. */
+  inviteUrl?: string;
   peer: { linkId: string; url: string; publicKey: string; companyName: string; projectName: string; agents: FederationPeerAgent[] };
 };
 
@@ -90,8 +92,18 @@ function isImage(contentType: string) {
   return contentType.startsWith("image/");
 }
 
-export function createFederationUseCases(store: FederationStore, host: FederationHost, options: { pullHoldMs?: number } = {}) {
+/**
+ * `publicBaseUrl`: this Paperclip's own address, used when the board gives none.
+ * `fallbackRelayUrl`: the relay every invite offers as a second way in.
+ */
+export function createFederationUseCases(store: FederationStore, host: FederationHost, options: { pullHoldMs?: number; publicBaseUrl?: string | null; fallbackRelayUrl?: string | null } = {}) {
   const pullHoldMs = options.pullHoldMs ?? FEDERATION_PULL_HOLD_MS;
+  const usable = (url: string | null | undefined) => {
+    const normalized = url?.trim() ? normalizePeerUrl(url) : "";
+    return normalized && isAllowedPeerUrl(normalized) ? normalized : "";
+  };
+  const knownSelfUrl = usable(options.publicBaseUrl);
+  const fallbackRelayUrl = usable(options.fallbackRelayUrl);
   /** Held fetches per link, woken when a message is queued. */
   const pullWaiters = new Map<string, Set<() => void>>();
   /** Fetch nonces seen per link (a captured fetch cannot be replayed to read messages). */
@@ -171,18 +183,28 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
   // ---------------------------------------------------------------- pairing
 
   /**
-   * `relayUrl` instead of an address: this Paperclip cannot be reached and gets
-   * its requests through a mailbox at that relay. Its address becomes the mailbox.
+   * One code, two ways in. The code carries this Paperclip's address (given, or
+   * the one it knows) and, with a relay set up, its mailbox there as a second
+   * way; the other side takes the first one that answers. `relayUrl` alone:
+   * this Paperclip cannot be reached and comes in only through that relay.
    */
-  async function createInvite(input: { companyId: string; projectId: string; selfUrl: string; relayUrl?: string; userId: string | null }) {
-    const relayUrl = input.relayUrl?.trim() ? normalizePeerUrl(input.relayUrl) : "";
-    if (relayUrl && !isAllowedPeerUrl(relayUrl)) throw new FederationError(422, "The relay must use HTTPS, a Tailscale name or this machine.", "insecure_url");
-    const selfUrl = relayUrl ? relayAddress(relayUrl, randomBytes(18).toString("base64url")) : normalizePeerUrl(input.selfUrl);
-    if (!isAllowedPeerUrl(selfUrl)) throw new FederationError(422, "The address must use HTTPS, a Tailscale name or this machine.", "insecure_url");
+  async function createInvite(input: { companyId: string; projectId: string; selfUrl?: string; relayUrl?: string; userId: string | null }) {
+    const relayOnly = input.relayUrl?.trim() ? normalizePeerUrl(input.relayUrl) : "";
+    if (relayOnly && !isAllowedPeerUrl(relayOnly)) throw new FederationError(422, "The relay must use HTTPS, a Tailscale name or this machine.", "insecure_url");
+    const given = !relayOnly && input.selfUrl?.trim() ? normalizePeerUrl(input.selfUrl) : "";
+    if (given && !isAllowedPeerUrl(given)) throw new FederationError(422, "The address must use HTTPS, a Tailscale name or this machine.", "insecure_url");
+    const direct = relayOnly ? "" : given || knownSelfUrl;
+    const relay = relayOnly || fallbackRelayUrl;
+    if (!direct && !relay) {
+      throw new FederationError(422, "This Paperclip knows no address the other side could use, and no relay is set up. Enter this Paperclip's address, or a relay.", "no_address");
+    }
     const project = await store.project(input.projectId);
     if (!project || project.companyId !== input.companyId) throw new FederationError(404, "Project not found", "project_not_found");
     const keys = generateKeyPair();
     const secret = newInviteSecret();
+    const mailbox = relayOnly ? randomBytes(18).toString("base64url") : relayMailboxId(keys.privateKey);
+    const selfUrl = direct || relayAddress(relay, mailbox);
+    const secondWay = direct && relay ? relayAddress(relay, mailbox) : undefined;
     const link = await store.createLink({
       id: randomUUID(),
       companyId: input.companyId,
@@ -205,20 +227,32 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       reachability: "push",
       createdByUserId: input.userId,
     });
-    const code = encodeInvite({ url: selfUrl, linkId: link.id, secret, name: await store.companyName(input.companyId), project: project.name });
+    const code = encodeInvite({ url: selfUrl, relay: secondWay, linkId: link.id, secret, name: await store.companyName(input.companyId), project: project.name });
     // The mailbox must be fetched from before the other side redeems the code.
-    if (relayUrl) host.linksChanged();
+    if (relay) host.linksChanged();
     await host.logActivity({ companyId: input.companyId, actorUserId: input.userId, action: "federation.invite_created", entityId: link.id, details: { projectId: input.projectId, selfUrl } });
     return { link, code };
   }
 
-  /** `selfUrl` empty: this Paperclip cannot be reached from outside and fetches its messages. */
-  async function redeemInvite(input: { companyId: string; projectId: string; code: string; selfUrl: string; userId: string | null }) {
+  /**
+   * `selfUrl` empty: this Paperclip cannot be reached from outside and fetches
+   * its messages. Not given: the address it knows, if any; the other side checks
+   * it, and if it does not answer there this side fetches.
+   */
+  async function redeemInvite(input: { companyId: string; projectId: string; code: string; selfUrl?: string; userId: string | null }) {
     const invite = decodeInvite(input.code);
     if (!invite) throw new FederationError(422, "This is not a Paperclip invite code.", "invalid_code");
-    const peerUrl = normalizePeerUrl(invite.url);
-    if (!isAllowedPeerUrl(peerUrl)) throw new FederationError(422, "The invite points to an insecure address.", "insecure_url");
-    const selfUrl = input.selfUrl.trim() ? normalizePeerUrl(input.selfUrl) : "";
+    const ways = [...new Set([invite.url, invite.relay].filter((url): url is string => Boolean(url)).map(normalizePeerUrl))];
+    if (!ways.every(isAllowedPeerUrl)) throw new FederationError(422, "The invite points to an insecure address.", "insecure_url");
+    // The first way that answers; the last one is tried in any case.
+    let peerUrl = ways.at(-1)!;
+    for (const way of ways.slice(0, -1)) {
+      if (await host.probe(way).catch(() => false)) {
+        peerUrl = way;
+        break;
+      }
+    }
+    const selfUrl = input.selfUrl === undefined ? knownSelfUrl : input.selfUrl.trim() ? normalizePeerUrl(input.selfUrl) : "";
     if (selfUrl && !isAllowedPeerUrl(selfUrl)) throw new FederationError(422, "The address must use HTTPS, a Tailscale name or this machine.", "insecure_url");
     const project = await store.project(input.projectId);
     if (!project || project.companyId !== input.companyId) throw new FederationError(404, "Project not found", "project_not_found");
@@ -230,6 +264,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     const request: PairRequest = {
       inviteLinkId: invite.linkId,
       secret: invite.secret,
+      inviteUrl: peerUrl,
       peer: {
         linkId,
         url: selfUrl,
@@ -295,7 +330,12 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     if (!peer?.linkId || !peer.publicKey || (peerUrl && !isAllowedPeerUrl(peerUrl))) throw new FederationError(422, "The pairing request is incomplete.", "pair_invalid");
     // No address, or nobody answers there: that side is behind a firewall and fetches from us.
     const peerPulls = !peerUrl || !(await host.probe(peerUrl).catch(() => false));
+    // The other side came in through our relay mailbox: that is our address from now on.
+    const usedWay = typeof request.inviteUrl === "string" ? normalizePeerUrl(request.inviteUrl) : "";
+    const usedMailbox = parseRelayAddress(usedWay);
+    const keepsMailbox = usedMailbox && usedWay !== invite.selfUrl && usedMailbox.mailbox === relayMailboxId(host.unseal(invite.localPrivateKeySealed));
     const updated = await store.updateLink(invite.id, {
+      ...(keepsMailbox ? { selfUrl: usedWay } : {}),
       status: "active",
       name: peer.companyName || "Partner",
       shortCode: await uniqueShortCode(invite.companyId, deriveShortCode(peer.companyName), invite.id),
@@ -310,8 +350,10 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       inviteExpiresAt: null,
       lastContactAt: host.now(),
     });
+    // The invite's spare mailbox closes, or becomes the link's own.
+    host.linksChanged();
     const project = await store.project(invite.projectId);
-    await host.logActivity({ companyId: invite.companyId, actorUserId: null, action: "federation.linked", entityId: invite.id, details: { peerUrl, peerCompanyName: peer.companyName, peerPulls } });
+    await host.logActivity({ companyId: invite.companyId, actorUserId: null, action: "federation.linked", entityId: invite.id, details: { peerUrl, peerCompanyName: peer.companyName, peerPulls, viaRelay: Boolean(keepsMailbox || parseRelayAddress(updated?.selfUrl)) } });
     return {
       linkId: invite.id,
       publicKey: invite.localPublicKey,
@@ -1079,10 +1121,13 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
   /** Mailboxes this side fetches its requests from, one per invite or link reached through a relay. */
   async function relayMailboxes() {
     const mailboxes: Array<{ linkId: string; relayUrl: string; mailbox: string; key: string }> = [];
-    for (const link of await store.listRelayedLinks()) {
-      const address = parseRelayAddress(link.selfUrl);
+    for (const link of await store.listRelayedLinks(host.now())) {
+      const privateKey = host.unseal(link.localPrivateKeySealed);
+      const own = parseRelayAddress(link.selfUrl);
+      // An open invite with a direct address also waits at the relay, its second way in.
+      const address = own ?? (link.status === "invited" && fallbackRelayUrl ? { relayUrl: fallbackRelayUrl, mailbox: relayMailboxId(privateKey) } : null);
       if (!address) continue;
-      mailboxes.push({ linkId: link.id, ...address, key: relayMailboxKey(host.unseal(link.localPrivateKeySealed)) });
+      mailboxes.push({ linkId: link.id, ...address, key: relayMailboxKey(privateKey) });
     }
     return mailboxes;
   }
