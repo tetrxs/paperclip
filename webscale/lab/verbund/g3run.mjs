@@ -11,6 +11,7 @@
 // B behind a firewall: G3_FIREWALL=noaddress (B joins without an address) or
 // G3_FIREWALL=deadport (B names an address where nobody answers; A's probe fails).
 // Both behind a firewall: G3_FIREWALL=both (A only through a relay mailbox, B fetches).
+// No choice at all: G3_FIREWALL=auto (see netzlagen.sh, which sets each server's own address).
 // Either way A never reaches B, and B fetches its messages.
 
 import fs from "node:fs";
@@ -61,9 +62,10 @@ if (scenario === "setup") {
   const projectA = await call(A, "POST", `/companies/${A.companyId}/projects`, { name: `Webshop (${tag})` });
   const projectB = await call(B, "POST", `/companies/${B.companyId}/projects`, { name: `Shop Relaunch (${tag})` });
   // both: neither side can be reached; A gets its requests through a mailbox at the relay, B fetches.
+  // auto: nobody chooses anything; Paperclip takes its known address and its relay (V3).
   const invite = await call(A, "POST", `/companies/${A.companyId}/projects/${projectA.id}/federation/invites`,
-    FIREWALL === "both" ? { relayUrl: RELAY } : { selfUrl: A.url });
-  const selfUrlB = FIREWALL === "noaddress" || FIREWALL === "both" ? "" : FIREWALL === "deadport" ? "http://127.0.0.1:3398" : B.url;
+    FIREWALL === "auto" ? {} : FIREWALL === "both" ? { relayUrl: RELAY } : { selfUrl: A.url });
+  const selfUrlB = FIREWALL === "auto" ? undefined : FIREWALL === "noaddress" || FIREWALL === "both" ? "" : FIREWALL === "deadport" ? "http://127.0.0.1:3398" : B.url;
   const paired = Date.now();
   const linkB = await call(B, "POST", `/companies/${B.companyId}/projects/${projectB.id}/federation/redeem`, { code: invite.code, selfUrl: selfUrlB });
   result.pairSeconds = Math.round((Date.now() - paired) / 100) / 10;
