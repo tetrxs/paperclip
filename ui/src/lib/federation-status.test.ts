@@ -9,6 +9,7 @@ const base = {
   peerUrl: "https://b.example.ts.net",
   lastContactAt: "2026-12-14T11:59:30Z",
   lastError: null as string | null,
+  peerStatus: null as "paused" | "removed" | null,
 };
 
 describe("federationLinkStatus", () => {
@@ -36,7 +37,9 @@ describe("federationLinkStatus", () => {
   });
 
   it("speaks of pauses and open invites", () => {
-    expect(federationLinkStatus({ ...base, status: "paused" }, now)).toEqual({ tone: "paused", text: "Paused by you: messages wait until you resume." });
+    // A pause stops the link: what is written meanwhile is not delivered, and the sentence must not promise otherwise.
+    expect(federationLinkStatus({ ...base, status: "paused" }, now)).toEqual({ tone: "paused", text: "Paused by you: nothing goes back and forth until you resume." });
+    expect(federationLinkStatus({ ...base, peerStatus: "paused" }, now)).toEqual({ tone: "paused", text: "Paused by them: messages to them are not delivered until they resume." });
     expect(federationLinkStatus({ ...base, status: "invited" }, now)).toEqual({ tone: "waiting", text: "Waiting for the other side to join with the code." });
   });
 });

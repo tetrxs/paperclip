@@ -6,7 +6,8 @@ const RELAY_ADDRESS = /^(.+)\/relay\/v1\/to\/[A-Za-z0-9_-]{16,64}$/;
 
 export type FederationLinkStatus = { tone: "ok" | "problem" | "paused" | "waiting"; text: string };
 
-type LinkState = Pick<FederationLink, "status" | "reachability" | "selfUrl" | "peerUrl" | "lastContactAt" | "lastError">;
+type LinkState = Pick<FederationLink, "status" | "reachability" | "selfUrl" | "peerUrl" | "lastContactAt" | "lastError"> &
+  Partial<Pick<FederationLink, "peerStatus">>;
 
 function relayHost(url: string | null) {
   const match = url ? RELAY_ADDRESS.exec(url) : null;
@@ -26,7 +27,9 @@ function minutesSince(iso: string, now: Date) {
 export function federationLinkStatus(link: LinkState, now: Date = new Date()): FederationLinkStatus {
   if (link.status === "invited") return { tone: "waiting", text: "Waiting for the other side to join with the code." };
   if (link.status === "removed") return { tone: "paused", text: "Removed: no messages travel." };
-  if (link.status === "paused") return { tone: "paused", text: "Paused by you: messages wait until you resume." };
+  // A pause stops the link: what is written meanwhile is not delivered.
+  if (link.status === "paused") return { tone: "paused", text: "Paused by you: nothing goes back and forth until you resume." };
+  if (link.peerStatus === "paused") return { tone: "paused", text: "Paused by them: messages to them are not delivered until they resume." };
 
   const lastContact = link.lastContactAt ? new Date(link.lastContactAt).getTime() : null;
   if (link.lastError && (lastContact === null || now.getTime() - lastContact > QUIET_BEFORE_WARNING_MS)) {
