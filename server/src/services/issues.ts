@@ -14050,8 +14050,8 @@ export function issueService(db: Db) {
       const peerChatMessage = Boolean(issue.conversationAgentId && actor.agentId && issue.conversationAgentId !== actor.agentId);
       let federatedChatReply = false;
       if (options?.federatedChatReply && issue.conversationAgentId && actor.agentId === issue.conversationAgentId && !actor.runId) {
-        const [standIn] = await dbOrTx.select({ adapterType: agents.adapterType }).from(agents)
-          .where(and(eq(agents.id, actor.agentId), eq(agents.companyId, issue.companyId)));
+        const [standIn] = await dbOrTx.select().from(agents)
+          .where(and(eq(agents.id, issue.conversationAgentId), eq(agents.companyId, issue.companyId)));
         if (standIn?.adapterType !== "federated") throw forbidden("Only a partner's stand-in delivers chat replies without a run");
         federatedChatReply = true;
       }

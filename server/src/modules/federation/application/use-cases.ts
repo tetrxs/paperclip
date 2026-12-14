@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { personParty } from "./person-party.js";
 import { shareableAppearance, type FederationMessageBody, type FederationPeerAgent } from "../domain/federation.js";
 import { generateKeyPair, hashInviteSecret, looksFresh, newInviteSecret, readLinkHeader, signRequest, verifyRequest } from "./signing.js";
 import {
@@ -20,7 +21,6 @@ import {
   isAllowedPeerUrl,
   nextHop,
   normalizePeerUrl,
-  personParty,
   prepareOutgoingText,
   retryDelayMs,
   standInName,
