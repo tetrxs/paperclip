@@ -135,6 +135,7 @@ export function useRunnerSubmission({
   const lastMessage = comments[comments.length - 1];
   const relayedTo = partner && lastMessage?.authorType === "user"
     ? partner.partnerName ?? "the partner" : null;
+  const relayLinkId = relayedTo ? partner?.linkId ?? null : null;
 
-  return { pending, agentId: pending ? submission.agentId : null, takingLonger, begin, reject, blocked: startupBlocked, relayedTo };
+  return { pending, agentId: pending ? submission.agentId : null, takingLonger, begin, reject, blocked: startupBlocked, relayedTo, relayLinkId };
 }

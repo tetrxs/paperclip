@@ -1,3 +1,4 @@
+import { RelayedToPartner } from "./RelayedToPartner";
 import {
   hasVisibleRunAnswer,
   LEGACY_WITHHELD_RUN_COMMENT,
@@ -2664,6 +2665,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     reject: rejectSubmission,
     blocked: startupBlocked,
     relayedTo: submissionRelayedTo,
+    relayLinkId: submissionRelayLinkId,
   } = useRunnerSubmission({
     issueId: issueId ?? null,
     agentId: issueAssigneeAgentId,
@@ -3616,9 +3618,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                               {bottomBlockerLinks}
                             </>
                           ) : submissionRelayedTo ? (
-                            <p data-testid="task-chat-relayed-to-partner" className="mt-4 text-sm text-muted-foreground">
-                              Sent to {submissionRelayedTo}. The answer appears here.
-                            </p>
+                            <RelayedToPartner companyId={companyId} linkId={submissionRelayLinkId} partner={submissionRelayedTo} />
                           ) : null
                         }
                         contentKey={`${autoFollowContentKey}:${historyRevealed}`}
