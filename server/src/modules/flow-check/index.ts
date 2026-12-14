@@ -55,3 +55,5 @@ export function createFlowCheck(db: Db, host: FlowCheckHost, deps: FlowCheckDeps
     },
   };
 }
+
+export { findWaitReferences, hasWaitReference } from "./domain/wait-references.js";
