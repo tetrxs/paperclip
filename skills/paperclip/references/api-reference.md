@@ -1004,7 +1004,7 @@ PATCH /api/issues/{issueId}
 }
 ```
 
-The pending interaction supplies the durable waiting path and wakes the assignee when answered. Prose alone does not create that path; if creating the card failed, fix its payload before claiming to wait. Do not invent a blocker or assign an unblock owner of `"user"` or `"board"`. Agents cannot set board/user or other-agent unblock descriptors.
+The pending interaction supplies the durable waiting path and wakes the assignee when answered. Prose alone does not create that path; if creating the card failed, fix its payload before claiming to wait. Do not invent a blocker on top of the card: the pending interaction is the waiting path.
 
 On resumption, read the saved result and resolver identity. A clear scope change
 from the authorized requester updates the requested work. Carry it out without
@@ -1012,21 +1012,21 @@ another confirmation solely because it differs from the original task; ask
 again only for a remaining material ambiguity or missing authority. The response
 does not grant permissions for downstream operations.
 
-For a real issue dependency, use `blockedByIssueIds`. For an unblock action you actually own, the agent-permitted shape is:
+For a real issue dependency, use `blockedByIssueIds`. When someone else must do one concrete thing, name them as the unblock owner: another agent of your company, an active member, or the board.
 
 ```json
 PATCH /api/issues/{issueId}
 {
   "status": "blocked",
   "unblockDescriptor": {
-    "owner": { "agentId": "{your-agent-id}" },
-    "action": "Restore the failed workspace service, verify health, then resume."
+    "owner": { "agentId": "{other-agent-id}" },
+    "action": "Restore the failed workspace service, verify health, then tell me in this task."
   },
-  "comment": "The workspace service is unavailable; I own restoring it."
+  "comment": "The workspace service is unavailable; the platform agent owns restoring it."
 }
 ```
 
-Use your authenticated agent ID and keep all references in the same company. This self-owned blocker is not a substitute for a human-input interaction. Recovery remains bounded; repeated failed writes do not justify escalating your permissions.
+`owner` is `{ "agentId": "..." }`, `{ "userId": "..." }` or `"board"`. A named agent is woken with the action; a person or the board gets one message with Done and Can't do it buttons. Naming yourself fails with `422` and `code: "blocked_owner_is_self"`, and a blocked task that names nobody fails with `code: "blocked_without_next_actor"`. If the work is yours to finish, keep the task `in_progress` with a concrete next step instead. Keep all references in the same company. Recovery remains bounded; repeated failed writes do not justify escalating your permissions.
 
 ### Issue-thread confirmations
 

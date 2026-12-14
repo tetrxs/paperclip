@@ -13,15 +13,16 @@ Auftrag: jede offene Aufgabe hat genau einen nächsten Handelnden, den Paperclip
 | 03 Fragekarte nur mit Adressat | `feat/card-addressee` (auf 02 gestapelt) | tetrxs/paperclip#4 (gemergt) | Totzeit 3,0 min, 2 Eingriffe |
 | 04 Zuständigkeit am Laufende | `feat/next-actor-at-run-end` (auf 03 gestapelt) | tetrxs/paperclip#5 (gemergt) | Fall `stillstand` von 91 s Totzeit und 1 Eingriff auf 0 und 0, erledigt nach 9 s statt 162 bis 184 s |
 | 05 Ketten sofort prüfen | `feat/chains-checked-at-once` (auf 04 gestapelt) | tetrxs/paperclip#6 (gemergt) | Fall `pause` von 90 s Totzeit und 1 Eingriff auf 1 bis 3 s und 0, erledigt nach 7 bis 8 s statt 96 s; Summe aller 9 Fälle 3,1 min, 2 Eingriffe |
-| 06 Eingang des Menschen | `feat/human-inbox` (von `webscale/2026.1207`) | tetrxs/paperclip#7 (Entwurf) | DM "Action needed" mit Knöpfen; Schein-Blockade ohne DM; bei nicht zustellbarer DM erledigt nach 5 bis 6 s statt 94 bis 95 s mit Eingriff; Summe 1,6 min, 1 Eingriff |
+| 06 Eingang des Menschen | `feat/human-inbox` (von `webscale/2026.1207`) | tetrxs/paperclip#7 (gemergt) | DM "Action needed" mit Knöpfen; Schein-Blockade ohne DM; bei nicht zustellbarer DM erledigt nach 5 bis 6 s statt 94 bis 95 s mit Eingriff; Summe 1,6 min, 1 Eingriff |
+| 11 Regeln in den Quellcode | `feat/rules-in-source` (von `webscale/2026.1207`) | tetrxs/paperclip#8 (Entwurf) | Jeder Agentenlauf bekommt die Übergaberegeln im Skill und kein `NODE_ENV` des Servers (vorher 0 von 10 Läufen, nachher 60 von 60); mitgelieferte Skills erreichen bestehende Firmen wieder; Summe unverändert 1,6 bis 1,7 min, 1 Eingriff |
 
-Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`, `2026-12-13-durchlauf-05.md`, `2026-12-13-durchlauf-06.md`.
+Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`, `2026-12-13-durchlauf-05.md`, `2026-12-13-durchlauf-06.md`, `2026-12-13-durchlauf-11.md`.
 
 ## Wichtig für die nächste Sitzung
 
-- Vincent hat am 14.12. erlaubt, die Pull Requests zu mergen: #1 bis #6 sind in Reihenfolge mit Merge-Commits in `webscale/2026.1207`. Ab Schritt 06 zweigt jeder Schritt direkt von `webscale/2026.1207` ab. Es gibt hier keine CI.
+- Vincent hat am 14.12. erlaubt, die Pull Requests zu mergen: #1 bis #7 sind in Reihenfolge mit Merge-Commits in `webscale/2026.1207`. Ab Schritt 06 zweigt jeder Schritt direkt von `webscale/2026.1207` ab. Es gibt hier keine CI.
 - Nichts ist auf dem echten Server. Migration `0518` (`mention_deliveries`) ist nur im Labor eingespielt.
-- Labor: Benutzer `lab`, `LAB_HOME=/home/lab/.paperclip-lab`, Port 3199. Neustart mit `runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab LAB_HOME=/home/lab/.paperclip-lab bash webscale/lab/lab.sh stop` und `start`. Skripte laufen mit `labrun` (`/usr/local/bin/labrun`, startet node als `lab`). Tests mit eingebetteter Datenbank nur als `lab`, nicht als root.
+- Labor: Benutzer `lab`, `LAB_HOME=/home/lab/.paperclip-lab`, Port 3199. Neustart mit `runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab LAB_HOME=/home/lab/.paperclip-lab NODE_ENV=production bash webscale/lab/lab.sh stop` und `start` (seit Schritt 11 mit `NODE_ENV=production`, damit eine Vererbung an Agenten auffiele; `$LAB_HOME/envs/<runId>.json` zeigt je Agentenlauf `NODE_ENV` und Skill). API-Aufrufe als Board nur als Benutzer `lab` (der Server vertraut nur Prozessen desselben Benutzers). Skripte laufen mit `labrun` (`/usr/local/bin/labrun`, startet node als `lab`). Tests mit eingebetteter Datenbank nur als `lab`, nicht als root.
 - Messung: `labrun webscale/lab/durchlauf.mjs --label <name>` (etwa 2 bis 11 Minuten). Einzelner Fall: Fallname als erstes Argument.
 
 ## Aufgefallen
@@ -38,6 +39,9 @@ Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-1
 - Schritt 06: `enqueueWakeup` gibt beim Weckruf des Vorgesetzten direkt nach dem Lauf des Bearbeiters keinen Lauf zurück, obwohl der Lauf kommt. `handNextActorRepairToManager` meldet dann `unavailable`; in 04 kann das eine überflüssige Board-Eskalation auslösen. Kandidat für Schritt 09 (siehe auch der erste Punkt oben).
 - Labor: der Fake-Discord läuft als Hintergrundjob (`labrun webscale/lab/fake-discord.mjs`, mit `--status 403` für Zustellfehler). Die Datei `discord-dms.jsonl` nur als `lab` leeren (`runuser -u lab -- truncate -s0 ...`), sonst gehört sie root und der Fake stürzt ab.
 
+- Schritt 11: Paperclip legte installierte mitgelieferte Skills seit paperclipai/paperclip#18334 für immer auf ihre erste Version fest; Server-Updates kamen bei bestehenden Firmen nie an. Behoben (Plan 11, Nachtrag Punkt 5). Auf dem echten Server übernimmt die Firma den neuen Paperclip-Skill beim ersten Lauf nach dem Update von selbst, ohne Handgriff.
+- Typprüfung: `npx tsc --noEmit -p .` im Server sprengt den Speicher dieser Sitzung, seit das Paket `@paperclipai/paperclip-runner` gebaut ist (ohne Build: hunderte Folgefehler TS2307). `npx tsc --noEmit -p tsconfig.build.json` prüft den Quelltext ohne Tests und reicht. `paperclip-skill-utils.test.ts` nur vom Wurzelverzeichnis aus starten.
+
 ## Offen
 
-- Schritte 11, 07, 08, 09, 10 und die Endmessung 12. Verbleibende Totzeit im Labor: `backlog` (Schritt 10); `schein` hängt bis Schritt 07. Der Fall `langjob` fehlt im Szenario bis Schritt 08.
+- Schritte 07, 08, 09, 10 und die Endmessung 12. Verbleibende Totzeit im Labor: `backlog` (Schritt 10); `schein` hängt bis Schritt 07. Der Fall `langjob` fehlt im Szenario bis Schritt 08.

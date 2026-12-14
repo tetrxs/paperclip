@@ -127,6 +127,27 @@ describeDatabase("runtime skill observability", () => {
     ].includes(key)))).toBe(true);
   }, 30_000);
 
+  it("refreshes bundled skills once per process before it reuses an installed selection", async () => {
+    const companyId = randomUUID();
+    await db.insert(companies).values({ id: companyId, name: "Bundled fixture", issuePrefix: `BU${companyId.slice(0, 6)}` });
+    await companySkillService(db).list(companyId);
+    // A second connection stands in for a restarted server with newer bundled skills.
+    const restarted = createDb(database.connectionString);
+    try {
+      const service = companySkillService(restarted);
+      const bundledRefreshes = async () => {
+        exporter.reset();
+        const runId = randomUUID();
+        await withRunExecutionTiming(runId, () => createRunPreparationTiming(runId)("configuration_skills",
+          () => service.listRuntimeSkillEntries(companyId, { onlyKeys: new Set(["paperclipai/paperclip/paperclip"]) })));
+        await provider.forceFlush();
+        return exporter.getFinishedSpans().filter(span => span.name === "skills.inventory.bundled").length;
+      };
+      expect(await bundledRefreshes()).toBe(1);
+      expect(await bundledRefreshes()).toBe(0);
+    } finally { await restarted.$client.end({ timeout: 1 }); }
+  }, 60_000);
+
   it("ends a failed real lock acquisition and preserves the database error", async () => {
     const f = await fixture();
     await f.service.listRuntimeSkillEntries(f.companyId, f.options);

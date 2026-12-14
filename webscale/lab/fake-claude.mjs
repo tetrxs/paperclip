@@ -71,6 +71,30 @@ if (process.env.LAB_HOME && process.env.PAPERCLIP_RUN_ID) {
     fs.writeFileSync(`${process.env.LAB_HOME}/prompts/${process.env.PAPERCLIP_RUN_ID}.txt`, prompt);
   } catch { /* best effort */ }
 }
+// What the agent process inherits and which Paperclip skill it was given (step 11):
+// NODE_ENV, and whether a mounted paperclip SKILL.md carries the hand-off section.
+if (process.env.LAB_HOME && process.env.PAPERCLIP_RUN_ID) {
+  try {
+    const dirs = [];
+    for (let i = 0; i < process.argv.length; i++) if (process.argv[i] === "--add-dir") dirs.push(process.argv[i + 1]);
+    const skills = [];
+    const walk = (dir, depth) => {
+      if (depth > 4) return;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = `${dir}/${entry.name}`;
+        if (entry.isDirectory() || entry.isSymbolicLink()) { try { walk(full, depth + 1); } catch { /* not a directory */ } }
+        else if (entry.name === "SKILL.md" && full.includes("paperclip")) {
+          const text = fs.readFileSync(full, "utf8");
+          if (text.includes("# Paperclip Skill")) skills.push({ path: full, handOffSection: text.includes("Hand-offs and the end of every run") });
+        }
+      }
+    };
+    for (const dir of dirs) { try { walk(dir, 0); } catch { /* unreadable */ } }
+    fs.mkdirSync(`${process.env.LAB_HOME}/envs`, { recursive: true });
+    fs.writeFileSync(`${process.env.LAB_HOME}/envs/${process.env.PAPERCLIP_RUN_ID}.json`,
+      JSON.stringify({ nodeEnv: process.env.NODE_ENV ?? null, addDirs: dirs, skills }));
+  } catch { /* best effort */ }
+}
 if (process.env.LAB_TRACE_FILE) {
   try {
     fs.appendFileSync(process.env.LAB_TRACE_FILE, JSON.stringify({

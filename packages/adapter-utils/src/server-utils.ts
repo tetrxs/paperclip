@@ -3695,6 +3695,10 @@ export function sanitizeInheritedPaperclipEnv(
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...baseEnv };
   delete env.PAPERCLIPAI_CMD;
+  // The server's own mode is not the agent's: a production server made test
+  // runners in agent workspaces load production builds. An adapter that wants
+  // NODE_ENV sets it in its own env, which is applied after this.
+  delete env.NODE_ENV;
   for (const key of Object.keys(env)) {
     if (AGENT_IDENTITY_ENV_KEYS.includes(key.toUpperCase())) {
       delete env[key];
