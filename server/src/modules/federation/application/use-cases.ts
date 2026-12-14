@@ -1118,6 +1118,14 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     return store.listPullingLinks();
   }
 
+  function safeHost(url: string) {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  }
+
   /** Mailboxes this side fetches its requests from, one per invite or link reached through a relay. */
   async function relayMailboxes() {
     const mailboxes: Array<{ linkId: string; relayUrl: string; mailbox: string; key: string }> = [];
@@ -1130,6 +1138,23 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       mailboxes.push({ linkId: link.id, ...address, key: relayMailboxKey(privateKey) });
     }
     return mailboxes;
+  }
+
+  /**
+   * The mailbox loop tells whether the relay answered. A relay that does not is
+   * this link's problem to show; when it answers again, only its own note goes.
+   */
+  async function relayMailboxResult(linkId: string, failure: string | null) {
+    const link = await store.getLink(linkId);
+    if (!link || link.status === "removed") return;
+    const relay = parseRelayAddress(link.selfUrl);
+    const relayName = relay ? safeHost(relay.relayUrl) : "relay";
+    if (failure) {
+      const note = `the relay at ${relayName} does not answer (${failure.slice(0, 120)})`;
+      if (link.lastError !== note) await store.updateLink(link.id, { lastError: note });
+    } else if (link.lastError?.startsWith("the relay at ")) {
+      await store.updateLink(link.id, { lastError: null });
+    }
   }
 
   /**
@@ -1199,6 +1224,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     pullOnce,
     pullingLinks,
     relayMailboxes,
+    relayMailboxResult,
     handleRelayed,
   };
 }

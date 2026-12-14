@@ -182,6 +182,22 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
       expect((await a.fed.relayMailboxes()).map((m) => m.linkId)).toEqual([linkA.id]);
     });
 
+    it("puts a relay that does not answer on the link, and takes it off when the relay answers again", async () => {
+      const { a, b } = await two({ relay: true, aDirect: "https://a.example.ts.net" });
+      unreachable.add(a.url);
+      unreachable.add(b.url);
+      const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: "", userId: "vincent" });
+      await b.fed.redeemInvite({ companyId: b.companyId, projectId: b.projectId, code: invite.code, userId: "partner" });
+      await a.fed.relayMailboxResult(invite.link.id, "fetch failed");
+      expect((await linkOf(invite.link.id)).lastError).toBe("the relay at relay.example.com does not answer (fetch failed)");
+      await a.fed.relayMailboxResult(invite.link.id, null);
+      expect((await linkOf(invite.link.id)).lastError).toBeNull();
+      // Another failure is not the relay's to clear.
+      await db.update(federationLinks).set({ lastError: "status 500" }).where(eq(federationLinks.id, invite.link.id));
+      await a.fed.relayMailboxResult(invite.link.id, null);
+      expect((await linkOf(invite.link.id)).lastError).toBe("status 500");
+    });
+
     it("invites through the relay alone when Paperclip knows no usable address", async () => {
       const { a } = await two({ relay: true, aDirect: "http://203.0.113.5:3100" });
       const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: "", userId: "vincent" });
