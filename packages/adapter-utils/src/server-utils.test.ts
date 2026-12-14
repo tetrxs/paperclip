@@ -838,6 +838,24 @@ describe("runChildProcess", () => {
     }
   });
 
+  it("keeps the server's NODE_ENV out of the child but passes the adapter's own", async () => {
+    const original = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    const childNodeEnv = async (env: Record<string, string>) => {
+      const result = await runChildProcess(randomUUID(), process.execPath, ["-e", "process.stdout.write(String(process.env.NODE_ENV))"], {
+        cwd: process.cwd(), env, timeoutSec: 5, graceSec: 1, onLog: async () => {},
+      });
+      return result.stdout;
+    };
+    try {
+      expect(await childNodeEnv({})).toBe("undefined");
+      expect(await childNodeEnv({ NODE_ENV: "test" })).toBe("test");
+    } finally {
+      if (original === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = original;
+    }
+  });
+
   it.skipIf(process.platform === "win32")(
     "kills descendant processes on timeout via the process group",
     async () => {
