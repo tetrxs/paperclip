@@ -58,7 +58,7 @@ Stand Verbund:
 | Schritt | Zweig | Pull Request | Ergebnis |
 |---|---|---|---|
 | V0 Befund und Plan | `feat/federation-chat` | mit V1 | Chat kommt nie an; beide abgeschottet: Koppeln abgelehnt |
-| V1 Chat mit Partner-Agent | `feat/federation-chat` (von `webscale/2026.1207`) | siehe unten (Entwurf) | Chat bei B nach 0,6 bis 0,7 s, Antwort im Chat nach 1,5 bis 2,7 s; Frage unverändert, fertig nach 4,3 bis 5,0 s; Messung `2026-12-14-verbund-v1.md` |
+| V1 Chat mit Partner-Agent | `feat/federation-chat` (von `webscale/2026.1207`) | tetrxs/paperclip#14 (Entwurf) | Chat bei B nach 0,6 bis 0,7 s, Antwort im Chat nach 1,5 bis 2,7 s; Frage unverändert, fertig nach 4,3 bis 5,0 s; Messung `2026-12-14-verbund-v1.md` |
 
 Labor B: `LAB_HOME=/home/lab/.paperclip-lab-b LAB_PORT=3399`, eingebettete Datenbank auf 54330. Vor einer Verbundmessung frisch koppeln (`labrun webscale/lab/verbund/g3run.mjs setup`), sonst merkt sich der Fake erledigte Schritte aus alten Sitzungen. Als Nächstes V2 (Vermittler für zwei abgeschottete Seiten), dann V3 und V4.
 
