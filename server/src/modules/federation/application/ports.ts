@@ -143,6 +143,8 @@ export interface FederationStore {
   rescheduleOutgoing(linkId: string, now: Date): Promise<void>;
   /** Links on which this side fetches its messages (cannot be reached). */
   listPullingLinks(): Promise<string[]>;
+  /** Links this side delivers to by pushing (it reaches the other side). */
+  listPushingLinks(): Promise<string[]>;
   /**
    * Open invites, and links whose own address is a relay mailbox: this side may
    * fetch from a mailbox for them.

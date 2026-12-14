@@ -226,6 +226,25 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
       .rejects.toThrow();
   });
 
+  it("delivers what waited for a side as soon as that side is back and says hello, not after the backoff", async () => {
+    const { a, b, linkA } = await pair();
+    const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: "vincent" });
+    const [task] = await db.insert(issues).values({ companyId: a.companyId, projectId: a.projectId, title: "Neustart", assigneeAgentId: a.ceoId, identifier: "AB-9" }).returning();
+    unreachable.add(b.url);
+    const question = await comment(task!.id, `[@LAB · Paul](agent://${paulHere}) Bist du da?`, { agentId: a.ceoId });
+    await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: question.id });
+    await a.fed.deliverDue();
+    const [waiting] = await db.select().from(federationMessages).where(and(eq(federationMessages.companyId, a.companyId), eq(federationMessages.status, "pending")));
+    expect(waiting!.attempts).toBe(1); // the next try waits for the backoff
+
+    // B starts again and greets the sides it reaches; A sends at once.
+    unreachable.delete(b.url);
+    await b.fed.announce();
+    await a.fed.deliverDue();
+    const delivered = await db.select().from(issues).where(eq(issues.companyId, b.companyId));
+    expect(delivered.map((i) => i.title)).toContain("AB · Neustart");
+  });
+
   it("carries a question with a file to the other side and the answer back", async () => {
     const { a, b, linkA } = await pair();
     const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: "vincent" });
