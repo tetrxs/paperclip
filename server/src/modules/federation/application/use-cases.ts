@@ -1020,15 +1020,24 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
   async function announce() {
     for (const linkId of await store.listPushingLinks()) {
       const link = await store.getLink(linkId);
-      if (!link || link.status !== "active" || !link.peerUrl || !link.peerLinkId) continue;
-      const body = JSON.stringify({ messages: [] });
-      const headers = signRequest({ privateKey: host.unseal(link.localPrivateKeySealed), linkId: link.peerLinkId, body, now: host.now() });
-      try {
-        const response = await host.post(`${link.peerUrl}/api/federation/v1/exchange`, body, headers);
-        if (response.status === 200) await store.updateLink(link.id, { lastContactAt: host.now(), lastError: null });
-      } catch (error) {
-        host.log("info", "federation hello not delivered", { linkId: link.id, reason: error instanceof Error ? error.message : String(error) });
+      if (link) await greet(link);
+    }
+  }
+
+  /** An empty exchange to a side we push to: tells it we are here. */
+  async function greet(link: FederationLink) {
+    if (link.status !== "active" || link.reachability !== REACH_PUSH || !link.peerUrl || !link.peerLinkId) return;
+    const body = JSON.stringify({ messages: [] });
+    const headers = signRequest({ privateKey: host.unseal(link.localPrivateKeySealed), linkId: link.peerLinkId, body, now: host.now() });
+    try {
+      const response = await host.post(`${link.peerUrl}/api/federation/v1/exchange`, body, headers);
+      if (response.status === 200) {
+        // They answer, so an old delivery failure is over; a note about our own relay is not.
+        const stale = link.lastError && !link.lastError.startsWith("the relay at ");
+        await store.updateLink(link.id, { lastContactAt: host.now(), ...(stale ? { lastError: null } : {}) });
       }
+    } catch (error) {
+      host.log("info", "federation hello not delivered", { linkId: link.id, reason: error instanceof Error ? error.message : String(error) });
     }
   }
 
@@ -1179,6 +1188,8 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       if (link.lastError !== note) await store.updateLink(link.id, { lastError: note });
     } else if (link.lastError?.startsWith("the relay at ")) {
       await store.updateLink(link.id, { lastError: null });
+      // Our mailbox works again: the partner may have given up for a while, so greet it.
+      await greet(link);
     }
   }
 

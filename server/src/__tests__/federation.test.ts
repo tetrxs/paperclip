@@ -198,6 +198,18 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
       expect((await linkOf(invite.link.id)).lastError).toBe("status 500");
     });
 
+    it("greets the partner when its relay mailbox answers again, so what waited for it goes at once", async () => {
+      const { a, b } = await two({ relay: true, aDirect: "https://a.example.ts.net", bPublic: "https://b.example.ts.net" });
+      unreachable.add(a.url); // A is reached only through its mailbox; A reaches B directly
+      const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: "", userId: "vincent" });
+      await b.fed.redeemInvite({ companyId: b.companyId, projectId: b.projectId, code: invite.code, userId: "partner" });
+      expect((await linkOf(invite.link.id)).reachability).toBe("push");
+      await a.fed.relayMailboxResult(invite.link.id, "fetch failed");
+      posted.length = 0;
+      await a.fed.relayMailboxResult(invite.link.id, null);
+      expect(posted).toEqual([`${b.url}/api/federation/v1/exchange`]);
+    });
+
     it("invites through the relay alone when Paperclip knows no usable address", async () => {
       const { a } = await two({ relay: true, aDirect: "http://203.0.113.5:3100" });
       const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: "", userId: "vincent" });
