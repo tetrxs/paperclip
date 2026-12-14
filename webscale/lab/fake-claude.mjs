@@ -492,6 +492,12 @@ async function main() {
       return finish(false);
     }
   }
+  // The agent named as the owner of a block acts on a task it does not own.
+  const blockOwner = issue.unblockDescriptor?.owner;
+  if (issue.status === "blocked" && issue.assigneeAgentId !== me.json?.id && blockOwner?.agentId === me.json?.id) {
+    await runSteps(parseDirective(issue.description, myName), issue);
+    return finish(false);
+  }
   if (["done", "cancelled"].includes(issue.status) || issue.assigneeAgentId !== me.json?.id) {
     text(`Task ${issue.identifier ?? issueId} is not mine to work on right now.`);
     return finish(false);

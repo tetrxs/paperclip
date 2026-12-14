@@ -5,7 +5,7 @@
 // When a task stays dead for --intervene-after seconds, the script nudges it like a person
 // would and counts that as an intervention from outside.
 //
-// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand,pause,schein]
+// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand,pause,schein,uebergabe]
 //          [--label text] [--intervene-after 90] [--timeout 900] [--max-nudges 8]
 // Writes $LAB_HOME/results/durchlauf-<label>-<time>.json and prints it.
 
@@ -25,7 +25,7 @@ const opt = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
 };
-const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock", "stillstand", "pause", "schein"];
+const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock", "stillstand", "pause", "schein", "uebergabe"];
 // A simulated person reads the lab DMs (fake-discord.mjs) and answers this many seconds after one arrives.
 const humanDelay = Number(opt("human-delay", 5));
 const dmFile = path.join(labHome, "discord-dms.jsonl");
@@ -212,6 +212,17 @@ const CASES = {
     const x = await createIssue("schein", "Import auswerten", "Mia", spec);
     return { issues: [x], nudge: (issue) => boardComment(issue.id, "Import ist fertig.") };
   },
+  // Step 07: an agent hands its task to the reviewer and still writes its handover note.
+  // A run cancelled at the hand-off loses the note.
+  async uebergabe() {
+    const spec = {
+      Mia: [...work(), { handoff: "Paul", status: "todo", comment: "Entwurf steht, Paul prüft." },
+        { sleepMs: 1500 }, { comment: "Übergabenotiz: Quellen liegen im Ordner Entwurf." }],
+      Paul: [...work(), { status: "done", comment: "Geprüft und freigegeben." }],
+    };
+    const x = await createIssue("uebergabe", "Newsletter entwerfen", "Mia", spec);
+    return { issues: [x], expectComments: ["Übergabenotiz"], nudge: (issue) => boardComment(issue.id, "Bitte weitermachen.") };
+  },
 };
 
 const sql = postgres(dbUrl(), { max: 3, onnotice: () => {} });
@@ -325,6 +336,19 @@ for (const m of mentionRows) {
 const [reassigned] = await sql`
   select count(*)::int as n from heartbeat_runs
   where company_id = ${lab.companyId} and created_at >= to_timestamp(${t0 / 1000}) and error_code = 'issue_reassigned'`;
+// Per case: runs stopped before their end, and comments a run meant to write but never did.
+for (const c of cases) {
+  c.cancelledRuns = Object.fromEntries((await sql`
+    select coalesce(error_code, 'none') as code, count(*)::int as n from heartbeat_runs
+    where company_id = ${lab.companyId} and created_at >= to_timestamp(${t0 / 1000}) and status = 'cancelled'
+      and context_snapshot->>'issueId' in ${sql(c.ids)}
+    group by 1`).map((r) => [r.code, r.n]));
+  c.missingComments = [];
+  for (const text of c.expectComments ?? []) {
+    const [hit] = await sql`select 1 from issue_comments where issue_id in ${sql(c.ids)} and body like ${"%" + text + "%"} limit 1`;
+    if (!hit) c.missingComments.push(text);
+  }
+}
 const mentionRunsBound = await sql`
   select count(*)::int as n, count(*) filter (where r.issue_id is not null or r.context_snapshot ? 'issueId')::int as bound
   from heartbeat_runs r where r.company_id = ${lab.companyId} and r.created_at >= to_timestamp(${t0 / 1000})
@@ -343,6 +367,8 @@ const perCase = cases.map((c) => {
     doneAfterSeconds: states.every((s) => s.doneAt !== null) ? Math.max(...states.map((s) => s.doneAt)) : null,
     dms: states.flatMap((s) => s.dms),
     humanAnswers: states.reduce((sum, s) => sum + s.answers, 0),
+    cancelledRuns: c.cancelledRuns,
+    missingComments: c.missingComments,
   };
 });
 const result = {
@@ -357,6 +383,7 @@ const result = {
     lostMentions,
     selfBlocks: perCase.reduce((sum, c) => sum + c.selfBlocks, 0),
     reassignedCancels: reassigned.n,
+    missingComments: perCase.reduce((sum, c) => sum + c.missingComments.length, 0),
     mentionRuns: mentionRunsBound[0].n,
     mentionRunsBoundToIssue: mentionRunsBound[0].bound,
     casesDone: `${perCase.filter((c) => c.done).length}/${perCase.length}`,
