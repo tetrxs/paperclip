@@ -243,6 +243,8 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     try {
       response = await host.post(`${peerUrl}/api/federation/v1/pair`, JSON.stringify(request), {});
     } catch (error) {
+      const relay = parseRelayAddress(peerUrl);
+      if (relay) throw new FederationError(502, `The relay at ${relay.relayUrl} did not answer. Check that it runs and that this Paperclip can reach it.`, "relay_unreachable");
       throw new FederationError(502, `The other Paperclip did not answer at ${peerUrl}. The side that creates the invite must be reachable; if yours is and theirs is not, swap: you invite, they join.`, "peer_unreachable");
     }
     if (response.status !== 200) {

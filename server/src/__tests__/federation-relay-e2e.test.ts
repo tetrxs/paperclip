@@ -129,6 +129,14 @@ describeEmbeddedPostgres("federation through a relay, both sides unreachable", (
     await waitFor(async () => a.wakes.includes(task!.id));
   }, 60_000);
 
+  it("names the relay when it cannot be reached", async () => {
+    const a = await side("Agentur Berg", "AB", "Lena");
+    const b = await side("Labor", "LAB", "Paul");
+    const invite = await a.fed.createInvite({ companyId: a.companyId, projectId: a.projectId, selfUrl: "", relayUrl: "http://127.0.0.1:9", userId: "vincent" });
+    await expect(b.fed.redeemInvite({ companyId: b.companyId, projectId: b.projectId, code: invite.code, selfUrl: "", userId: "partner" }))
+      .rejects.toMatchObject({ code: "relay_unreachable", message: expect.stringContaining("http://127.0.0.1:9") });
+  }, 30_000);
+
   it("a relayed side that is offline is reported at once, not after a long wait", async () => {
     const a = await side("Agentur Berg", "AB", "Lena");
     const b = await side("Labor", "LAB", "Paul");
