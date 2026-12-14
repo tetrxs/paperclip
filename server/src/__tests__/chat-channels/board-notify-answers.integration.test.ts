@@ -104,4 +104,31 @@ describeEmbeddedPostgres("chat channels: answers to board notifications", () => 
       await service.shutdown();
     }
   });
+
+  it("puts the person's Done from an action message into the task and wakes the assignee", async () => {
+    const { endpoint, callbacks, fixture, externalUserId, issue, wakeup, service } = await setup();
+    try {
+      await db.insert(boardNotifyMessages).values({
+        companyId: fixture.companyId, endpointId: endpoint.id, recipientUserId: "owner-user",
+        providerChannelId: "666666666666666601", providerMessageId: "888888888888888803", kind: "action_needed", issueId: issue.id,
+      });
+      const before = wakeup.mock.calls.length;
+      await callbacks.onAction!({
+        endpointId: endpoint.id,
+        provider: "discord",
+        event: {
+          actionId: `pcbn:act:${issue.id}:0`, value: "", messageId: "888888888888888803", threadId: "discord:@me:666666666666666601",
+          user: { userId: externalUserId, userName: "vincent", fullName: "Vincent", isBot: false, isMe: false, isSystem: false },
+          raw: {},
+        },
+      } as never);
+
+      const comments = await db.select().from(issueComments).where(eq(issueComments.issueId, issue.id));
+      expect(comments.map((c) => ({ body: c.body, authorUserId: c.authorUserId }))).toEqual([{ body: "Done: I did what was asked.", authorUserId: "owner-user" }]);
+      const wakes = wakeup.mock.calls.slice(before);
+      expect(wakes.map((call) => call[0])).toEqual([fixture.assignedAgentId]);
+    } finally {
+      await service.shutdown();
+    }
+  });
 });

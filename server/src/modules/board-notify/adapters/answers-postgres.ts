@@ -1,11 +1,12 @@
-import { and, eq } from "drizzle-orm";
-import { boardNotifyMessages, issueThreadInteractions, type Db } from "@paperclipai/db";
+import { and, eq, gte } from "drizzle-orm";
+import { boardNotifyMessages, issues as issueTable, issueThreadInteractions, type Db } from "@paperclipai/db";
 import { logActivity } from "../../../services/activity-log.js";
 import { evaluateIssueThreadInteractionResolverAudience } from "../../../services/issue-thread-interaction-resolution.js";
 import { issueThreadInteractionService } from "../../../services/issue-thread-interactions.js";
 import { issueService } from "../../../services/issues.js";
 import type { AnswerPorts, OpenQuestion } from "../application/answers.js";
 import type { SentRecord } from "../application/ports.js";
+import type { NotifyEvent } from "../domain/classify.js";
 
 type Wakeup = (agentId: string, options: Record<string, unknown>) => Promise<unknown>;
 
@@ -33,7 +34,31 @@ export function createSentMessageStore(db: Db) {
     };
   }
 
-  return { recordSent, findSent };
+  /**
+   * One message per matter: a question card is one matter, and so is a block
+   * from the moment it began. Handovers and other news use the in-memory window.
+   */
+  async function alreadyDelivered(event: NotifyEvent, userId: string): Promise<boolean> {
+    const mine = and(eq(boardNotifyMessages.companyId, event.companyId), eq(boardNotifyMessages.recipientUserId, userId));
+    if (event.kind === "question_open") {
+      const [row] = await db.select({ id: boardNotifyMessages.id }).from(boardNotifyMessages)
+        .where(and(mine, eq(boardNotifyMessages.interactionId, event.entityId))).limit(1);
+      return Boolean(row);
+    }
+    if (event.kind !== "action_needed" || event.matter !== "blocked" || !event.issueId) return false;
+    const [issue] = await db.select({ since: issueTable.blockedTransitionAt }).from(issueTable)
+      .where(and(eq(issueTable.id, event.issueId), eq(issueTable.companyId, event.companyId)));
+    if (!issue?.since) return false;
+    const [row] = await db.select({ id: boardNotifyMessages.id }).from(boardNotifyMessages).where(and(
+      mine,
+      eq(boardNotifyMessages.issueId, event.issueId),
+      eq(boardNotifyMessages.kind, "action_needed"),
+      gte(boardNotifyMessages.createdAt, issue.since),
+    )).limit(1);
+    return Boolean(row);
+  }
+
+  return { recordSent, findSent, alreadyDelivered };
 }
 
 /** The writes an answer makes, against Paperclip's tables and services. */

@@ -29,6 +29,7 @@ const HEADLINES: Record<NotifyEvent["kind"], string> = {
   run_failed: "Run failed",
   agent_message: "Message",
   question_open: "Question",
+  action_needed: "Action needed",
 };
 
 const MESSAGE_LABELS: Record<string, string> = { result: "result", problem: "problem", status: "update" };

@@ -1,4 +1,4 @@
-import { buttonsForQuestion, decodeAnswerButton } from "../domain/answers.js";
+import { actionReply, buttonsForQuestion, decodeActionButton, decodeAnswerButton } from "../domain/answers.js";
 import type { SentRecord } from "./ports.js";
 
 /** A question card as stored in the task. */
@@ -77,7 +77,32 @@ export function createHandleAnswers(ports: AnswerPorts) {
     return true;
   }
 
+  /** A click on done or cannot under an action message: the person's word goes into the task. */
+  async function actionButton(input: ButtonInput, action: NonNullable<ReturnType<typeof decodeActionButton>>): Promise<boolean> {
+    const refuse = async (reason: string, text: string) => {
+      ports.log("info", "action button refused", { issueId: action.issueId, reason });
+      await tell(input, text);
+      return true;
+    };
+    const record = await ports.findSent(input.endpointId, input.messageId);
+    if (!record || record.kind !== "action_needed" || record.issueId !== action.issueId) {
+      return refuse("unknown message", "This button no longer works. Please answer in the task.");
+    }
+    if (record.recipientUserId !== input.userId) return refuse("other person", "This was sent to someone else.");
+    try {
+      const added = await ports.addReply(record, actionReply(action.choice), input.userId);
+      ports.log("info", "action answered from chat", { issueId: action.issueId, choice: action.choice });
+      await tell(input, added.identifier ? `Added to ${added.identifier}.` : "Added to the task.");
+    } catch (error) {
+      ports.log("warn", "action not answered from chat", { issueId: action.issueId, detail: error instanceof Error ? error.message : String(error) });
+      await tell(input, "That did not work. Please answer in the task.");
+    }
+    return true;
+  }
+
   async function button(input: ButtonInput): Promise<boolean> {
+    const action = decodeActionButton(input.actionId);
+    if (action) return actionButton(input, action);
     const decoded = decodeAnswerButton(input.actionId);
     if (!decoded) return false;
     const refuse = async (reason: string, text: string) => {

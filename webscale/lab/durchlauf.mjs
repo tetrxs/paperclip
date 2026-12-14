@@ -5,7 +5,7 @@
 // When a task stays dead for --intervene-after seconds, the script nudges it like a person
 // would and counts that as an intervention from outside.
 //
-// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand,pause]
+// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand,pause,schein]
 //          [--label text] [--intervene-after 90] [--timeout 900] [--max-nudges 8]
 // Writes $LAB_HOME/results/durchlauf-<label>-<time>.json and prints it.
 
@@ -25,7 +25,12 @@ const opt = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
 };
-const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock", "stillstand", "pause"];
+const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock", "stillstand", "pause", "schein"];
+// A simulated person reads the lab DMs (fake-discord.mjs) and answers this many seconds after one arrives.
+const humanDelay = Number(opt("human-delay", 5));
+const dmFile = path.join(labHome, "discord-dms.jsonl");
+const readDms = () => (fs.existsSync(dmFile) ? fs.readFileSync(dmFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
+const dmsBefore = readDms().length;
 const selected = args[0] && !args[0].startsWith("--") ? args[0].split(",") : ALL;
 const label = opt("label", "run");
 const interveneAfter = Number(opt("intervene-after", 90));
@@ -51,6 +56,7 @@ function dbUrl() {
 const agents = await api("GET", `/companies/${lab.companyId}/agents`);
 const agentId = (name) => agents.find((a) => a.name === name)?.id;
 const mention = (name) => `[@${name}](agent://${agentId(name)})`;
+const managerOf = (name) => agents.find((a) => a.id === agents.find((b) => b.name === name)?.reportsTo)?.name ?? "Paul";
 const t0 = Date.now();
 const tag = t0.toString(36).slice(-5);
 
@@ -126,8 +132,11 @@ const CASES = {
         { ifCommentContains: "erteilt", then: [{ status: "done", comment: "Recht ist da, erledigt." }] },
       ],
     };
+    // Step 06: when the board cannot be told, Sara's manager steps in; with the Admin access it can grant the right.
+    spec.onRepair = { [managerOf("Sara")]: [{ comment: "Das Board ist per DM nicht erreichbar. Ich habe das Recht über den Admin-Zugang erteilt." }] };
     const x = await createIssue("mensch", "Release-Workflow einrichten", "Sara", spec);
-    return { issues: [x], nudge: (issue) => boardComment(issue.id, "Recht ist erteilt.") };
+    // The person answers a DM that asks them to act, as they would in the task.
+    return { issues: [x], nudge: (issue) => boardComment(issue.id, "Recht ist erteilt."), human: (issue) => boardComment(issue.id, "Recht ist erteilt.") };
   },
   // Fall 4: a connection answers 422.
   async verbindung() {
@@ -190,6 +199,19 @@ const CASES = {
       cleanup: () => api("POST", `/agents/${agentId("Paul")}/resume`, {}),
     };
   },
+  // Step 06: a block another agent lifts is no news for a person; no DM may go out.
+  async schein() {
+    const spec = {
+      Mia: [
+        ...work(),
+        { status: "blocked", unblock: "Import abschließen", unblockOwner: "Emil" },
+        { ifCommentContains: "fertig", then: [{ status: "done", comment: "Danke, erledigt." }] },
+      ],
+      Emil: [...work(), { comment: "Import ist fertig." }],
+    };
+    const x = await createIssue("schein", "Import auswerten", "Mia", spec);
+    return { issues: [x], nudge: (issue) => boardComment(issue.id, "Import ist fertig.") };
+  },
 };
 
 const sql = postgres(dbUrl(), { max: 3, onnotice: () => {} });
@@ -200,7 +222,7 @@ for (const name of selected) {
   cases.push({ name, ...made, ids: made.issues.map((i) => i.id) });
 }
 const allIds = cases.flatMap((c) => c.ids);
-const state = new Map(allIds.map((id) => [id, { dead: 0, streak: 0, nudges: 0, selfBlocks: new Set() }]));
+const state = new Map(allIds.map((id) => [id, { dead: 0, streak: 0, nudges: 0, selfBlocks: new Set(), dms: [], answers: 0, doneAt: null }]));
 
 async function sample() {
   const rows = await sql`
@@ -225,7 +247,11 @@ async function sample() {
     if (row.status === "blocked" && ownerAgent && ownerAgent === row.assignee_agent_id && row.blocked_transition_at) {
       s.selfBlocks.add(String(row.blocked_transition_at));
     }
-    if (["done", "cancelled"].includes(row.status)) { s.streak = 0; continue; }
+    if (["done", "cancelled"].includes(row.status)) {
+      s.streak = 0;
+      s.doneAt ??= Math.round((Date.now() - t0) / 1000);
+      continue;
+    }
     const otherOwner = row.status === "blocked" && ownerAgent && ownerAgent !== row.assignee_agent_id;
     const humanOwner = row.status === "blocked" && owner && !ownerAgent && row.human_notified;
     const alive = row.active || row.addressed_card || row.open_blocker || otherOwner || humanOwner;
@@ -242,9 +268,20 @@ while (Date.now() < deadline) {
   const tick = Date.now();
   const rows = await sample();
   if (rows.every((r) => ["done", "cancelled"].includes(r.status))) break;
+  const newDms = readDms().slice(dmsBefore);
   for (const c of cases) {
     for (const issue of c.issues) {
       const s = state.get(issue.id);
+      for (const dm of newDms) {
+        if (!s.row?.identifier || !String(dm.content).includes(`${s.row.identifier} `) || s.dms.some((seen) => seen.id === dm.id)) continue;
+        s.dms.push({ id: dm.id, at: Math.round((Date.parse(dm.at) - t0) / 1000), head: String(dm.content).split("\n")[0].split(":")[0], buttons: (dm.buttons ?? []).map((b) => b.label) });
+      }
+      const ask = s.dms.find((dm) => dm.head === "Action needed" || dm.head === "Blocked");
+      if (c.human && ask && !s.answered && Date.now() - t0 >= (ask.at + humanDelay) * 1000 && !["done", "cancelled"].includes(s.row.status)) {
+        s.answered = true;
+        s.answers += 1;
+        await c.human({ ...issue, status: s.row.status }).catch((e) => console.error(`human ${c.name} failed: ${e.message}`));
+      }
       if (s.streak >= interveneAfter && s.nudges < maxNudges) {
         s.nudges += 1;
         s.streak = 0;
@@ -303,6 +340,9 @@ const perCase = cases.map((c) => {
     interventions: states.reduce((sum, s) => sum + s.nudges, 0),
     selfBlocks: states.reduce((sum, s) => sum + s.selfBlocks.size, 0),
     done: states.every((s) => s.row?.status === "done"),
+    doneAfterSeconds: states.every((s) => s.doneAt !== null) ? Math.max(...states.map((s) => s.doneAt)) : null,
+    dms: states.flatMap((s) => s.dms),
+    humanAnswers: states.reduce((sum, s) => sum + s.answers, 0),
   };
 });
 const result = {

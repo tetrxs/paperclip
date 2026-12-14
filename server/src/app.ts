@@ -1037,7 +1037,7 @@ export async function createApp(
   setPluginEventBus(eventBus);
   replaceMentionWakeListener(subscribeCoreDomainEvents(createMentionWakeListener(db, workerManager)));
   replaceFlowCheckListener(subscribeCoreDomainEvents(createFlowCheckListener(db, workerManager)));
-  replaceBoardNotifyListener(subscribeCoreDomainEvents(createBoardNotifyListener(db, opts.authPublicBaseUrl ?? null)));
+  replaceBoardNotifyListener(subscribeCoreDomainEvents(createBoardNotifyListener(db, opts.authPublicBaseUrl ?? null, workerManager)));
   replaceFederationListener(subscribeCoreDomainEvents(createFederationListener(federation)));
   api.use(federationRoutes(federation, { publicBaseUrl: opts.authPublicBaseUrl ?? null }));
   const jobStore = pluginJobStore(db);
@@ -1670,14 +1670,15 @@ function replaceBoardNotifyListener(unsubscribe: () => void) {
   unsubscribeBoardNotify = unsubscribe;
 }
 
-/** Approval needed, task blocked or done, run failed: a DM to the responsible person. */
-function createBoardNotifyListener(db: Db, baseUrl: string | null) {
+/** Approval needed, an action the person must take, task done, run failed: a DM to the responsible person. */
+function createBoardNotifyListener(db: Db, baseUrl: string | null, workerManager: PluginWorkerManager) {
+  const heartbeat = heartbeatService(db, { pluginWorkerManager: workerManager });
   const notify = createBoardNotify(db, {
     baseUrl,
     log(level, message, fields) {
       logger[level](fields, message);
     },
-  });
+  }, { repairUnreached: (input) => heartbeat.repairUnreachedHuman(input) });
   return (event: { eventType: string; companyId?: string | null; entityId?: string | null; entityType?: string | null; actorType?: string | null; actorId?: string | null; payload?: unknown }) =>
     notify.onDomainEvent(event);
 }

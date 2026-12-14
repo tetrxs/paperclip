@@ -8,6 +8,8 @@ const sentQuestion: SentRecord = {
   kind: "question_open", issueId: "i1", interactionId: INTERACTION, optionIds: ["a", "b"],
 };
 const sentDone: SentRecord = { ...sentQuestion, providerMessageId: "msg-d", kind: "issue_done", interactionId: null, optionIds: [] };
+const ISSUE = "3b8f6a2e-6c1d-4e2a-9f7b-2a1c0d9e8f71";
+const sentAction: SentRecord = { ...sentQuestion, providerMessageId: "msg-a", kind: "action_needed", issueId: ISSUE, interactionId: null, optionIds: [] };
 const openQuestion: OpenQuestion = {
   id: INTERACTION, issueId: "i1", status: "pending", kind: "ask_user_questions",
   payload: { questions: [{ id: "tone", prompt: "Tone?", selectionMode: "single", options: [{ id: "a", label: "Playful" }, { id: "b", label: "Serious" }] }] },
@@ -18,7 +20,7 @@ function setup(overrides: Partial<AnswerPorts> = {}) {
   const answers: { interactionId: string; questionId: string; optionId: string; userId: string }[] = [];
   const told: { externalUserId: string; text: string }[] = [];
   const ports: AnswerPorts = {
-    findSent: async (_endpointId, messageId) => [sentQuestion, sentDone].find((r) => r.providerMessageId === messageId) ?? null,
+    findSent: async (_endpointId, messageId) => [sentQuestion, sentDone, sentAction].find((r) => r.providerMessageId === messageId) ?? null,
     readQuestion: async () => openQuestion,
     mayAnswer: () => true,
     answer: async (_record, question, choice, userId) => { answers.push({ interactionId: question.id, ...choice, userId }); },
@@ -96,5 +98,29 @@ describe("answers from a person's DMs", () => {
   it("ignores buttons that are not its own", async () => {
     const { answers } = setup();
     expect(await answers.button({ endpointId: "e1", externalUserId: "d-1", userId: "u1", actionId: "pcf:other", messageId: "msg-q" })).toBe(false);
+  });
+});
+
+describe("action buttons from a person's DMs", () => {
+  const click = (actionId: string, overrides: Record<string, string> = {}) =>
+    ({ endpointId: "e1", externalUserId: "d-1", userId: "u1", actionId, messageId: "msg-a", ...overrides });
+
+  it("puts the person's done or cannot into the task as their comment", async () => {
+    const { answers, comments, told } = setup();
+    expect(await answers.button(click(`pcbn:act:${ISSUE}:0`))).toBe(true);
+    expect(await answers.button(click(`pcbn:act:${ISSUE}:1`, { messageId: "msg-a" }))).toBe(true);
+    expect(comments).toEqual([
+      { issueId: ISSUE, body: "Done: I did what was asked.", userId: "u1" },
+      { issueId: ISSUE, body: "I can't do this. Please find another way.", userId: "u1" },
+    ]);
+    expect(told.map((t) => t.text)).toEqual(["Added to LAB-1.", "Added to LAB-1."]);
+  });
+
+  it("refuses a click from someone else or on another message", async () => {
+    const { answers, comments, told } = setup();
+    expect(await answers.button(click(`pcbn:act:${ISSUE}:0`, { userId: "u2" }))).toBe(true);
+    expect(await answers.button(click(`pcbn:act:${ISSUE}:0`, { messageId: "msg-d" }))).toBe(true);
+    expect(comments).toEqual([]);
+    expect(told.map((t) => t.text)).toEqual(["This was sent to someone else.", "This button no longer works. Please answer in the task."]);
   });
 });

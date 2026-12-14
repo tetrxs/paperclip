@@ -1,5 +1,5 @@
 import { classifyNotifyEvent, type DomainEventLike, type NotifyEvent } from "../domain/classify.js";
-import { encodeAnswerButton } from "../domain/answers.js";
+import { actionButtons, encodeAnswerButton } from "../domain/answers.js";
 import { buildNotifyMessage } from "../domain/message.js";
 import type { BoardNotifyPorts } from "./ports.js";
 
@@ -15,9 +15,11 @@ const isConversation = (notify: NotifyEvent) => notify.kind === "agent_message" 
 
 /**
  * Tells the responsible person, outside Paperclip, when an approval is
- * needed, a task gets blocked or finished, a run fails, an agent writes to
- * them or asks them something. One message per event; repeats are dropped in
- * memory (a restart only forgets the window). Agent status updates are paced
+ * needed, they must act on a task, a task finishes, a run fails, an agent
+ * writes to them or asks them something. One message per event; repeats are
+ * dropped in memory, and a matter already delivered (kept in the sent
+ * messages) is not sent again after a restart. An action that could not be
+ * delivered is handed on, since the person does not know about it. Agent status updates are paced
  * and bundled, and a hard cap per task and person stops a flood.
  */
 export function createHandleNotifyEvent(ports: BoardNotifyPorts) {
@@ -51,7 +53,9 @@ export function createHandleNotifyEvent(ports: BoardNotifyPorts) {
     const context = await ports.readContext(notify);
     const text = buildNotifyMessage(notify, { ...context, baseUrl: ports.baseUrl, bundledCount });
     const answers = notify.kind === "question_open" ? context.answers ?? [] : [];
-    const buttons = answers.map((answer, index) => ({ customId: encodeAnswerButton(notify.entityId, index), label: answer.label }));
+    const buttons = notify.kind === "action_needed" && notify.issueId
+      ? actionButtons(notify.issueId)
+      : answers.map((answer, index) => ({ customId: encodeAnswerButton(notify.entityId, index), label: answer.label }));
     const sent = await ports.send(target, text, buttons.length > 0 ? { buttons } : undefined);
     if (sent?.messageId && ports.recordSent) {
       await ports.recordSent({
@@ -72,12 +76,17 @@ export function createHandleNotifyEvent(ports: BoardNotifyPorts) {
     ports.log("info", "board notification delivered", { kind: notify.kind, entityId: notify.entityId, channel: target.channel });
   }
 
-  function report(notify: NotifyEvent, error: unknown) {
+  function report(notify: NotifyEvent, error: unknown, userId?: string) {
     ports.log("warn", "board notification not delivered", {
       kind: notify.kind,
       entityId: notify.entityId,
       detail: error instanceof Error ? error.message : String(error),
     });
+    if (notify.kind !== "action_needed" || !userId || !ports.onNotDelivered) return;
+    void ports.onNotDelivered(notify, userId).catch((repairError) => ports.log("warn", "undelivered action not handed on", {
+      entityId: notify.entityId,
+      detail: repairError instanceof Error ? repairError.message : String(repairError),
+    }));
   }
 
   function flushStatus(key: string) {
@@ -96,11 +105,13 @@ export function createHandleNotifyEvent(ports: BoardNotifyPorts) {
   return async function handleNotifyEvent(event: DomainEventLike): Promise<void> {
     const notify = classifyNotifyEvent(event);
     if (!notify) return;
+    let userId: string | null = null;
     try {
-      const userId = notify.recipientUserId ?? await ports.defaultRecipient(notify.companyId);
+      userId = notify.recipientUserId ?? await ports.defaultRecipient(notify.companyId);
       if (!userId) return;
       const now = ports.now();
       if (!claim(`${userId}:${notify.dedupeKey}`, now)) return;
+      if (ports.alreadyDelivered && await ports.alreadyDelivered(notify, userId)) return;
       const preferences = await ports.readPreferences(notify.companyId, userId);
       if (preferences[notify.kind] === false) return;
       if (isConversation(notify)) {
@@ -122,7 +133,7 @@ export function createHandleNotifyEvent(ports: BoardNotifyPorts) {
       }
       await deliver(notify, userId);
     } catch (error) {
-      report(notify, error);
+      report(notify, error, userId ?? undefined);
     }
   };
 }

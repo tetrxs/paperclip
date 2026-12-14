@@ -59,8 +59,8 @@ describe("board notify", () => {
     const { handle, sent, prefs } = setup();
     prefs.u1 = { issue_done: false };
     await handle(done());
-    await handle({ ...done(), payload: { status: "blocked", _previous: { status: "in_progress" }, responsibleUserId: "u1" } });
-    expect(sent.map((m) => m.text.split(":")[0])).toEqual(["Blocked"]);
+    await handle({ eventType: "agent.run.failed", companyId: "c1", entityId: "run-1", entityType: "heartbeat_run", payload: { issueId: "i1", error: "boom", responsibleUserId: "u1" } });
+    expect(sent.map((m) => m.text.split(":")[0])).toEqual(["Run failed"]);
   });
 
   it("falls back to the company's responsible person when the event names nobody", async () => {
@@ -162,5 +162,65 @@ describe("board notify, answers", () => {
     });
     await handle(done());
     expect(recorded).toMatchObject([{ kind: "issue_done", issueId: "i1", interactionId: null, optionIds: [] }]);
+  });
+});
+
+describe("board notify, action needed", () => {
+  const ISSUE = "3b8f6a2e-6c1d-4e2a-9f7b-2a1c0d9e8f71";
+  const blockedOnBoard = {
+    eventType: "issue.updated", companyId: "c1", entityId: ISSUE, entityType: "issue", actorType: "agent", actorId: "a1",
+    payload: { status: "blocked", _previous: { status: "in_progress" }, responsibleUserId: "u1",
+      unblockDescriptor: { owner: "board", action: "Grant the app contents:write" } },
+  };
+
+  it("asks the person to act, with done and cannot buttons, and remembers the message", async () => {
+    const sentWith: { text: string; options: unknown }[] = [];
+    const recorded: unknown[] = [];
+    const { handle } = setup({
+      send: async (_target, text, options) => { sentWith.push({ text, options }); return { channelId: "dm-9", messageId: "msg-3" }; },
+      recordSent: async (record) => { recorded.push(record); },
+    });
+    await handle(blockedOnBoard);
+    expect(sentWith).toEqual([{
+      text: "Action needed: LAB-1 Write the post (Mia)\nGrant the app contents:write\nhttps://pc.example.com/LAB/issues/LAB-1",
+      options: { buttons: [{ customId: `pcbn:act:${ISSUE}:0`, label: "Done" }, { customId: `pcbn:act:${ISSUE}:1`, label: "Can't do it" }] },
+    }]);
+    expect(recorded).toMatchObject([{ kind: "action_needed", issueId: ISSUE, interactionId: null, optionIds: [] }]);
+  });
+
+  it("sends one message per matter, also after a restart forgot the recent ones", async () => {
+    const asked: unknown[] = [];
+    const { handle, sent } = setup({ alreadyDelivered: async (notify, userId) => { asked.push([notify.matter, userId]); return true; } });
+    await handle(blockedOnBoard);
+    expect(sent).toHaveLength(0);
+    expect(asked).toEqual([["blocked", "u1"]]);
+  });
+
+  it("reports an action it could not deliver, so the task gets another next actor", async () => {
+    const undelivered: unknown[] = [];
+    const { handle } = setup({
+      send: async () => { throw new Error("Discord said 403"); },
+      onNotDelivered: async (notify) => { undelivered.push([notify.kind, notify.issueId]); },
+    });
+    await handle(blockedOnBoard);
+    expect(undelivered).toEqual([["action_needed", ISSUE]]);
+  });
+
+  it("leaves a person without a linked channel to Paperclip's own inbox", async () => {
+    const undelivered: unknown[] = [];
+    const { handle, sent } = setup({ onNotDelivered: async (notify) => { undelivered.push(notify); } });
+    await handle({ ...blockedOnBoard, payload: { ...blockedOnBoard.payload, responsibleUserId: "u-unlinked" } });
+    expect(sent).toHaveLength(0);
+    expect(undelivered).toHaveLength(0);
+  });
+
+  it("does not report other kinds it could not deliver", async () => {
+    const undelivered: unknown[] = [];
+    const { handle } = setup({
+      send: async () => { throw new Error("Discord said 403"); },
+      onNotDelivered: async (notify) => { undelivered.push(notify); },
+    });
+    await handle(done());
+    expect(undelivered).toHaveLength(0);
   });
 });

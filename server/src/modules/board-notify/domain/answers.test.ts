@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buttonsForQuestion, decodeAnswerButton, encodeAnswerButton } from "./answers.js";
+import { actionButtons, buttonsForQuestion, decodeActionButton, decodeAnswerButton, encodeAnswerButton } from "./answers.js";
 
 describe("buttonsForQuestion", () => {
   it("gives a single-choice question one button per option, up to five", () => {
@@ -39,5 +39,24 @@ describe("answer buttons", () => {
     expect(decodeAnswerButton("pcf:abc")).toBeNull();
     expect(decodeAnswerButton("pcbn:not-a-uuid:1")).toBeNull();
     expect(decodeAnswerButton("pcbn:8f9c1f9e-2d6a-4b7e-9a51-1f0e0c9d4a11:x")).toBeNull();
+  });
+});
+
+describe("action buttons", () => {
+  const ISSUE = "3b8f6a2e-6c1d-4e2a-9f7b-2a1c0d9e8f71";
+  it("gives a needed action a done and a cannot button that name the task", () => {
+    expect(actionButtons(ISSUE)).toEqual([
+      { customId: `pcbn:act:${ISSUE}:0`, label: "Done" },
+      { customId: `pcbn:act:${ISSUE}:1`, label: "Can't do it" },
+    ]);
+    expect(decodeActionButton(`pcbn:act:${ISSUE}:0`)).toEqual({ issueId: ISSUE, choice: "done" });
+    expect(decodeActionButton(`pcbn:act:${ISSUE}:1`)).toEqual({ issueId: ISSUE, choice: "cannot" });
+  });
+
+  it("keeps action buttons and question buttons apart", () => {
+    expect(decodeActionButton(`pcbn:${ISSUE}:1`)).toBeNull();
+    expect(decodeActionButton("pcbn:act:not-a-uuid:0")).toBeNull();
+    expect(decodeActionButton(`pcbn:act:${ISSUE}:2`)).toBeNull();
+    expect(decodeAnswerButton(`pcbn:act:${ISSUE}:0`)).toBeNull();
   });
 });

@@ -44,3 +44,29 @@ export function decodeAnswerButton(actionId: string): { interactionId: string; i
   if (!interactionId || !UUID.test(interactionId) || !index || !/^\d$/.test(index)) return null;
   return { interactionId, index: Number(index) };
 }
+
+/** What the person's click on an action button means for the task. */
+export type ActionChoice = "done" | "cannot";
+const ACTION_PREFIX = `${ANSWER_BUTTON_PREFIX}act:`;
+const ACTION_CHOICES: { choice: ActionChoice; label: string; reply: string }[] = [
+  { choice: "done", label: "Done", reply: "Done: I did what was asked." },
+  { choice: "cannot", label: "Can't do it", reply: "I can't do this. Please find another way." },
+];
+
+/** A person must act on a task: they can say they did it, or that they cannot. */
+export function actionButtons(issueId: string): { customId: string; label: string }[] {
+  return ACTION_CHOICES.map((entry, index) => ({ customId: `${ACTION_PREFIX}${issueId}:${index}`, label: entry.label }));
+}
+
+export function decodeActionButton(actionId: string): { issueId: string; choice: ActionChoice } | null {
+  if (!actionId.startsWith(ACTION_PREFIX)) return null;
+  const [issueId, index] = actionId.slice(ACTION_PREFIX.length).split(":");
+  if (!issueId || !UUID.test(issueId) || !index || !/^\d$/.test(index)) return null;
+  const entry = ACTION_CHOICES[Number(index)];
+  return entry ? { issueId, choice: entry.choice } : null;
+}
+
+/** The comment a click leaves in the task, in the person's name. */
+export function actionReply(choice: ActionChoice): string {
+  return ACTION_CHOICES.find((entry) => entry.choice === choice)!.reply;
+}
