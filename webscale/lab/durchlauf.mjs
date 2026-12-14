@@ -213,12 +213,13 @@ const CASES = {
     return { issues: [x], nudge: (issue) => boardComment(issue.id, "Import ist fertig.") };
   },
   // Step 07: an agent hands its task to the reviewer and still writes its handover note.
-  // A run cancelled at the hand-off loses the note.
+  // A run cancelled at the hand-off loses the note. The reviewer is Sara: the case pause
+  // pauses Paul while all cases run side by side.
   async uebergabe() {
     const spec = {
-      Mia: [...work(), { handoff: "Paul", status: "todo", comment: "Entwurf steht, Paul prüft." },
+      Mia: [...work(), { handoff: "Sara", status: "todo", comment: "Entwurf steht, Sara prüft." },
         { sleepMs: 1500 }, { comment: "Übergabenotiz: Quellen liegen im Ordner Entwurf." }],
-      Paul: [...work(), { status: "done", comment: "Geprüft und freigegeben." }],
+      Sara: [...work(), { status: "done", comment: "Geprüft und freigegeben." }],
     };
     const x = await createIssue("uebergabe", "Newsletter entwerfen", "Mia", spec);
     return { issues: [x], expectComments: ["Übergabenotiz"], nudge: (issue) => boardComment(issue.id, "Bitte weitermachen.") };
