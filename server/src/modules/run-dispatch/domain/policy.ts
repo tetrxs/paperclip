@@ -160,6 +160,8 @@ export type QueuedRunFacts = {
   isAddressedPendingInteractionWake?: boolean;
   /** Verified under the issue lock: a mention delivery row names the run's agent on this issue. */
   isMentionDeliveryWake?: boolean;
+  /** Verified under the issue lock: the task is blocked and its unblock owner is the run's agent. */
+  isNamedUnblockOwnerWake?: boolean;
   isAuthorizedSourceScopedRecovery: boolean;
   isNonAssigneeWorkspaceBusyRetry: boolean;
 
@@ -186,6 +188,7 @@ type OwnershipFacts = {
   isInteractionWake?: boolean;
   isAddressedPendingInteractionWake?: boolean;
   isMentionDeliveryWake?: boolean;
+  isNamedUnblockOwnerWake?: boolean;
   isCurrentReviewParticipant?: boolean;
   isAuthorizedSourceScopedRecovery?: boolean;
 };
@@ -203,6 +206,7 @@ function decideIssueOwnership(facts: OwnershipFacts): OwnershipOutcome {
   if (facts.isInteractionWake) return "current_owner";
   if (facts.isAddressedPendingInteractionWake) return "current_owner";
   if (facts.isMentionDeliveryWake) return "current_owner";
+  if (facts.isNamedUnblockOwnerWake) return "current_owner";
   if (facts.isCurrentReviewParticipant) return "current_owner";
   if (facts.isAuthorizedSourceScopedRecovery) return "current_owner";
   return "reassigned";
@@ -596,6 +600,7 @@ export function decideQueuedRunStaleness(
     isInteractionWake: facts.isInteractionWake,
     isAddressedPendingInteractionWake: facts.isAddressedPendingInteractionWake,
     isMentionDeliveryWake: facts.isMentionDeliveryWake,
+    isNamedUnblockOwnerWake: facts.isNamedUnblockOwnerWake,
     isCurrentReviewParticipant:
       facts.reviewParticipant.isInReview &&
       facts.reviewParticipant.participantIsAgent &&

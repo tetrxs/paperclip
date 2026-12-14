@@ -646,6 +646,7 @@ export function createPostgresRunDispatchAdapter(
         executionRunId: issues.executionRunId,
         checkoutRunId: issues.checkoutRunId,
         executionState: issues.executionState,
+        unblockDescriptor: issues.unblockDescriptor,
       })
       .from(issues)
       .where(and(eq(issues.id, issueId), eq(issues.companyId, input.companyId)));
@@ -751,6 +752,13 @@ export function createPostgresRunDispatchAdapter(
             .then((rows) => Boolean(rows[0]))
         : false;
 
+    // The agent named as the owner of a block is woken to act on a task it
+    // does not own. The stored block, not the wake reason, grants that.
+    const unblockOwner = issue?.unblockDescriptor?.owner;
+    const isNamedUnblockOwnerWake = Boolean(issue && wakeReason === "issue_unblock_requested"
+      && issue.status === "blocked" && unblockOwner && unblockOwner !== "board"
+      && "agentId" in unblockOwner && unblockOwner.agentId === input.agentId);
+
     const retryReasonKind = classifyRetryReasonKind(retryReason);
     // Dependency edges can change after scheduled promotion without changing
     // the displayed status. Read them again under the queued/final issue lock.
@@ -798,6 +806,7 @@ export function createPostgresRunDispatchAdapter(
       isInteractionWake,
       isAddressedPendingInteractionWake,
       isMentionDeliveryWake,
+      isNamedUnblockOwnerWake,
       isAuthorizedSourceScopedRecovery,
       isNonAssigneeWorkspaceBusyRetry: isNonAssigneeWorkspaceBusyRetry(retryReason, context),
       resumeIntent,
