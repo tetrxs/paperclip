@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { completionReviewStageEntry } from "./issue-execution-policy.js";
+import { completionReviewStageEntry, parseIssueExecutionState } from "./issue-execution-policy.js";
+import { resolveInteractionAddressee } from "./interaction-addressee.js";
 import { agentConfigurationChangeTargetId } from "./change-consent-gate.js";
 import { assertAgentInteraction } from "./agent-interaction-policy.js";
 import { resolveNewTaskParent } from "./issue-hierarchy.js";
@@ -5220,6 +5221,74 @@ export function issueThreadInteractionService(
         ...data,
         resolverPolicy: policy.requestedResolverPolicy,
       };
+
+      // A card an agent creates must reach someone other than the assignee,
+      // or nobody answers it and the task waits (flow-through step 03).
+      if (actor.agentId && !normalizedData.addresseeUserId) {
+        const [owner] = await db
+          .select({
+            assigneeAgentId: issues.assigneeAgentId,
+            executionState: issues.executionState,
+            executionPolicy: issues.executionPolicy,
+          })
+          .from(issues)
+          .where(and(eq(issues.id, issue.id), eq(issues.companyId, issue.companyId)));
+        const companyAgents = await db
+          .select({ id: agents.id, reportsTo: agents.reportsTo, status: agents.status })
+          .from(agents)
+          .where(eq(agents.companyId, issue.companyId));
+        const reachable = (agentId: string | null | undefined) =>
+          Boolean(agentId) && companyAgents.some((agent) =>
+            agent.id === agentId && !["paused", "terminated", "pending_approval"].includes(agent.status));
+        const currentParticipant = parseIssueExecutionState(owner?.executionState)?.currentParticipant ?? null;
+        const policyStages = (owner?.executionPolicy as { stages?: Array<{ participants?: Array<{ agentId?: string | null; userId?: string | null }> }> } | null)?.stages ?? [];
+        const stageReviewer = currentParticipant ?? policyStages.flatMap((stage) => stage.participants ?? [])[0] ?? null;
+        const reviewer = stageReviewer && (stageReviewer.userId || reachable(stageReviewer.agentId)) ? stageReviewer : null;
+        const reportsTo = companyAgents.find((agent) => agent.id === owner?.assigneeAgentId)?.reportsTo ?? null;
+        const runId = actor.runId ?? data.sourceRunId ?? null;
+        const responsibleUserId = runId
+          ? await db
+              .select({ responsibleUserId: heartbeatRuns.responsibleUserId })
+              .from(heartbeatRuns)
+              .where(and(eq(heartbeatRuns.id, runId), eq(heartbeatRuns.companyId, issue.companyId)))
+              .then((rows) => rows[0]?.responsibleUserId ?? null)
+          : null;
+        const humanOnly = qualityItems.length > 0 ||
+          policy.effectiveResolverPolicy === "human_only" ||
+          (normalizedData.kind === "request_confirmation" &&
+            (normalizedData.payload.toolAction !== undefined || normalizedData.payload.secretProposal !== undefined));
+        const resolved = resolveInteractionAddressee({
+          kind: normalizedData.kind,
+          creatorIsAgent: true,
+          creatorAgentId: actor.agentId,
+          humanOnly,
+          assigneeAgentId: owner?.assigneeAgentId ?? null,
+          addresseeAgentId: normalizedData.addresseeAgentId ?? null,
+          addresseeUserId: null,
+          reviewer,
+          assigneeReportsTo: reachable(reportsTo) ? reportsTo : null,
+          responsibleUserId,
+        });
+        // Only a candidate who can answer is used; otherwise the card stays
+        // as requested and the later checks decide as before.
+        const usable = resolved.kind === "agent"
+          ? await db.select({ id: agents.id, companyId: agents.companyId, name: agents.name, reportsTo: agents.reportsTo, status: agents.status })
+              .from(agents).where(eq(agents.id, resolved.agentId))
+              .then(async (rows) => Boolean(rows[0]) && (await evaluateAgentInvokabilityFromDb(db, rows[0]!)).invokable)
+          : resolved.kind === "user"
+            ? await assertInteractionAddresseeUserAvailable(db, issue, owner as Record<string, unknown> | undefined, resolved.userId)
+                .then(() => true, () => false)
+            : false;
+        // The insert reads `data`; idempotency compares `normalizedData`.
+        if (!usable) {
+          // keep the request as it is
+        } else if (resolved.kind === "agent") {
+          data.addresseeAgentId = normalizedData.addresseeAgentId = resolved.agentId;
+        } else if (resolved.kind === "user") {
+          data.addresseeAgentId = normalizedData.addresseeAgentId = undefined;
+          data.addresseeUserId = normalizedData.addresseeUserId = resolved.userId;
+        }
+      }
 
       if (normalizedData.addresseeAgentId && normalizedData.addresseeUserId) {
         throw unprocessable(
