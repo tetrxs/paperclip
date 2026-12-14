@@ -93,6 +93,7 @@ export function deriveShortCode(name: string) {
   return words.slice(0, 4).map((w) => w[0]).join("").toUpperCase();
 }
 
+
 export function standInName(shortCode: string, name: string) {
   return `${shortCode} · ${name}`;
 }
@@ -154,6 +155,8 @@ export type FederationMessageBody = {
   attachments?: Array<{ attachmentId?: string; name: string; contentType: string; byteSize: number }>;
   agents?: FederationPeerAgent[];
   fromName?: string;
+  /** The sender is a person (agent chat), not an agent. */
+  fromPerson?: boolean;
   /** kind "learning": one shared learning, added or (with removed) taken back. */
   learning?: { id: string; text?: string; authorName?: string; createdAt?: string; removed?: boolean };
 };

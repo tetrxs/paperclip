@@ -3,6 +3,7 @@ import { isAgentStatusInvokable, type Agent, type TaskInterruptionPresentation }
 import type { IssueChatComment, IssueChatLinkedRun } from "@/lib/issue-chat-messages";
 import { CommentSubmissionUnknownError } from "@/lib/comment-submit-result";
 import { isTerminalIssueStatus } from "@/lib/liveIssueIds";
+import { partnerAgentInfo } from "@/lib/partner-agent";
 
 interface Submission {
   attemptId: number;
@@ -17,7 +18,13 @@ interface Submission {
   takingLonger: boolean;
 }
 
-type SubmissionAgent = Partial<Pick<Agent, "status" | "orgChainHealth">>;
+type SubmissionAgent = Partial<Pick<Agent, "status" | "orgChainHealth" | "adapterType" | "adapterConfig">>;
+
+// A partner's stand-in never runs here: Paperclip carries the message to the
+// partner and the answer arrives as a comment, so there is no run to wait for.
+function relaysToPartner(agent: SubmissionAgent | undefined) {
+  return agent?.adapterType === "federated";
+}
 
 function agentBlocksStartup(agent: SubmissionAgent | undefined) {
   return (agent?.status !== undefined && !isAgentStatusInvokable(agent.status)) ||
@@ -104,7 +111,8 @@ export function useRunnerSubmission({
   const begin = useCallback((clientRequestId: string, recipient?: { agentId: string | null; agent?: SubmissionAgent }, reopen = false) => {
     const targetAgentId = recipient ? recipient.agentId : agentId;
     const targetAgent = recipient ? recipient.agent : agent;
-    const next: Submission | null = targetAgentId && !blocked && !agentBlocksStartup(targetAgent) ? {
+    const next: Submission | null = targetAgentId && !blocked && !agentBlocksStartup(targetAgent) &&
+      !relaysToPartner(targetAgent) ? {
       issueId, agentId: targetAgentId, previousAgentId: agentId, interruptionKey, clientRequestId,
       interruptionIntentId: interruption?.intentId ?? null,
       reopeningStatus: reopen && isTerminalIssueStatus(issueStatus) ? issueStatus! : null,
@@ -123,5 +131,10 @@ export function useRunnerSubmission({
     });
   }, []);
 
-  return { pending, agentId: pending ? submission.agentId : null, takingLonger, begin, reject, blocked: startupBlocked };
+  const partner = relaysToPartner(agent) ? partnerAgentInfo(agent) : null;
+  const lastMessage = comments[comments.length - 1];
+  const relayedTo = partner && lastMessage?.authorType === "user"
+    ? partner.partnerName ?? "the partner" : null;
+
+  return { pending, agentId: pending ? submission.agentId : null, takingLonger, begin, reject, blocked: startupBlocked, relayedTo };
 }

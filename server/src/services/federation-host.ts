@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { agents, issueAttachments, issueComments, issues as issueRows, type Db } from "@paperclipai/db";
+import { agents, authUsers, issueAttachments, issueComments, issues as issueRows, type Db } from "@paperclipai/db";
 import type { FederationHost } from "../modules/federation/index.js";
 import { agentAppearanceSchema } from "@paperclipai/shared";
 import { logger } from "../middleware/logger.js";
@@ -112,6 +112,8 @@ export function createFederationHost(db: Db, deps: {
         status: issue.status,
         assigneeAgentId: issue.assigneeAgentId ?? null,
         originKind: issue.originKind ?? "manual",
+        conversationAgentId: issue.conversationAgentId ?? null,
+        conversationUserId: issue.conversationUserId ?? null,
       };
     },
 
@@ -138,6 +140,9 @@ export function createFederationHost(db: Db, deps: {
       const linkedInIssue = linked.length === 0 ? [] : await db.select({ id: issueAttachments.id }).from(issueAttachments)
         .where(and(inArray(issueAttachments.id, linked), eq(issueAttachments.companyId, comment.companyId)));
       const attachmentIds = [...new Set([...attached, ...linkedInIssue].map((row) => row.id))];
+      const [person] = comment.authorUserId
+        ? await db.select({ name: authUsers.name }).from(authUsers).where(eq(authUsers.id, comment.authorUserId))
+        : [];
       return {
         id: comment.id,
         issueId: comment.issueId,
@@ -145,6 +150,7 @@ export function createFederationHost(db: Db, deps: {
         authorAgentId: comment.authorAgentId ?? null,
         authorUserId: comment.authorUserId ?? null,
         attachmentIds,
+        authorUserName: person?.name ?? null,
         system: comment.presentation?.kind === "system_notice" || (!comment.authorAgentId && !comment.authorUserId),
       };
     },
@@ -179,7 +185,8 @@ export function createFederationHost(db: Db, deps: {
     async addComment(input) {
       // Files arrive as issue attachments linked in the body: Paperclip binds
       // attachments to an agent comment only inside that agent's run.
-      const comment = await issues.addComment(input.issueId, input.body, { agentId: input.authorAgentId });
+      // In an agent chat with this stand-in, the answer is a chat reply (no run behind it).
+      const comment = await issues.addComment(input.issueId, input.body, { agentId: input.authorAgentId }, { federatedChatReply: true });
       const issue = await issues.getById(input.issueId).catch(() => null);
       await logActivity(db, {
         companyId: input.companyId, actorType: "agent", actorId: input.authorAgentId, agentId: input.authorAgentId,
@@ -187,6 +194,17 @@ export function createFederationHost(db: Db, deps: {
         details: { commentId: comment.id, bodySnippet: comment.body.slice(0, 120), identifier: issue?.identifier ?? null, source: "federation" },
       });
       return { id: comment.id };
+    },
+
+    async reopenIssue(input) {
+      const issue = await issues.getById(input.issueId).catch(() => null);
+      if (!issue || issue.companyId !== input.companyId || (issue.status !== "done" && issue.status !== "cancelled")) return;
+      await issues.update(issue.id, { status: "todo" });
+      await logActivity(db, {
+        companyId: input.companyId, actorType: "system", actorId: "federation",
+        action: "issue.updated", entityType: "issue", entityId: issue.id,
+        details: { status: "todo", _previous: { status: issue.status }, reason: "partner_message", source: "federation" },
+      });
     },
 
     async wakeAgent(input) {

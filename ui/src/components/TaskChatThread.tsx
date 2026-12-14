@@ -2663,6 +2663,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     begin: beginSubmission,
     reject: rejectSubmission,
     blocked: startupBlocked,
+    relayedTo: submissionRelayedTo,
   } = useRunnerSubmission({
     issueId: issueId ?? null,
     agentId: issueAssigneeAgentId,
@@ -3614,6 +3615,10 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                               ))}
                               {bottomBlockerLinks}
                             </>
+                          ) : submissionRelayedTo ? (
+                            <p data-testid="task-chat-relayed-to-partner" className="mt-4 text-sm text-muted-foreground">
+                              Sent to {submissionRelayedTo}. The answer appears here.
+                            </p>
                           ) : null
                         }
                         contentKey={`${autoFollowContentKey}:${historyRevealed}`}

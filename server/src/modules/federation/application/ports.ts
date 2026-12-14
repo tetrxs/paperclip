@@ -169,6 +169,9 @@ export interface IssueSnapshot {
   assigneeAgentId: string | null;
   /** `federation` for a conversation issue this side created for a partner's message. */
   originKind: string;
+  /** Agent chat: the agent and the person the chat belongs to. */
+  conversationAgentId?: string | null;
+  conversationUserId?: string | null;
 }
 
 export interface CommentSnapshot {
@@ -178,6 +181,8 @@ export interface CommentSnapshot {
   authorAgentId: string | null;
   authorUserId: string | null;
   attachmentIds: string[];
+  /** Name of the person who wrote it, when a person did. */
+  authorUserName?: string | null;
   /** Written by Paperclip itself (a system notice, or no author at all): never forwarded. */
   system: boolean;
 }
@@ -203,6 +208,8 @@ export interface FederationHost {
   workingIssues(input: { companyId: string; projectId: string; agentId: string }): Promise<IssueSnapshot[]>;
   /** Writes a comment as the stand-in and publishes `issue.comment_added`. */
   addComment(input: { companyId: string; issueId: string; body: string; authorAgentId: string; attachmentIds?: string[] }): Promise<{ id: string }>;
+  /** A closed conversation issue gets a new message from the partner: open it again (to `todo`). */
+  reopenIssue(input: { companyId: string; issueId: string }): Promise<void>;
   /** Wakes an agent to read a new comment in an issue. */
   wakeAgent(input: { companyId: string; agentId: string; issueId: string; commentId: string }): Promise<void>;
   readAttachment(companyId: string, attachmentId: string): Promise<AttachmentFile | null>;

@@ -19,7 +19,7 @@ Auftrag: jede offene Aufgabe hat genau einen nächsten Handelnden, den Paperclip
 | 08 Lange Jobs als Ereignis | `feat/long-jobs-as-events` (von `webscale/2026.1207`) | tetrxs/paperclip#10 (gemergt) | Hintergrundjobs an der Aufgabe; Fall `langjob` erledigt nach 24 s statt hängend, 0 statt 3 Zeitüberschreitungen, keine DM "Run failed"; Summe 1,6 bis 1,7 min, 1 Eingriff, 12 von 12 Fällen erledigt |
 | 09 Störung statt Blockade | `fix/disruption-not-blockade` (von `webscale/2026.1207`) | tetrxs/paperclip#11 (gemergt) | Kaputte App: 1 statt 2 Aufrufe, 1 DM "App failing" statt keiner, folgende Agenten machen ohne die App weiter; Paul hängt nicht mehr in `pausing`; Summe 1,6 min, 1 Eingriff, 12 von 12 Fällen erledigt, ohne Handgriff |
 | 10 Abhängigkeiten und Backlog | `feat/dependencies-and-backlog` (von `webscale/2026.1207`) | tetrxs/paperclip#12 (gemergt) | Wartende Aufgabe im Backlog rückt nach `todo`, wenn der letzte Blocker fertig ist; Warten nur im Text lehnt Paperclip bei Agenten mit 422 ab, der Agent verbindet; `backlog` und `textwarten` 0 statt 90 s Totzeit; Summe 0,1 bis 0,2 min, 0 Eingriffe, 13 von 13 Fällen erledigt |
-| 12 Endmessung | `docs/final-measurement` (von `webscale/2026.1207`) | tetrxs/paperclip#13 (Entwurf) | Stand b850f6077: 13 Fälle, Totzeit 0,2 und 0,1 min (Ausgang 13,6), 0 Eingriffe (Ausgang 9), 0 verlorene Erwähnungen, 0 Selbstblockaden, 0 Zeitüberschreitungen |
+| 12 Endmessung | `docs/final-measurement` (von `webscale/2026.1207`) | tetrxs/paperclip#13 (gemergt) | Stand b850f6077: 13 Fälle, Totzeit 0,2 und 0,1 min (Ausgang 13,6), 0 Eingriffe (Ausgang 9), 0 verlorene Erwähnungen, 0 Selbstblockaden, 0 Zeitüberschreitungen |
 
 Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`, `2026-12-13-durchlauf-05.md`, `2026-12-13-durchlauf-06.md`, `2026-12-13-durchlauf-11.md`, `2026-12-13-durchlauf-07.md`, `2026-12-13-durchlauf-08.md`, `2026-12-13-durchlauf-09.md`, `2026-12-13-durchlauf-10.md`, `2026-12-13-durchlauf-ende.md`.
 
@@ -52,6 +52,15 @@ Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-1
 ## Verbund (Wunsch vom 14.12.)
 
 Erster Befund aus dem Code, im Labor noch nicht nachgestellt: der Agent-Chat mit dem Stellvertreter eines Partner-Agenten kann nie antworten. Die Chat-Aufgabe gehört dem Stellvertreter, der nie läuft (`server/src/modules/agent-lifecycle/index.ts`, `heartbeat/queue.ts`), die Oberfläche wartet auf seinen Lauf (`ui/src/hooks/useRunnerSubmission.ts`, nach 10 s "Taking longer than usual"), und der Server schickt nichts zum Partner (`server/src/modules/federation/application/use-cases.ts` `onCommentCreated` leitet nur Erwähnungen in Aufgaben eigener geteilter Agenten weiter). Netz: die einladende Seite muss erreichbar sein; ist keine Seite erreichbar, gibt es keinen Weg (kein Vermittler). Fallen: eine Adresse `localhost` lässt die Erreichbarkeitsprobe den eigenen Server treffen; `handleExchange` gibt keine wartenden Nachrichten zurück; Fehler zeigt nur die Partnerkarte. Labor: zweiter Server mit `LAB_HOME=/home/lab/.paperclip-lab-b LAB_PORT=3399`, Szenarien `webscale/lab/verbund/g3run.mjs`.
+
+Stand Verbund:
+
+| Schritt | Zweig | Pull Request | Ergebnis |
+|---|---|---|---|
+| V0 Befund und Plan | `feat/federation-chat` | mit V1 | Chat kommt nie an; beide abgeschottet: Koppeln abgelehnt |
+| V1 Chat mit Partner-Agent | `feat/federation-chat` (von `webscale/2026.1207`) | tetrxs/paperclip#14 (Entwurf) | Chat bei B nach 0,6 bis 0,7 s, Antwort im Chat nach 1,5 bis 2,7 s; Frage unverändert, fertig nach 4,3 bis 5,0 s; Messung `2026-12-14-verbund-v1.md` |
+
+Labor B: `LAB_HOME=/home/lab/.paperclip-lab-b LAB_PORT=3399`, eingebettete Datenbank auf 54330. Vor einer Verbundmessung frisch koppeln (`labrun webscale/lab/verbund/g3run.mjs setup`), sonst merkt sich der Fake erledigte Schritte aus alten Sitzungen. Als Nächstes V2 (Vermittler für zwei abgeschottete Seiten), dann V3 und V4.
 
 ## Offen
 

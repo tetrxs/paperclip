@@ -64,3 +64,33 @@ it("ends reopened startup on a later completion, but keeps a normal terminal not
     await act(async () => root.unmount()); container.remove();
   }
 });
+
+it("does not wait for a run when the message goes to a partner's stand-in, and says it was sent there", async () => {
+  vi.useFakeTimers();
+  const container = document.createElement("div"); document.body.append(container);
+  const root = createRoot(container);
+  const standIn = { status: "idle" as const, adapterType: "federated", adapterConfig: { partnerName: "Nordlicht", remoteName: "Paul" } };
+  const message = (authorType: "user" | "agent", id: string): IssueChatComment => ({ id, companyId: "company", issueId: "chat",
+    authorType, authorAgentId: authorType === "agent" ? "stand-in" : null, authorUserId: authorType === "user" ? "board" : null,
+    body: id, presentation: null, metadata: null, createdAt: new Date(), updatedAt: new Date() });
+  function View({ comments = [] }: { comments?: IssueChatComment[] }) {
+    const submission = useRunnerSubmission({ issueId: "chat", agentId: "stand-in", agent: standIn,
+      issueStatus: "in_review", runId: null, comments });
+    return <><button onClick={() => submission.begin("hello")}>Send</button>
+      {submission.pending && <span>{submission.takingLonger ? "Taking longer than usual…" : "Thinking"}</span>}
+      {submission.relayedTo && <span>Sent to {submission.relayedTo}</span>}</>;
+  }
+  try {
+    await act(async () => root.render(<View />));
+    await act(async () => container.querySelector("button")!.click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(container.textContent).not.toContain("Thinking");
+    expect(container.textContent).not.toContain("Taking longer than usual…");
+    await act(async () => root.render(<View comments={[message("user", "hello")]} />));
+    expect(container.textContent).toContain("Sent to Nordlicht");
+    await act(async () => root.render(<View comments={[message("user", "hello"), message("agent", "answer")]} />));
+    expect(container.textContent).not.toContain("Sent to");
+  } finally {
+    await act(async () => root.unmount()); container.remove(); vi.useRealTimers();
+  }
+});
