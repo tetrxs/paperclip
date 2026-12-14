@@ -375,6 +375,16 @@ Because of that, follow these rules:
 - **Never imply a live watcher on a task you are marking `done`.** `done` means no follow-up on this issue, which contradicts an ongoing watcher. If real re-checking is still needed, keep the issue `in_progress`/`in_review` with a scheduled monitor instead of closing it.
 - This is enforced by state, not by narration: the disposition guard rejects an agent move to `in_review` (`invalid_issue_disposition`) unless a real review path exists — interaction, approval, human reviewer, typed participant, or an actually-scheduled monitor with a real `monitorNextCheckAt` — and the recovery classifier flags `in_review_without_action_path` for anything parked with no live wake path. Keep your comments consistent with that real state.
 
+### Long commands: start a background job and end your run
+
+A command that takes minutes (a full test suite, a build, an export) does not belong inside your run: a run can hit its time limit and lose the work. Start it as a background job of your task instead and end your run:
+
+- `POST /api/issues/{id}/background-jobs` with `{"command": "pnpm test", "timeoutSec": 3600}`. Only the task's assignee can start one. It runs in the task's local workspace on the Paperclip server; `timeoutSec` is a guard (default 4 hours).
+- The response is the job (`status` `running`, or `queued` while the server runs its maximum of jobs). Say in a comment what runs and that you continue when it ends, keep the task `in_progress`, and end your run. A queued or running job counts as the task's next actor.
+- When the process ends, Paperclip wakes the task's assignee with `PAPERCLIP_WAKE_REASON=background_job_finished` and a "Background job finished" section: command, status (`succeeded`, `failed`, `timed_out`, `lost`), exit code and the end of the output. Continue from that result.
+- `GET /api/issues/{id}/background-jobs` lists the task's jobs. A task without a local workspace answers 422; run the command in your run then.
+- Do not build sleep loops or monitors to wait for your own command.
+
 **Task depth.** Agents build at most two levels: a top-level task and its
 children. If you ask for a child of a task that is already a child, the server
 does not error: it creates the task beside your task (under the same parent),
