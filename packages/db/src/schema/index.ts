@@ -296,6 +296,7 @@ export { userWorkspacePreferences } from "./user_workspace_preferences.js";
 export { userNotificationPreferences } from "./user_notification_preferences.js";
 export { boardNotifyMessages } from "./board_notify_messages.js";
 export { mentionDeliveries } from "./mention_deliveries.js";
+export { issueBackgroundJobs } from "./issue_background_jobs.js";
 export { federationLinks, federationConversations, federationMessages, federationLearnings, type FederationPeerAgent, type FederationMessageBody } from "./federation.js";
 
 export { issueThreadInteractionIdempotencyKeys } from "./issue_thread_interaction_idempotency_keys.js";
