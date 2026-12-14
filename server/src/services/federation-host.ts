@@ -196,6 +196,17 @@ export function createFederationHost(db: Db, deps: {
       return { id: comment.id };
     },
 
+    async reopenIssue(input) {
+      const issue = await issues.getById(input.issueId).catch(() => null);
+      if (!issue || issue.companyId !== input.companyId || (issue.status !== "done" && issue.status !== "cancelled")) return;
+      await issues.update(issue.id, { status: "todo" });
+      await logActivity(db, {
+        companyId: input.companyId, actorType: "system", actorId: "federation",
+        action: "issue.updated", entityType: "issue", entityId: issue.id,
+        details: { status: "todo", _previous: { status: issue.status }, reason: "partner_message", source: "federation" },
+      });
+    },
+
     async wakeAgent(input) {
       await deps.wakeup(input.agentId, {
         source: "automation",

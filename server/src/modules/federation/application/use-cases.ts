@@ -874,6 +874,8 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       opened = { identifier: issue.identifier };
     }
     await store.updateConversation(current.id, conversation.id, { hops: message.hop, pausedAt: null });
+    // A conversation the local agent had closed goes on: the new message needs its run.
+    if (!opened) await host.reopenIssue({ companyId: current.companyId, issueId: conversation.issueId! });
 
     const attachmentIds: string[] = [];
     const lines: string[] = [];

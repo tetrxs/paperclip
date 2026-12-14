@@ -208,6 +208,8 @@ export interface FederationHost {
   workingIssues(input: { companyId: string; projectId: string; agentId: string }): Promise<IssueSnapshot[]>;
   /** Writes a comment as the stand-in and publishes `issue.comment_added`. */
   addComment(input: { companyId: string; issueId: string; body: string; authorAgentId: string; attachmentIds?: string[] }): Promise<{ id: string }>;
+  /** A closed conversation issue gets a new message from the partner: open it again (to `todo`). */
+  reopenIssue(input: { companyId: string; issueId: string }): Promise<void>;
   /** Wakes an agent to read a new comment in an issue. */
   wakeAgent(input: { companyId: string; agentId: string; issueId: string; commentId: string }): Promise<void>;
   readAttachment(companyId: string, attachmentId: string): Promise<AttachmentFile | null>;

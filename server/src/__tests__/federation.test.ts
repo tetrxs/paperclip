@@ -224,12 +224,16 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     // A person is not woken like an agent.
     expect(a.wakes).toEqual([]);
 
-    // The next chat message continues the same conversation on the other side.
+    // Paul closed his conversation task; the next chat message reopens it and wakes him.
+    await db.update(issues).set({ status: "done" }).where(eq(issues.id, there!.id));
+    b.wakes.length = 0;
     const again = await comment(chat!.id, "Danke!", { userId: "vincent" });
     await a.fed.onCommentCreated({ companyId: a.companyId, issueId: chat!.id, commentId: again.id });
     await a.fed.deliverDue();
     expect(await db.select().from(issues).where(eq(issues.companyId, b.companyId))).toHaveLength(1);
     expect((await commentsOf(there!.id)).at(-1)!.body).toBe("Danke!");
+    expect((await db.select().from(issues).where(eq(issues.id, there!.id)))[0]!.status).toBe("todo");
+    expect(b.wakes).toEqual([{ agentId: b.ceoId, issueId: there!.id }]);
     // After the partner answered, the chat waits for the person again.
     expect((await db.select().from(issues).where(eq(issues.id, chat!.id)))[0]!.conversationState).toBe("waiting");
   });
