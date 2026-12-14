@@ -18,7 +18,7 @@ export function RelayedToPartnerNote({ partner, state }: { partner: string; stat
   if (state?.tone === "paused") {
     return (
       <p data-testid="task-chat-relayed-to-partner" className="mt-4 text-sm text-muted-foreground">
-        Waiting to go to {partner}. {state.text}
+        Not delivered to {partner}. {state.text}
       </p>
     );
   }

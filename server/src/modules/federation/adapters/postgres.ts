@@ -239,6 +239,12 @@ export function createPostgresFederationStore(db: Db): FederationStore {
       return rows.map((r) => r.id);
     },
 
+    async listPushingLinks() {
+      const rows = await db.select({ id: federationLinks.id }).from(federationLinks)
+        .where(and(eq(federationLinks.reachability, "push"), inArray(federationLinks.status, ["active", "paused"])));
+      return rows.map((r) => r.id);
+    },
+
     async listRelayedLinks(now) {
       return db.select({ id: federationLinks.id, status: federationLinks.status, selfUrl: federationLinks.selfUrl, localPrivateKeySealed: federationLinks.localPrivateKeySealed })
         .from(federationLinks)

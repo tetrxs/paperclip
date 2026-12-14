@@ -1003,8 +1003,42 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
         host.log("warn", "federation message not handled", { linkId: link.id, messageId: message.id, reason: error instanceof Error ? error.message : String(error) });
       }
     }
+    // Word from them while our own deliveries failed: they are back, so what
+    // waits for them goes now instead of after the backoff.
+    if (link.lastError && link.reachability === "push") {
+      await store.rescheduleOutgoing(link.id, host.now());
+      host.notifyOutbox(link.id);
+    }
     await store.updateLink(link.id, { lastContactAt: host.now() });
     return { accepted, messages: [] as WireMessage[] };
+  }
+
+  /**
+   * After a start: greet every side this one pushes to with an empty exchange.
+   * The other side learns we are back and sends what waited for us at once.
+   */
+  async function announce() {
+    for (const linkId of await store.listPushingLinks()) {
+      const link = await store.getLink(linkId);
+      if (link) await greet(link);
+    }
+  }
+
+  /** An empty exchange to a side we push to: tells it we are here. */
+  async function greet(link: FederationLink) {
+    if (link.status !== "active" || link.reachability !== REACH_PUSH || !link.peerUrl || !link.peerLinkId) return;
+    const body = JSON.stringify({ messages: [] });
+    const headers = signRequest({ privateKey: host.unseal(link.localPrivateKeySealed), linkId: link.peerLinkId, body, now: host.now() });
+    try {
+      const response = await host.post(`${link.peerUrl}/api/federation/v1/exchange`, body, headers);
+      if (response.status === 200) {
+        // They answer, so an old delivery failure is over; a note about our own relay is not.
+        const stale = link.lastError && !link.lastError.startsWith("the relay at ");
+        await store.updateLink(link.id, { lastContactAt: host.now(), ...(stale ? { lastError: null } : {}) });
+      }
+    } catch (error) {
+      host.log("info", "federation hello not delivered", { linkId: link.id, reason: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   /**
@@ -1118,6 +1152,14 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     return store.listPullingLinks();
   }
 
+  function safeHost(url: string) {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  }
+
   /** Mailboxes this side fetches its requests from, one per invite or link reached through a relay. */
   async function relayMailboxes() {
     const mailboxes: Array<{ linkId: string; relayUrl: string; mailbox: string; key: string }> = [];
@@ -1130,6 +1172,25 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       mailboxes.push({ linkId: link.id, ...address, key: relayMailboxKey(privateKey) });
     }
     return mailboxes;
+  }
+
+  /**
+   * The mailbox loop tells whether the relay answered. A relay that does not is
+   * this link's problem to show; when it answers again, only its own note goes.
+   */
+  async function relayMailboxResult(linkId: string, failure: string | null) {
+    const link = await store.getLink(linkId);
+    if (!link || link.status === "removed") return;
+    const relay = parseRelayAddress(link.selfUrl);
+    const relayName = relay ? safeHost(relay.relayUrl) : "relay";
+    if (failure) {
+      const note = `the relay at ${relayName} does not answer (${failure.slice(0, 120)})`;
+      if (link.lastError !== note) await store.updateLink(link.id, { lastError: note });
+    } else if (link.lastError?.startsWith("the relay at ")) {
+      await store.updateLink(link.id, { lastError: null });
+      // Our mailbox works again: the partner may have given up for a while, so greet it.
+      await greet(link);
+    }
   }
 
   /**
@@ -1199,6 +1260,8 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     pullOnce,
     pullingLinks,
     relayMailboxes,
+    relayMailboxResult,
+    announce,
     handleRelayed,
   };
 }

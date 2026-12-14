@@ -1576,6 +1576,8 @@ async function startServerWithDatabaseTeardown(
   // held fetch per link replaces the push; started here, stopped on close.
   const federationPuller = app.locals.federationPuller as import("./services/federation-puller.js").FederationPuller;
   void federationPuller.reconcile();
+  // Back after a start: tell the partners we push to, so they send what waited at once.
+  void federation.announce().catch((error) => logger.warn({ err: error }, "federation hello failed"));
   server.on("close", () => federationPuller.stop());
   // Invites and links whose address is a relay mailbox: one poll per mailbox at the relay.
   const federationRelayMailbox = app.locals.federationRelayMailbox as import("./services/federation-relay-mailbox.js").FederationRelayMailbox;

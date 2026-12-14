@@ -14,7 +14,7 @@ describe("RelayedToPartnerNote", () => {
     expect(html).not.toContain("The answer appears here");
   });
   it("says when the link is paused", () => {
-    expect(renderToStaticMarkup(<RelayedToPartnerNote partner="Nordlicht" state={{ tone: "paused", text: "Paused by you: messages wait until you resume." }} />))
-      .toContain("Waiting to go to Nordlicht. Paused by you");
+    expect(renderToStaticMarkup(<RelayedToPartnerNote partner="Nordlicht" state={{ tone: "paused", text: "Paused by them: messages to them are not delivered until they resume." }} />))
+      .toContain("Not delivered to Nordlicht. Paused by them");
   });
 });

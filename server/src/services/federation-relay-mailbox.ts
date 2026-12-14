@@ -49,6 +49,7 @@ export function createFederationRelayMailbox(federation: FederationUseCases, dep
 
   async function loop(mailbox: Mailbox, controller: AbortController) {
     let failures = 0;
+    let clear = false;
     const signal = controller.signal;
     try {
       while (!signal.aborted) {
@@ -66,10 +67,16 @@ export function createFederationRelayMailbox(federation: FederationUseCases, dep
           if (signal.aborted) break;
           failures += 1;
           const wait = fetchRetryDelayMs(failures);
-          logger.warn({ linkId: mailbox.linkId, relay: mailbox.relayUrl, failures, waitMs: wait, reason: error instanceof Error ? error.message : String(error) }, "federation relay mailbox not reached");
+          const reason = error instanceof Error ? error.message : String(error);
+          logger.warn({ linkId: mailbox.linkId, relay: mailbox.relayUrl, failures, waitMs: wait, reason }, "federation relay mailbox not reached");
+          clear = false;
+          await federation.relayMailboxResult(mailbox.linkId, reason).catch(() => undefined);
           await sleep(wait, signal);
           continue;
         }
+        // The first answer after start or after failures clears an old note about the relay.
+        if (!clear) await federation.relayMailboxResult(mailbox.linkId, null).catch(() => undefined);
+        clear = true;
         failures = 0;
         for (const request of requests) void answer(mailbox, request, signal);
       }
