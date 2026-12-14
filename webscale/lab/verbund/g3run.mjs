@@ -10,12 +10,16 @@
 // State: /home/lab/g3.json (G3_STATE overrides). Prints one JSON line per scenario.
 // B behind a firewall: G3_FIREWALL=noaddress (B joins without an address) or
 // G3_FIREWALL=deadport (B names an address where nobody answers; A's probe fails).
+// Both behind a firewall: G3_FIREWALL=both (A only through a relay mailbox, B fetches).
 // Either way A never reaches B, and B fetches its messages.
 
 import fs from "node:fs";
 
 const STATE = process.env.G3_STATE ?? "/home/lab/g3.json";
 const FIREWALL = process.env.G3_FIREWALL ?? "";
+// G3_FIREWALL=both: start a relay first, for example
+// `npx tsx server/scripts/federation-relay.ts --port 3499`.
+const RELAY = process.env.G3_RELAY ?? "http://127.0.0.1:3499";
 const A = { url: "http://127.0.0.1:3199", ...JSON.parse(fs.readFileSync("/home/lab/.paperclip-lab/lab.json", "utf8")) };
 const B = { url: "http://127.0.0.1:3399", ...JSON.parse(fs.readFileSync("/home/lab/.paperclip-lab-b/lab.json", "utf8")) };
 const scenario = process.argv[2];
@@ -56,8 +60,10 @@ if (scenario === "setup") {
   await call(B, "PATCH", `/companies/${B.companyId}`, { name: "Agentur Berg" });
   const projectA = await call(A, "POST", `/companies/${A.companyId}/projects`, { name: `Webshop (${tag})` });
   const projectB = await call(B, "POST", `/companies/${B.companyId}/projects`, { name: `Shop Relaunch (${tag})` });
-  const invite = await call(A, "POST", `/companies/${A.companyId}/projects/${projectA.id}/federation/invites`, { selfUrl: A.url });
-  const selfUrlB = FIREWALL === "noaddress" ? "" : FIREWALL === "deadport" ? "http://127.0.0.1:3398" : B.url;
+  // both: neither side can be reached; A gets its requests through a mailbox at the relay, B fetches.
+  const invite = await call(A, "POST", `/companies/${A.companyId}/projects/${projectA.id}/federation/invites`,
+    FIREWALL === "both" ? { relayUrl: RELAY } : { selfUrl: A.url });
+  const selfUrlB = FIREWALL === "noaddress" || FIREWALL === "both" ? "" : FIREWALL === "deadport" ? "http://127.0.0.1:3398" : B.url;
   const paired = Date.now();
   const linkB = await call(B, "POST", `/companies/${B.companyId}/projects/${projectB.id}/federation/redeem`, { code: invite.code, selfUrl: selfUrlB });
   result.pairSeconds = Math.round((Date.now() - paired) / 100) / 10;

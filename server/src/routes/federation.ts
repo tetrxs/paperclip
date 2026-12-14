@@ -3,7 +3,9 @@ import { z } from "zod";
 import { FederationError, type FederationUseCases, type PairRequest } from "../modules/federation/index.js";
 import { assertBoard, assertBoardOrAgent, assertCompanyAccess } from "./authz.js";
 
-const inviteSchema = z.object({ selfUrl: z.string().trim().min(1).max(300) });
+// relayUrl instead of selfUrl: this Paperclip cannot be reached and gets its requests through a relay.
+const inviteSchema = z.object({ selfUrl: z.string().trim().max(300).default(""), relayUrl: z.string().trim().max(300).optional() })
+  .refine((body) => body.selfUrl || body.relayUrl, { message: "Give this Paperclip's address or a relay" });
 // selfUrl empty: this Paperclip cannot be reached from outside and fetches its messages.
 const redeemSchema = z.object({ code: z.string().trim().min(1).max(4000), selfUrl: z.string().trim().max(300) });
 const updateSchema = z.object({
@@ -148,7 +150,7 @@ export function federationRoutes(federation: FederationUseCases, opts: { publicB
     const body = parse(inviteSchema, req, res);
     if (!body) return;
     try {
-      const { link, code } = await federation.createInvite({ companyId, projectId: req.params.projectId as string, selfUrl: body.selfUrl, userId });
+      const { link, code } = await federation.createInvite({ companyId, projectId: req.params.projectId as string, selfUrl: body.selfUrl, relayUrl: body.relayUrl, userId });
       res.status(201).json({ code, expiresAt: link.inviteExpiresAt, linkId: link.id });
     } catch (error) {
       if (!send(res, error)) throw error;

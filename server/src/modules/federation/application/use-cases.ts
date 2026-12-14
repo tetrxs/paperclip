@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { personParty } from "./person-party.js";
 import { shareableAppearance, type FederationMessageBody, type FederationPeerAgent } from "../domain/federation.js";
-import { generateKeyPair, hashInviteSecret, looksFresh, newInviteSecret, readLinkHeader, signRequest, verifyRequest } from "./signing.js";
+import { generateKeyPair, hashInviteSecret, looksFresh, newInviteSecret, readLinkHeader, relayMailboxKey, signRequest, verifyRequest } from "./signing.js";
 import {
   FEDERATION_INVITE_TTL_MS,
   FEDERATION_MAX_ATTACHMENT_BYTES,
@@ -21,7 +21,9 @@ import {
   isAllowedPeerUrl,
   nextHop,
   normalizePeerUrl,
+  parseRelayAddress,
   prepareOutgoingText,
+  relayAddress,
   retryDelayMs,
   standInName,
 } from "../domain/federation.js";
@@ -168,8 +170,14 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
 
   // ---------------------------------------------------------------- pairing
 
-  async function createInvite(input: { companyId: string; projectId: string; selfUrl: string; userId: string | null }) {
-    const selfUrl = normalizePeerUrl(input.selfUrl);
+  /**
+   * `relayUrl` instead of an address: this Paperclip cannot be reached and gets
+   * its requests through a mailbox at that relay. Its address becomes the mailbox.
+   */
+  async function createInvite(input: { companyId: string; projectId: string; selfUrl: string; relayUrl?: string; userId: string | null }) {
+    const relayUrl = input.relayUrl?.trim() ? normalizePeerUrl(input.relayUrl) : "";
+    if (relayUrl && !isAllowedPeerUrl(relayUrl)) throw new FederationError(422, "The relay must use HTTPS, a Tailscale name or this machine.", "insecure_url");
+    const selfUrl = relayUrl ? relayAddress(relayUrl, randomBytes(18).toString("base64url")) : normalizePeerUrl(input.selfUrl);
     if (!isAllowedPeerUrl(selfUrl)) throw new FederationError(422, "The address must use HTTPS, a Tailscale name or this machine.", "insecure_url");
     const project = await store.project(input.projectId);
     if (!project || project.companyId !== input.companyId) throw new FederationError(404, "Project not found", "project_not_found");
@@ -198,6 +206,8 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       createdByUserId: input.userId,
     });
     const code = encodeInvite({ url: selfUrl, linkId: link.id, secret, name: await store.companyName(input.companyId), project: project.name });
+    // The mailbox must be fetched from before the other side redeems the code.
+    if (relayUrl) host.linksChanged();
     await host.logActivity({ companyId: input.companyId, actorUserId: input.userId, action: "federation.invite_created", entityId: link.id, details: { projectId: input.projectId, selfUrl } });
     return { link, code };
   }
@@ -233,6 +243,8 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     try {
       response = await host.post(`${peerUrl}/api/federation/v1/pair`, JSON.stringify(request), {});
     } catch (error) {
+      const relay = parseRelayAddress(peerUrl);
+      if (relay) throw new FederationError(502, `The relay at ${relay.relayUrl} did not answer. Check that it runs and that this Paperclip can reach it.`, "relay_unreachable");
       throw new FederationError(502, `The other Paperclip did not answer at ${peerUrl}. The side that creates the invite must be reachable; if yours is and theirs is not, swap: you invite, they join.`, "peer_unreachable");
     }
     if (response.status !== 200) {
@@ -1064,6 +1076,44 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     return store.listPullingLinks();
   }
 
+  /** Mailboxes this side fetches its requests from, one per invite or link reached through a relay. */
+  async function relayMailboxes() {
+    const mailboxes: Array<{ linkId: string; relayUrl: string; mailbox: string; key: string }> = [];
+    for (const link of await store.listRelayedLinks()) {
+      const address = parseRelayAddress(link.selfUrl);
+      if (!address) continue;
+      mailboxes.push({ linkId: link.id, ...address, key: relayMailboxKey(host.unseal(link.localPrivateKeySealed)) });
+    }
+    return mailboxes;
+  }
+
+  /**
+   * A request that reached us through our relay mailbox: handled like the
+   * same request on our own endpoints, answered as status and JSON text.
+   */
+  async function handleRelayed(path: string, headers: Record<string, unknown>, rawBody: string, signal?: AbortSignal): Promise<{ status: number; body: string }> {
+    try {
+      let result: unknown;
+      if (path === "/api/federation/v1/hello") result = { paperclip: "federation-v1" };
+      else if (path === "/api/federation/v1/pair") {
+        let request: PairRequest;
+        try {
+          request = JSON.parse(rawBody) as PairRequest;
+        } catch {
+          throw new FederationError(400, "Invalid JSON", "invalid_json");
+        }
+        result = await handlePair(request);
+      } else if (path === "/api/federation/v1/pull") result = await handlePull(headers, rawBody, signal);
+      else if (path === "/api/federation/v1/exchange") result = await handleExchange(headers, rawBody);
+      else throw new FederationError(404, "Unknown federation endpoint", "not_found");
+      return { status: 200, body: JSON.stringify(result) };
+    } catch (error) {
+      if (error instanceof FederationError) return { status: error.status, body: JSON.stringify({ error: error.message, code: error.code }) };
+      host.log("warn", "relayed federation request failed", { path, reason: error instanceof Error ? error.message : String(error) });
+      return { status: 500, body: JSON.stringify({ error: "The request failed on this side." }) };
+    }
+  }
+
   /** Worker entry: delivers every link with due messages. */
   async function deliverDue(signal?: AbortSignal) {
     const now = host.now().getTime();
@@ -1103,6 +1153,8 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     handlePull,
     pullOnce,
     pullingLinks,
+    relayMailboxes,
+    handleRelayed,
   };
 }
 
