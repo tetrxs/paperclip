@@ -711,6 +711,14 @@ type PaperclipWakeChildIssueSummary = {
 };
 
 /** `issue_blocker_stalled`: the child or blocker that stalled on a board-owned recovery action. */
+/** Flow-through step 08: a long command the assignee started for the task has ended. */
+type PaperclipWakeBackgroundJob = {
+  id: string;
+  command: string;
+  status: string;
+  exitCode: number | null;
+  outputTail: string;
+};
 /** Flow-through step 04: the manager's mandate to give a stuck task a next actor. */
 type PaperclipWakeNextActorRepair = {
   role: string;
@@ -851,6 +859,7 @@ type PaperclipWakePayload = {
   childIssueSummaryTruncated: boolean;
   blockerStall: PaperclipWakeBlockerStall | null;
   nextActorRepair: PaperclipWakeNextActorRepair | null;
+  backgroundJob: PaperclipWakeBackgroundJob | null;
   commentIds: string[];
   latestCommentId: string | null;
   comments: PaperclipWakeComment[];
@@ -1361,6 +1370,20 @@ function normalizePaperclipWakeChildIssueSummary(
   const summary = asString(child.summary, "").trim() || null;
   if (!id && !identifier && !title && !status && !summary) return null;
   return { id, identifier, title, status, priority, summary };
+}
+
+function normalizePaperclipWakeBackgroundJob(value: unknown): PaperclipWakeBackgroundJob | null {
+  const job = parseObject(value);
+  const id = asString(job.id, "").trim();
+  const status = asString(job.status, "").trim();
+  if (!id || !status) return null;
+  return {
+    id,
+    command: asString(job.command, ""),
+    status,
+    exitCode: typeof job.exitCode === "number" && Number.isFinite(job.exitCode) ? job.exitCode : null,
+    outputTail: asString(job.outputTail, ""),
+  };
 }
 
 function normalizePaperclipWakeNextActorRepair(value: unknown): PaperclipWakeNextActorRepair | null {
@@ -1976,6 +1999,7 @@ export function normalizePaperclipWakePayload(
     ),
     blockerStall: normalizePaperclipWakeBlockerStall(payload.blockerStall),
     nextActorRepair: normalizePaperclipWakeNextActorRepair(payload.nextActorRepair),
+    backgroundJob: normalizePaperclipWakeBackgroundJob(payload.backgroundJob),
     commentIds,
     latestCommentId: asString(payload.latestCommentId, "").trim() || null,
     comments,
@@ -3207,6 +3231,24 @@ function renderPaperclipWakePromptBody(
       `- Escalate: comment on this issue with what is stuck and what the board must do on ${label} (its Retry or reassignment), so the board sees it here.`,
       `- Block this issue with a reason that names ${label} and its recovery action, if nothing else can move until the board acts.`,
       `Do not redo ${label}'s work yourself while it is assigned, and do not wait silently.`,
+    );
+  }
+
+  if (normalized.backgroundJob) {
+    const job = normalized.backgroundJob;
+    const outcome = job.status === "succeeded" ? "succeeded"
+      : job.status === "timed_out" ? "was stopped at its time limit"
+      : job.status === "lost" ? "was lost when Paperclip restarted"
+      : "failed";
+    lines.push(
+      "",
+      "## Background job finished",
+      "",
+      `The background job you started for this task ${outcome}. Continue the task from its result.`,
+      `- command: ${job.command}`,
+      `- status: ${job.status}`,
+      `- exit code: ${job.exitCode ?? "none"}`,
+      ...(job.outputTail ? ["- end of output:", "```", job.outputTail, "```"] : ["- no output"]),
     );
   }
 

@@ -3266,6 +3266,22 @@ describe("renderPaperclipWakePrompt", () => {
     expect(prompt).toContain("agent://agent-assignee");
   });
 
+  it("tells the assignee how its background job ended", () => {
+    const payload = {
+      reason: "background_job_finished",
+      issue: { id: "issue-1", identifier: "CHA-10", title: "Run the release tests", status: "in_progress", priority: "medium" },
+      backgroundJob: { id: "job-1", command: "pnpm test", status: "failed", exitCode: 1, outputTail: "FAIL src/a.test.ts\nTests: 1 failed" },
+    };
+    expect(JSON.parse(stringifyPaperclipWakePayload(payload) ?? "{}")).toMatchObject({
+      backgroundJob: { id: "job-1", status: "failed", exitCode: 1 },
+    });
+    const prompt = renderPaperclipWakePrompt(payload);
+    expect(prompt).toContain("## Background job finished");
+    expect(prompt).toContain("- command: pnpm test");
+    expect(prompt).toContain("- exit code: 1");
+    expect(prompt).toContain("Tests: 1 failed");
+  });
+
   it("includes continuation and child issue summaries in structured wake context", () => {
     const payload = {
       reason: "issue_children_completed",
