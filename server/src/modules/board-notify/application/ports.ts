@@ -43,6 +43,17 @@ export interface BoardNotifyPorts {
   send(target: DeliveryTarget, text: string, options?: SendOptions): Promise<SentMessage | void>;
   /** Keeps a sent message for answers; without it, answers from the channel are not possible. */
   recordSent?(record: SentRecord): Promise<void>;
+  /**
+   * True when this person already got a message about this matter (a block
+   * since it began, a question card): one message per matter, kept across
+   * restarts. Without it only the in-memory window applies.
+   */
+  alreadyDelivered?(event: NotifyEvent, userId: string): Promise<boolean>;
+  /**
+   * A person had to act and their channel did not take the message: they do
+   * not know, so the task has no next actor and needs another one.
+   */
+  onNotDelivered?(event: NotifyEvent, userId: string): Promise<void>;
   log(level: "info" | "warn", message: string, fields: Record<string, unknown>): void;
   now(): number;
   /** Runs a held message later; defaults to a timer. */
