@@ -38,6 +38,11 @@ export function federationLinkStatus(link: LinkState, now: Date = new Date()): F
     return { tone: "problem", text: `${since}: ${reason}. Messages wait and go out as soon as contact is back.` };
   }
 
+  // When they fetch from us, nothing fails here if they stop: only the silence tells.
+  if (link.reachability === "peer_pulls" && link.lastContactAt && now.getTime() - lastContact! > QUIET_BEFORE_WARNING_MS) {
+    return { tone: "problem", text: `No contact for ${minutesSince(link.lastContactAt, now)} min: they have not fetched their messages. Messages wait here until they do.` };
+  }
+
   const relay = relayHost(link.selfUrl) ?? relayHost(link.peerUrl);
   if (relay) return { tone: "ok", text: `Connected through the relay at ${relay}.` };
   if (link.reachability === "peer_pulls") return { tone: "ok", text: "Connected: they can't be reached from here and fetch their messages from this Paperclip." };

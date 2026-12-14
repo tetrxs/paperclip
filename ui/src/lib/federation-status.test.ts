@@ -36,6 +36,15 @@ describe("federationLinkStatus", () => {
       .toBe("No contact yet: relay answered 503. Messages wait and go out as soon as contact is back.");
   });
 
+  it("warns when the partner stopped fetching, though nothing failed on this side", () => {
+    // They fetch at least every half minute; this side only notices that they stopped.
+    expect(federationLinkStatus({ ...base, reachability: "peer_pulls", lastContactAt: "2026-12-14T11:57:00Z" }, now))
+      .toEqual({ tone: "problem", text: "No contact for 3 min: they have not fetched their messages. Messages wait here until they do." });
+    expect(federationLinkStatus({ ...base, reachability: "peer_pulls", lastContactAt: "2026-12-14T11:59:10Z" }, now).tone).toBe("ok");
+    // Directly connected links stay quiet until a delivery fails: no news is not a problem there.
+    expect(federationLinkStatus({ ...base, lastContactAt: "2026-12-14T10:00:00Z" }, now).tone).toBe("ok");
+  });
+
   it("speaks of pauses and open invites", () => {
     // A pause stops the link: what is written meanwhile is not delivered, and the sentence must not promise otherwise.
     expect(federationLinkStatus({ ...base, status: "paused" }, now)).toEqual({ tone: "paused", text: "Paused by you: nothing goes back and forth until you resume." });
