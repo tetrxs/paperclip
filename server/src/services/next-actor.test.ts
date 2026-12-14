@@ -21,6 +21,10 @@ function facts(overrides: Partial<NextActorFacts> = {}): NextActorFacts {
 }
 
 describe("resolveNextActor", () => {
+  it("counts a running background job as the next actor", () => {
+    expect(resolveNextActor(facts({ hasOpenBackgroundJob: true }))).toEqual({ ok: true, via: "background_job" });
+  });
+
   it("needs no next actor on a closed task", () => {
     expect(resolveNextActor(facts({ status: "done" }))).toEqual({ ok: true, via: "closed" });
     expect(resolveNextActor(facts({ status: "cancelled" }))).toEqual({ ok: true, via: "closed" });

@@ -1,7 +1,7 @@
 /**
  * Who acts next on an open task. Every open task needs exactly one next actor
  * that Paperclip knows and can reach: a running or queued execution, a person
- * who owns the task, a blocker, an approval, a monitor, a pending review stage,
+ * who owns the task, a blocker, an approval, a monitor, a running background job, a pending review stage,
  * or a card that waits on someone other than the assignee. When none of these
  * exists, the result names the concrete gap so a repair can address it.
  *
@@ -18,6 +18,8 @@ export type NextActorFacts = {
   hasUnresolvedBlocker: boolean;
   hasPendingApproval: boolean;
   monitorActive: boolean;
+  /** A background job of the task is queued or running; its end wakes the assignee. */
+  hasOpenBackgroundJob?: boolean;
   executionStagePending: boolean;
   pendingInteractions: Array<{ addresseeAgentId: string | null; addresseeUserId: string | null }>;
 };
@@ -29,6 +31,7 @@ export type NextActorVia =
   | "blocker"
   | "approval"
   | "monitor"
+  | "background_job"
   | "execution_stage"
   | "interaction";
 
@@ -62,6 +65,7 @@ export function resolveNextActor(facts: NextActorFacts): NextActorResult {
   if (facts.hasUnresolvedBlocker) return { ok: true, via: "blocker" };
   if (facts.hasPendingApproval) return { ok: true, via: "approval" };
   if (facts.monitorActive) return { ok: true, via: "monitor" };
+  if (facts.hasOpenBackgroundJob) return { ok: true, via: "background_job" };
   if (facts.executionStagePending) return { ok: true, via: "execution_stage" };
   if (facts.pendingInteractions.some((row) => interactionWaitsOnOther(row, facts.assigneeAgentId))) {
     return { ok: true, via: "interaction" };
@@ -80,7 +84,7 @@ const MISSING_REASON_TEXT: Record<MissingNextActorReason, string> = {
   no_owner: "The task is open but has no owner.",
   owner_unreachable: "The task's owner cannot be woken right now.",
   run_ended_without_next_step:
-    "The last run ended while the task was still open, and nobody is set to act next: no queued run, blocker, card, approval or monitor.",
+    "The last run ended while the task was still open, and nobody is set to act next: no queued run, blocker, card, approval, monitor or background job.",
 };
 
 export function describeMissingNextActor(reason: MissingNextActorReason) {

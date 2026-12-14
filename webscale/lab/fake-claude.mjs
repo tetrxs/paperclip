@@ -41,6 +41,11 @@
 //       names another owner; onReject runs when Paperclip refuses the status change (flow-through step 02)
 //   {"blockedBy": ["LAB-12"]} on a status step sets blockedByIssueIds (identifiers or ids)
 //   any step with "repeat": true runs again on every wake instead of once per session
+//   {"longCommand": {"command": "sleep 20 && echo ok", "runMs": 20000, "output": "ok"}}   a long command
+//       (step 08): started as a background job of the task when Paperclip offers that, otherwise run
+//       inside the agent's own run as today (the run then waits runMs for the result)
+// Background jobs (step 08): `"onJobFinished": {"Emil": [steps]}` runs when Paperclip wakes the
+// assignee because a background job of the task ended ("## Background job finished" in the prompt).
 // Result actions (M5): `lab: {"Emil": [...], "onAction": {"Emil": {"merge": [steps]}}}` runs the
 // steps when Paperclip wakes the agent with a "[work-product-action]" prompt, instead of the task steps.
 // Mentions (G2 stage D): `lab: {..., "onMention": {"Paul": [steps]}}` runs the steps when a
@@ -246,6 +251,17 @@ async function runSteps(steps, issue, scope = "main") {
       process.exit(1);
     }
     if (step.text) text(step.text);
+    if (step.longCommand) {
+      const job = step.longCommand;
+      const res = await apiTool("POST", `/issues/${issue.id}/background-jobs`, { command: job.command });
+      if (res.status === 404) {
+        await toolUse("Bash", { command: job.command }, job.output ?? "ok", false, Number(job.runMs ?? 0));
+      } else if (res.ok) {
+        text("The command runs as a background job; I will be woken when it ends.");
+        markStepDone(stepKey);
+        return "yielded";
+      }
+    }
     if (step.tool) {
       await sleep(Number(step.delayMs ?? 150));
       logStep(stepKey, "tool");
@@ -454,6 +470,17 @@ async function main() {
   // A waiting agent told that its blocker is stuck keeps waiting instead of spending its task steps.
   if (taskId && /^## Stalled dependency$/m.test(prompt)) {
     text("My blocker is stuck; I keep waiting for it.");
+    return finish(false);
+  }
+  // Step 08: a background job of the task ended; the assignee continues from its result.
+  if (taskId && /^## Background job finished$/m.test(prompt)) {
+    const target = (await call("GET", `/issues/${taskId}`)).json;
+    const steps = parseSpec(target?.description)?.onJobFinished?.[myName];
+    if (!steps) {
+      text(`A background job of ${target?.identifier ?? taskId} ended, but I do not know what to do next.`);
+      return finish(false);
+    }
+    await runSteps(steps, target, `job:${runId}`);
     return finish(false);
   }
   // Flow-through step 04: Paperclip asks the assignee's manager to give a stuck task a next actor.

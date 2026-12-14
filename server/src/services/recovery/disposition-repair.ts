@@ -6,6 +6,7 @@ import {
   approvals,
   heartbeatRuns,
   issueApprovals,
+  issueBackgroundJobs,
   issueRelations,
   issueThreadInteractions,
   issueWorkProducts,
@@ -93,6 +94,7 @@ type DurableWaitingFacts = {
   hasBlocker: boolean;
   hasPendingInteraction: boolean;
   hasPendingApproval: boolean;
+  hasOpenBackgroundJob: boolean;
 };
 
 function dispositionRepairDurablePathReason(issue: DispositionRepairIssue, facts: DurableWaitingFacts) {
@@ -102,6 +104,8 @@ function dispositionRepairDurablePathReason(issue: DispositionRepairIssue, facts
       ? "blocker"
       : issue.monitorNextCheckAt && issue.monitorNextCheckAt.getTime() > Date.now()
         ? "monitor"
+        : facts.hasOpenBackgroundJob
+          ? "background_job"
         : parseIssueExecutionState(issue.executionState)?.status === "pending"
           ? "execution_stage"
           : facts.hasPendingInteraction
@@ -140,7 +144,11 @@ export async function readDispositionRepairDurableWaitingState(
       where ${issueApprovals.companyId} = ${issue.companyId}
         and ${approvals.companyId} = ${issue.companyId}
         and ${issueApprovals.issueId} = ${issue.id}
-        and ${approvals.status} in ('pending', 'revision_requested')) as "hasPendingApproval"`);
+        and ${approvals.status} in ('pending', 'revision_requested')) as "hasPendingApproval",
+    exists (select 1 from ${issueBackgroundJobs}
+      where ${issueBackgroundJobs.companyId} = ${issue.companyId}
+        and ${issueBackgroundJobs.issueId} = ${issue.id}
+        and ${issueBackgroundJobs.status} in ('queued', 'running')) as "hasOpenBackgroundJob"`);
   const durablePathReason = dispositionRepairDurablePathReason(issue, facts!);
   return { hasDurableWaitingPath: durablePathReason !== null, durablePathReason };
 }
@@ -154,7 +162,7 @@ export async function collectDispositionRepairSourceState(
   },
 ): Promise<DispositionRepairSourceState> {
   const issue = input.issue;
-  const [blockers, children, interactions, linkedApprovals, workProducts, activeRuns, queuedWakes] =
+  const [blockers, children, interactions, linkedApprovals, workProducts, activeRuns, queuedWakes, openJobs] =
     await Promise.all([
       db
         .select({ id: issues.id, status: issues.status, assigneeAgentId: issues.assigneeAgentId })
@@ -258,6 +266,16 @@ export async function collectDispositionRepairSourceState(
               : sql`true`,
           ),
         ),
+      db
+        .select({ id: issueBackgroundJobs.id })
+        .from(issueBackgroundJobs)
+        .where(
+          and(
+            eq(issueBackgroundJobs.companyId, issue.companyId),
+            eq(issueBackgroundJobs.issueId, issue.id),
+            inArray(issueBackgroundJobs.status, ["queued", "running"]),
+          ),
+        ),
     ]);
 
   const durablePathReason = dispositionRepairDurablePathReason(issue, {
@@ -266,6 +284,7 @@ export async function collectDispositionRepairSourceState(
       (row) => row.status === "pending" && interactionWaitsOnOther(row, issue.assigneeAgentId),
     ),
     hasPendingApproval: linkedApprovals.some((row) => row.status === "pending" || row.status === "revision_requested"),
+    hasOpenBackgroundJob: openJobs.length > 0,
   });
 
   const durableState = {
@@ -302,6 +321,7 @@ export async function collectDispositionRepairSourceState(
     hasUnresolvedBlocker: blockers.length > 0,
     hasPendingApproval: linkedApprovals.some((row) => row.status === "pending" || row.status === "revision_requested"),
     monitorActive: Boolean(issue.monitorNextCheckAt && issue.monitorNextCheckAt.getTime() > Date.now()),
+    hasOpenBackgroundJob: openJobs.length > 0,
     executionStagePending: parseIssueExecutionState(issue.executionState)?.status === "pending",
     pendingInteractions: interactions.filter((row) => row.status === "pending"),
   });

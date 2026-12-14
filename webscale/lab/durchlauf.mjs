@@ -5,7 +5,7 @@
 // When a task stays dead for --intervene-after seconds, the script nudges it like a person
 // would and counts that as an intervention from outside.
 //
-// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand,pause,schein,uebergabe]
+// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand,pause,schein,uebergabe,langjob]
 //          [--label text] [--intervene-after 90] [--timeout 900] [--max-nudges 8]
 // Writes $LAB_HOME/results/durchlauf-<label>-<time>.json and prints it.
 
@@ -25,7 +25,7 @@ const opt = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
 };
-const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock", "stillstand", "pause", "schein", "uebergabe"];
+const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock", "stillstand", "pause", "schein", "uebergabe", "langjob"];
 // A simulated person reads the lab DMs (fake-discord.mjs) and answers this many seconds after one arrives.
 const humanDelay = Number(opt("human-delay", 5));
 const dmFile = path.join(labHome, "discord-dms.jsonl");
@@ -224,6 +224,24 @@ const CASES = {
     const x = await createIssue("uebergabe", "Newsletter entwerfen", "Mia", spec);
     return { issues: [x], expectComments: ["Übergabenotiz"], nudge: (issue) => boardComment(issue.id, "Bitte weitermachen.") };
   },
+  // Step 08: a test run takes longer than the agent's run may last. Emil's runs stop after 10 s
+  // for this case; the tests take 20 s. Agents run such commands inside their run today.
+  async langjob() {
+    const emil = await api("GET", `/agents/${agentId("Emil")}`);
+    const before = emil.json?.adapterConfig ?? {};
+    await api("PATCH", `/agents/${agentId("Emil")}`, { adapterConfig: { ...before, timeoutSec: 10 } });
+    const tests = { command: "sleep 20 && echo 'Tests: 42 passed'", runMs: 20000, output: "Tests: 42 passed" };
+    const spec = {
+      Emil: [...work(), { longCommand: tests }, { status: "done", comment: "Tests grün, erledigt." }],
+      onJobFinished: { Emil: [{ status: "done", comment: "Tests grün, erledigt." }] },
+    };
+    const x = await createIssue("langjob", "Testlauf vor dem Release", "Emil", spec);
+    return {
+      issues: [x],
+      nudge: (issue) => boardComment(issue.id, "Bitte weitermachen."),
+      cleanup: () => api("PATCH", `/agents/${agentId("Emil")}`, { adapterConfig: before }),
+    };
+  },
 };
 
 const sql = postgres(dbUrl(), { max: 3, onnotice: () => {} });
@@ -234,6 +252,8 @@ for (const name of selected) {
   cases.push({ name, ...made, ids: made.issues.map((i) => i.id) });
 }
 const allIds = cases.flatMap((c) => c.ids);
+// Step 08: a running background job of the task is its next actor (the table exists from step 08 on).
+const hasJobTable = (await sql`select to_regclass('issue_background_jobs') is not null as ok`)[0].ok;
 const state = new Map(allIds.map((id) => [id, { dead: 0, streak: 0, nudges: 0, selfBlocks: new Set(), dms: [], answers: 0, doneAt: null }]));
 
 async function sample() {
@@ -249,7 +269,10 @@ async function sample() {
       exists (select 1 from issue_relations rel join issues b on b.id = rel.issue_id
               where rel.related_issue_id = i.id and rel.type = 'blocks' and b.status not in ('done','cancelled')) as open_blocker,
       exists (select 1 from board_notify_messages m
-              where m.issue_id = i.id and i.blocked_transition_at is not null and m.created_at >= i.blocked_transition_at) as human_notified
+              where m.issue_id = i.id and i.blocked_transition_at is not null and m.created_at >= i.blocked_transition_at) as human_notified,
+      ${hasJobTable
+        ? sql`exists (select 1 from issue_background_jobs j where j.issue_id = i.id and j.status in ('queued','running'))`
+        : sql`false`} as open_job
     from issues i where i.id = any(${allIds})`;
   for (const row of rows) {
     const s = state.get(row.id);
@@ -266,7 +289,7 @@ async function sample() {
     }
     const otherOwner = row.status === "blocked" && ownerAgent && ownerAgent !== row.assignee_agent_id;
     const humanOwner = row.status === "blocked" && owner && !ownerAgent && row.human_notified;
-    const alive = row.active || row.addressed_card || row.open_blocker || otherOwner || humanOwner;
+    const alive = row.active || row.addressed_card || row.open_blocker || row.open_job || otherOwner || humanOwner;
     if (alive) { s.streak = 0; continue; }
     s.dead += 1;
     s.streak += 1;
@@ -344,6 +367,10 @@ for (const c of cases) {
     where company_id = ${lab.companyId} and created_at >= to_timestamp(${t0 / 1000}) and status = 'cancelled'
       and context_snapshot->>'issueId' in ${sql(c.ids)}
     group by 1`).map((r) => [r.code, r.n]));
+  c.timedOutRuns = (await sql`
+    select count(*)::int as n from heartbeat_runs
+    where company_id = ${lab.companyId} and created_at >= to_timestamp(${t0 / 1000}) and status = 'timed_out'
+      and context_snapshot->>'issueId' in ${sql(c.ids)}`)[0].n;
   c.missingComments = [];
   for (const text of c.expectComments ?? []) {
     const [hit] = await sql`select 1 from issue_comments where issue_id in ${sql(c.ids)} and body like ${"%" + text + "%"} limit 1`;
@@ -370,6 +397,7 @@ const perCase = cases.map((c) => {
     humanAnswers: states.reduce((sum, s) => sum + s.answers, 0),
     cancelledRuns: c.cancelledRuns,
     missingComments: c.missingComments,
+    timedOutRuns: c.timedOutRuns,
   };
 });
 const result = {
@@ -385,6 +413,7 @@ const result = {
     selfBlocks: perCase.reduce((sum, c) => sum + c.selfBlocks, 0),
     reassignedCancels: reassigned.n,
     missingComments: perCase.reduce((sum, c) => sum + c.missingComments.length, 0),
+    timedOutRuns: perCase.reduce((sum, c) => sum + c.timedOutRuns, 0),
     mentionRuns: mentionRunsBound[0].n,
     mentionRunsBoundToIssue: mentionRunsBound[0].bound,
     casesDone: `${perCase.filter((c) => c.done).length}/${perCase.length}`,

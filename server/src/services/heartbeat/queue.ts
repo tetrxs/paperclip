@@ -305,6 +305,8 @@ const RUNNING_ISSUE_WAKE_REASONS_REQUIRING_FOLLOWUP = new Set([
   "approval_approved",
   ISSUE_BLOCKERS_RESOLVED_WAKE_REASON,
   "issue_recovery_action_restored",
+  // The result of a long command must reach the assignee even while a run is on the task.
+  "background_job_finished",
 ]);
 
 
