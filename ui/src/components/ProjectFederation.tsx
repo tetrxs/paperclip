@@ -78,10 +78,11 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
   const [invite, setInvite] = useState<{ code: string; expiresAt: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
+  const [relayUrl, setRelayUrl] = useState("");
   const { pushToast } = useToastActions();
 
   const create = useMutation({
-    mutationFn: () => federationApi.createInvite(companyId, projectId, selfUrl),
+    mutationFn: () => federationApi.createInvite(companyId, projectId, unreachable ? { relayUrl } : { selfUrl }),
     onSuccess: (result) => { setInvite(result); onDone(); },
     onError: (error) => pushToast({ title: "Invite not created", body: errorText(error), tone: "error" }),
   });
@@ -107,16 +108,29 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
   return (
     <div className="grid gap-3 rounded-lg border border-border p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant={mode === "invite" ? "default" : "outline"} onClick={() => { setMode("invite"); setInvite(null); }}>
+        <Button size="sm" variant={mode === "invite" ? "default" : "outline"} onClick={() => { setMode("invite"); setInvite(null); setUnreachable(false); }}>
           <Link2 /> Invite another Paperclip
         </Button>
-        <Button size="sm" variant={mode === "join" ? "default" : "outline"} onClick={() => setMode("join")}>
+        <Button size="sm" variant={mode === "join" ? "default" : "outline"} onClick={() => { setMode("join"); setUnreachable(false); }}>
           <Paperclip /> Join with a code
         </Button>
       </div>
       {mode === "invite" && (
         <div className="grid gap-3">
-          {addressField}
+          <label className="flex max-w-xl items-start gap-2">
+            <Checkbox checked={unreachable} onCheckedChange={(checked) => { setUnreachable(checked === true); setInvite(null); }} className="mt-0.5" />
+            <span className="grid gap-0.5">
+              <span className="text-sm">This Paperclip can't be reached from outside</span>
+              <span className="text-xs text-muted-foreground">Then it keeps a connection open to a relay that both sides reach, and gets the other side's messages through it. The other side can be closed off too.</span>
+            </span>
+          </label>
+          {unreachable ? (
+            <label className="grid gap-1">
+              <span className="text-xs text-muted-foreground">Relay address</span>
+              <Input value={relayUrl} onChange={(event) => setRelayUrl(event.target.value)} placeholder="https://relay.example.com" className="max-w-md" />
+              <span className="text-xs text-muted-foreground">Any Paperclip that can be reached with the relay switched on, or the relay script on any server. It passes messages through and stores nothing; messages stay signed per link.</span>
+            </label>
+          ) : addressField}
           {invite ? (
             <div className="grid gap-2">
               <span className="text-xs text-muted-foreground">Send this code to the other side. It works once, until {new Date(invite.expiresAt).toLocaleString()}.</span>
@@ -129,7 +143,7 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
             </div>
           ) : (
             <div>
-              <Button size="sm" disabled={!selfUrl.trim() || create.isPending} onClick={() => create.mutate()}>Create invite code</Button>
+              <Button size="sm" disabled={!(unreachable ? relayUrl : selfUrl).trim() || create.isPending} onClick={() => create.mutate()}>Create invite code</Button>
             </div>
           )}
         </div>
