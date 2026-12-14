@@ -169,6 +169,9 @@ export interface IssueSnapshot {
   assigneeAgentId: string | null;
   /** `federation` for a conversation issue this side created for a partner's message. */
   originKind: string;
+  /** Agent chat: the agent and the person the chat belongs to. */
+  conversationAgentId?: string | null;
+  conversationUserId?: string | null;
 }
 
 export interface CommentSnapshot {
@@ -178,6 +181,8 @@ export interface CommentSnapshot {
   authorAgentId: string | null;
   authorUserId: string | null;
   attachmentIds: string[];
+  /** Name of the person who wrote it, when a person did. */
+  authorUserName?: string | null;
   /** Written by Paperclip itself (a system notice, or no author at all): never forwarded. */
   system: boolean;
 }

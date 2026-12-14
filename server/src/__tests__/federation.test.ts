@@ -193,6 +193,71 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     expect(pending).toHaveLength(0);
   });
 
+  it("a person's agent chat with a colleague goes to the partner's agent, and the answers come back into the chat", async () => {
+    const { a, b, linkA } = await pair();
+    const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: "vincent" });
+    // The agent chat: a task of the person with the stand-in, no project.
+    const [chat] = await db.insert(issues).values({
+      companyId: a.companyId, title: "Chat with LAB · Paul", assigneeAgentId: paulHere, identifier: "AB-9",
+      conversationAgentId: paulHere, conversationUserId: "vincent", conversationState: "waiting", status: "in_review",
+    }).returning();
+    const hello = await comment(chat!.id, "Hallo Paul, ist Rechnung 4711 bezahlt?", { userId: "vincent" });
+    await a.fed.onCommentCreated({ companyId: a.companyId, issueId: chat!.id, commentId: hello.id });
+    await a.fed.deliverDue();
+
+    const [there] = await db.select().from(issues).where(eq(issues.companyId, b.companyId));
+    expect(there!.assigneeAgentId).toBe(b.ceoId);
+    expect(there!.description).toContain("a person");
+    const arrived = await commentsOf(there!.id);
+    expect(arrived).toHaveLength(1);
+    expect(arrived[0]!.body).toBe("Hallo Paul, ist Rechnung 4711 bezahlt?");
+    const [asker] = await db.select().from(agents).where(eq(agents.id, arrived[0]!.authorAgentId!));
+    expect(asker!.name).toMatch(/^AB · /);
+    expect(b.wakes).toEqual([{ agentId: b.ceoId, issueId: there!.id }]);
+
+    const answer = await comment(there!.id, "Ja, am 3.12. eingegangen.", { agentId: b.ceoId });
+    await b.fed.onCommentCreated({ companyId: b.companyId, issueId: there!.id, commentId: answer.id });
+    await b.fed.deliverDue();
+    const inChat = await commentsOf(chat!.id);
+    expect(inChat.at(-1)!.body).toBe("Ja, am 3.12. eingegangen.");
+    expect(inChat.at(-1)!.authorAgentId).toBe(paulHere);
+    // A person is not woken like an agent.
+    expect(a.wakes).toEqual([]);
+
+    // The next chat message continues the same conversation on the other side.
+    const again = await comment(chat!.id, "Danke!", { userId: "vincent" });
+    await a.fed.onCommentCreated({ companyId: a.companyId, issueId: chat!.id, commentId: again.id });
+    await a.fed.deliverDue();
+    expect(await db.select().from(issues).where(eq(issues.companyId, b.companyId))).toHaveLength(1);
+    expect((await commentsOf(there!.id)).at(-1)!.body).toBe("Danke!");
+    // After the partner answered, the chat waits for the person again.
+    expect((await db.select().from(issues).where(eq(issues.id, chat!.id)))[0]!.conversationState).toBe("waiting");
+  });
+
+  it("only a stand-in may answer in a chat without a run", async () => {
+    const { a } = await pair();
+    const [chat] = await db.insert(issues).values({
+      companyId: a.companyId, title: "Chat with Lena", assigneeAgentId: a.ceoId, identifier: "AB-8",
+      conversationAgentId: a.ceoId, conversationUserId: "vincent", conversationState: "waiting", status: "in_review",
+    }).returning();
+    const { issueService } = await import("../services/issues.js");
+    await expect(issueService(db).addComment(chat!.id, "Ich bin es.", { agentId: a.ceoId }, { federatedChatReply: true }))
+      .rejects.toThrow("Only a partner's stand-in");
+  });
+
+  it("someone else's comment in a person's chat stays home", async () => {
+    const { a, b, linkA } = await pair();
+    const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: "vincent" });
+    const [chat] = await db.insert(issues).values({
+      companyId: a.companyId, title: "Chat with LAB · Paul", assigneeAgentId: paulHere, identifier: "AB-9",
+      conversationAgentId: paulHere, conversationUserId: "vincent", conversationState: "waiting", status: "in_review",
+    }).returning();
+    const other = await comment(chat!.id, "Ich schaue mit.", { userId: "someone-else" });
+    await a.fed.onCommentCreated({ companyId: a.companyId, issueId: chat!.id, commentId: other.id });
+    await a.fed.deliverDue();
+    expect(await db.select().from(issues).where(eq(issues.companyId, b.companyId))).toHaveLength(0);
+  });
+
   it("a partner's message also leaves a note in the one task the agent is working on there (G3 L1)", async () => {
     const { a, b, linkA } = await pair();
     const paulHere = await a.fed.addColleague({ companyId: a.companyId, linkId: linkA.id, remoteAgentId: linkA.peerAgents[0]!.id, userId: "vincent" });

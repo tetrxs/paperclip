@@ -13949,6 +13949,12 @@ export function issueService(db: Db) {
         createdAt?: Date | string | null;
         clientRequestId?: string;
         proactiveChatMessage?: { sourceTaskId: string; userId: string };
+        /**
+         * Server-only: a partner Paperclip's answer, delivered by the stand-in of
+         * its agent into the chat a person has with that stand-in. A stand-in
+         * never runs, so this is its only way to answer in a chat.
+         */
+        federatedChatReply?: boolean;
         /** Server-only: authenticated Paperclip messages also belong in the Slack thread. */
         mirrorToSlack?: boolean;
       },
@@ -14042,7 +14048,14 @@ export function issueService(db: Db) {
         throw forbidden("Chat message provenance is server-owned");
       }
       const peerChatMessage = Boolean(issue.conversationAgentId && actor.agentId && issue.conversationAgentId !== actor.agentId);
-      if (issue.conversationAgentId && actor.agentId && !actor.runId) {
+      let federatedChatReply = false;
+      if (options?.federatedChatReply && issue.conversationAgentId && actor.agentId === issue.conversationAgentId && !actor.runId) {
+        const [standIn] = await dbOrTx.select({ adapterType: agents.adapterType }).from(agents)
+          .where(and(eq(agents.id, actor.agentId), eq(agents.companyId, issue.companyId)));
+        if (standIn?.adapterType !== "federated") throw forbidden("Only a partner's stand-in delivers chat replies without a run");
+        federatedChatReply = true;
+      }
+      if (issue.conversationAgentId && actor.agentId && !actor.runId && !federatedChatReply) {
         throw forbidden("Agent chat messages require an authenticated run");
       }
       if (issue.conversationAgentId && actor.runId) {
@@ -14517,6 +14530,10 @@ export function issueService(db: Db) {
 
       if (issue.conversationAgentId && actor.userId) {
         await dbOrTx.update(issues).set({ conversationState: "active" }).where(eq(issues.id, issueId));
+      }
+      if (federatedChatReply) {
+        // The partner answered: the chat waits for the person again.
+        await dbOrTx.update(issues).set({ conversationState: "waiting" }).where(eq(issues.id, issueId));
       }
       if (options?.mirrorToSlack && actor.userId && authorType === "user") {
         await mirrorSlackBoardComment(dbOrTx, comment, { attachmentIds: options.attachmentIds });
