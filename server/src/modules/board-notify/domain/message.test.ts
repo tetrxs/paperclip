@@ -4,6 +4,17 @@ import { buildNotifyMessage } from "./message.js";
 const issue = { identifier: "LAB-12", title: "Publish the Friday post", issuePrefix: "LAB" };
 
 describe("buildNotifyMessage", () => {
+  it("names a failing app and says that agents continue without it", () => {
+    const text = buildNotifyMessage({ kind: "connection_outage", entityId: "o1", detail: "Team-Chat fails since 2026-12-14 15:20 UTC: HTTP error." },
+      { issue: null, approvalTitle: null, agentName: null, baseUrl: null });
+    expect(text.split("\n")).toEqual([
+      "App failing",
+      "Team-Chat fails since 2026-12-14 15:20 UTC: HTTP error.",
+      "Agents continue without it. Fix it or remove it under Connectors; the next working call closes this.",
+    ]);
+  });
+
+
   it("says what happened, names the task and links to it", () => {
     expect(buildNotifyMessage({ kind: "approval_needed", entityId: "ap-1", detail: null }, { issue, approvalTitle: "Post veröffentlichen?", agentName: null, baseUrl: "https://pc.example.com/" }))
       .toBe("Approval needed: Post veröffentlichen?\nLAB-12 Publish the Friday post\nhttps://pc.example.com/LAB/approvals/ap-1");

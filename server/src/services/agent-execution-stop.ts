@@ -2,10 +2,11 @@ import { readProcessStartedAt } from "./hot-restart.js";
 import { readLeaseReleaseDeferral } from "./environment-lease-release-deferral.js";
 import { runUsedConversationAdapter } from "./conversation-continuation.js";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { environmentLeases, heartbeatRuns, nativeRunFinalizations, type Db } from "@paperclipai/db";
+import { environmentLeases, heartbeatRunEvents, heartbeatRuns, nativeRunFinalizations, type Db } from "@paperclipai/db";
 import { hasNativeLocalProcessStop } from "./native-local-process-stop.js";
 import { hasRemoteTerminationReceipt } from "./remote-execution-termination.js";
 import { isCancelledNativeStartup } from "./cancelled-native-startup.js";
+import { executionStartedEventPredicate } from "./pre-dispatch-execution-evidence.js";
 
 /** Cancellation changes admission. Process and lease evidence controls cleanup. */
 export async function agentExecutionsHaveStopped(db: Db, agentIds: string[]) {
@@ -64,6 +65,7 @@ export async function agentExecutionStopBlocker(db: Db, agentIds: string[]): Pro
     if (run.runtimeMode === "legacy" && !run.processPid && !run.processGroupId &&
         (run.resultJson?.executionCancellation as Record<string, unknown> | undefined)?.state !== "acknowledged" &&
         !(run.executionStage === "settled" && !await runUsedConversationAdapter(db, run)) &&
+        !await hasSettledStartupReceipt(db, run) &&
         !await isCancelledNativeStartup(db, run, coordinators.find(row => row.runId === run.id))) return "legacy_stop_unproven";
   }
   // Release an expired owner only after its cancelled execution has stop proof.
@@ -78,4 +80,28 @@ export async function agentExecutionStopBlocker(db: Db, agentIds: string[]): Pro
     if (!cleared) return "native_finalization_release_raced";
   }
   return null;
+}
+
+/**
+ * The executor writes this receipt under the run lock once a cancelled
+ * preparation has unwound without entering the adapter. With no execution
+ * event it proves that no provider process exists, for conversation adapters
+ * too; without it a pause that hit a starting run held the agent in `pausing`.
+ * A run that admission refused because the agent was not invokable counts the
+ * same way: it ended before the adapter, and a wake that reached the agent
+ * while it was being paused must not hold the pause.
+ */
+async function hasSettledStartupReceipt(db: Db, run: typeof heartbeatRuns.$inferSelect): Promise<boolean> {
+  const recovery = run.resultJson?.executionRecovery as Record<string, unknown> | undefined;
+  const settledReceipt = recovery?.kind === "bootstrap" && recovery.providerWorkStarted === false
+    && typeof recovery.preparationSettledAt === "string";
+  // Admission refuses a run of an agent that is not invokable (for example
+  // while it is being paused) before any adapter runs.
+  const refusedAtAdmission = run.errorCode === "agent_not_invokable";
+  if (run.executionStage !== "settled" || !(settledReceipt || refusedAtAdmission)
+    || run.processStartedAt || run.sessionIdAfter) return false;
+  const [execution] = await db.select({ id: heartbeatRunEvents.id }).from(heartbeatRunEvents).where(and(
+    eq(heartbeatRunEvents.companyId, run.companyId), eq(heartbeatRunEvents.runId, run.id), executionStartedEventPredicate(),
+  )).limit(1);
+  return !execution;
 }

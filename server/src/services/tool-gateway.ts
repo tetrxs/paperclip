@@ -71,7 +71,8 @@ import { githubChatReviewService } from "./chat-github-reviews.js";
 import { runIdentityContexts } from "@paperclipai/db";
 import { executeSpekoVoiceTool, spekoToolsForSession } from "./voice/speko-agent-tools.js";
 import { captureRunIdentity } from "./run-identity.js";
-import { emitAggregatorAppRequestsFromToolCall, emitConnectionInvoked } from "./connector-telemetry.js";
+import { emitAggregatorAppRequestsFromToolCall } from "./connector-telemetry.js";
+import { connectionCallSettled } from "./connection-outages.js";
 import { resolveManagedGitHubIdentitySelection } from "./git-credentials.js";
 import { extractRemoteMcpPending } from "./remote-mcp-pending.js";
 import {
@@ -3101,7 +3102,7 @@ export function createToolGatewayService(
           updatedAt: new Date(),
         })
         .where(eq(toolInvocations.id, input.invocation.id));
-      void emitConnectionInvoked(db, input.invocation.id);
+      void connectionCallSettled(db, input.invocation.id);
       await writeToolCallEvent({
         invocationId: input.invocation.id,
         actionRequestId: input.actionRequest?.id ?? null,
@@ -3139,7 +3140,7 @@ export function createToolGatewayService(
           updatedAt: new Date(),
         })
         .where(eq(toolInvocations.id, input.invocation.id));
-      void emitConnectionInvoked(db, input.invocation.id);
+      void connectionCallSettled(db, input.invocation.id);
       throw new ToolGatewayHttpError(
         500,
         "Approval request was not created",
@@ -3191,7 +3192,7 @@ export function createToolGatewayService(
             updatedAt: new Date(),
           })
           .where(eq(toolInvocations.id, input.invocation.id));
-        void emitConnectionInvoked(db, input.invocation.id);
+        void connectionCallSettled(db, input.invocation.id);
         throw new ToolGatewayHttpError(
           500,
           error.message,
@@ -3359,7 +3360,7 @@ export function createToolGatewayService(
           updatedAt: new Date(),
         })
         .where(eq(toolInvocations.id, input.invocation.id));
-      void emitConnectionInvoked(db, input.invocation.id);
+      void connectionCallSettled(db, input.invocation.id);
       throw new ToolGatewayHttpError(
         409,
         "The approval request was resolved before it could be signed",
@@ -10425,7 +10426,7 @@ export function createToolGatewayService(
         status: status === 504 ? "timed_out" : status === 429 ? "rate_limited" : "failed",
         errorCode: reasonCode, errorMessage: message,
       }, args.approvedClaim);
-      void emitConnectionInvoked(db, args.invocationId);
+      void connectionCallSettled(db, args.invocationId);
       await writeToolCallEvent({
         invocationId: args.invocationId,
         session: args.session,
@@ -10532,7 +10533,7 @@ export function createToolGatewayService(
         execution: connectedMcpExecution.execution,
       },
     });
-    void emitConnectionInvoked(db, args.invocationId);
+    void connectionCallSettled(db, args.invocationId);
     const resultMeta = await redactedMcpResultMeta(connectedMcpExecution?.result);
     return {
       decision: "allowed" as const,
@@ -10661,7 +10662,7 @@ export function createToolGatewayService(
       const errorCode = err instanceof ToolGatewayHttpError || err instanceof ToolContentValidationError
         ? err.reasonCode : "tool_execution_failed";
       const settled = await persistToolTestOutcome(db, invocation.id, { status: "failed", errorCode, errorMessage: message }, claim);
-      if (settled) void emitConnectionInvoked(db, invocation.id);
+      if (settled) void connectionCallSettled(db, invocation.id);
       return;
     }
     await runTestToolInvocation(execution);
@@ -10856,7 +10857,7 @@ export function createToolGatewayService(
       return true;
     });
     if (!settled) return { reasonCode, message, settled: false };
-    void emitConnectionInvoked(db, input.invocationId);
+    void connectionCallSettled(db, input.invocationId);
     await reflectToolActionInteractionLifecycle({
       actionRequestId: input.actionRequestId,
       status: "failed",
@@ -10910,7 +10911,7 @@ export function createToolGatewayService(
         updatedAt: now,
       })
       .where(eq(toolInvocations.id, input.invocationId));
-    void emitConnectionInvoked(db, input.invocationId);
+    void connectionCallSettled(db, input.invocationId);
     await reflectToolActionInteractionLifecycle({
       actionRequestId: expired.id,
       status: "expired",
@@ -11315,7 +11316,7 @@ export function createToolGatewayService(
         })
         .where(eq(toolInvocations.id, invocation.id));
       await markMcpTaskDelivered(invocation.companyId, invocation.id);
-      void emitConnectionInvoked(db, invocation.id);
+      void connectionCallSettled(db, invocation.id);
       await writeToolReviewChange(db, claimed.companyId, tx => tx
         .update(toolActionRequests)
         .set({ status: "executed", resolvedAt: now, updatedAt: now })
@@ -11706,12 +11707,12 @@ export function createToolGatewayService(
 
   const reviewProjection = toolReviewProjectionService(db, reflectToolActionInteractionLifecycle);
   const reviewInterruption = toolReviewInterruptionService(db, async settled => {
-    void emitConnectionInvoked(db, settled.invocationId);
+    void connectionCallSettled(db, settled.invocationId);
     await reflectToolActionInteractionLifecycle(settled);
   });
 
   const reviewExpiry = toolReviewExpiryService(db, async expired => {
-    void emitConnectionInvoked(db, expired.invocationId);
+    void connectionCallSettled(db, expired.invocationId);
     await reflectToolActionInteractionLifecycle(expired);
   });
 
@@ -12719,7 +12720,7 @@ export function createToolGatewayService(
                 updatedAt: new Date(),
               })
               .where(eq(toolInvocations.id, invocationId));
-            void emitConnectionInvoked(db, invocationId);
+            void connectionCallSettled(db, invocationId);
             throw new ToolGatewayHttpError(
               500,
               error.message,
@@ -12794,7 +12795,7 @@ export function createToolGatewayService(
       if (!accessDecision.allowed) {
         // recordInvocation inserted this row already terminal (denied or
         // rate_limited), so this is its only completion boundary.
-        void emitConnectionInvoked(db, invocationId);
+        void connectionCallSettled(db, invocationId);
         await writeAudit({
           session,
           companyId: input.companyId,
@@ -14190,7 +14191,7 @@ export function createToolGatewayService(
         if (!accessDecision.allowed) {
           // recordInvocation inserted this row already terminal (denied or
           // rate_limited), so this is its only completion boundary.
-          void emitConnectionInvoked(db, invocationId);
+          void connectionCallSettled(db, invocationId);
           await writeAudit({
             session,
             companyId: session.companyId,
@@ -14428,7 +14429,7 @@ export function createToolGatewayService(
         // After the bookkeeping above: a throw there is caught below, overwrites
         // the row to failed, and emits — an earlier success emit would make one
         // execution report both outcomes.
-        void emitConnectionInvoked(db, invocationId);
+        void connectionCallSettled(db, invocationId);
         if (connectedMcpExecution) {
           await recordMcpAppView(db, {
             session,
@@ -14495,7 +14496,7 @@ export function createToolGatewayService(
             updatedAt: completedAt,
           })
           .where(eq(toolInvocations.id, invocationId));
-        void emitConnectionInvoked(db, invocationId);
+        void connectionCallSettled(db, invocationId);
         if (input.approvedActionRequestId) {
           const actionRequestId = input.approvedActionRequestId;
           const [failedRequest] = await writeToolReviewChange(db, session.companyId, tx => tx
@@ -14683,7 +14684,7 @@ export function createToolGatewayService(
       if (!accessDecision.allowed) {
         // recordInvocation inserted this row already terminal (denied or
         // rate_limited), so this is its only completion boundary.
-        void emitConnectionInvoked(db, invocationId);
+        void connectionCallSettled(db, invocationId);
         await writeAudit({
           session: sessionLike,
           companyId: input.runContext.companyId,
@@ -14803,7 +14804,7 @@ export function createToolGatewayService(
         // After the bookkeeping above: a throw there is caught below, overwrites
         // the row to failed, and emits — an earlier success emit would make one
         // execution report both outcomes.
-        void emitConnectionInvoked(db, invocationId);
+        void connectionCallSettled(db, invocationId);
         return resultValidation.value as typeof result;
       } catch (err) {
         const status = err instanceof ToolGatewayHttpError ? err.status : 502;
@@ -14824,7 +14825,7 @@ export function createToolGatewayService(
             updatedAt: new Date(),
           })
           .where(eq(toolInvocations.id, invocationId));
-        void emitConnectionInvoked(db, invocationId);
+        void connectionCallSettled(db, invocationId);
         await writeToolCallEvent({
           invocationId,
           session: sessionLike,

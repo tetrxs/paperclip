@@ -391,6 +391,21 @@ describe("legacy continuation persisted authority", () => {
       expect((await f.runs()).filter(r => r.agentId === f.managerId)).toHaveLength(1);
     });
 
+    it("counts a manager wake held back behind a running task as handed over", async () => {
+      const f = await pausedEndLink();
+      // The wake queue holds a wake for an issue that is still executing and
+      // returns no run; the receipt shows the manager will still run.
+      const recovery = recoveryService(db, {
+        enqueueWakeup: async (targetAgentId, opts) => {
+          await db.insert(agentWakeupRequests).values({ companyId: f.companyId, agentId: targetAgentId, source: "automation",
+            reason: opts?.reason, payload: opts?.payload, idempotencyKey: opts?.idempotencyKey, status: "deferred_issue_execution" });
+          return null;
+        },
+      });
+      expect(await recovery.repairChainEndLink({ companyId: f.companyId, issueId: f.issueId })).toBe("handed_to_manager");
+      expect((await f.actions()).find(a => a.status === "active")).toMatchObject({ ownerType: "agent", ownerAgentId: f.managerId });
+    });
+
     it("leaves a task nobody waits on to the ordinary recovery", async () => {
       const f = await pausedEndLink({ dependent: false });
       expect(await f.createRecovery().repairChainEndLink({ companyId: f.companyId, issueId: f.issueId })).toBe("nobody_waits");

@@ -277,6 +277,8 @@ import { setPluginEventBus, subscribeCoreDomainEvents } from "./services/activit
 import { createMentionWake } from "./modules/mention-wake/index.js";
 import { createFlowCheck } from "./modules/flow-check/index.js";
 import { createBoardNotify } from "./modules/board-notify/index.js";
+import { outageSummary } from "./modules/connection-outages/index.js";
+import { subscribeConnectionOutages } from "./services/connection-outages.js";
 import { createFederation, type FederationUseCases } from "./modules/federation/index.js";
 import { createFederationHost } from "./services/federation-host.js";
 import { createFederationPuller, type FederationPuller } from "./services/federation-puller.js";
@@ -1039,7 +1041,13 @@ export async function createApp(
   setPluginEventBus(eventBus);
   replaceMentionWakeListener(subscribeCoreDomainEvents(createMentionWakeListener(db, workerManager)));
   replaceFlowCheckListener(subscribeCoreDomainEvents(createFlowCheckListener(db, workerManager)));
-  replaceBoardNotifyListener(subscribeCoreDomainEvents(createBoardNotifyListener(db, opts.authPublicBaseUrl ?? null, workerManager)));
+  const boardNotifyListener = createBoardNotifyListener(db, opts.authPublicBaseUrl ?? null, workerManager);
+  replaceBoardNotifyListener(subscribeCoreDomainEvents(boardNotifyListener));
+  // A connection that started failing reaches the responsible person once, like other board news.
+  replaceConnectionOutageListener(subscribeConnectionOutages((outage) => boardNotifyListener({
+    eventType: "connection.outage_opened", companyId: outage.companyId, entityId: outage.id, entityType: "connection_incident",
+    actorType: "system", actorId: null, payload: { connectionId: outage.connectionId, summary: outageSummary(outage) },
+  })));
   replaceFederationListener(subscribeCoreDomainEvents(createFederationListener(federation)));
   api.use(federationRoutes(federation, { publicBaseUrl: opts.authPublicBaseUrl ?? null }));
   const jobStore = pluginJobStore(db);
@@ -1664,6 +1672,13 @@ function createFederationListener(federation: FederationUseCases) {
     if (typeof commentId !== "string") return;
     return federation.onCommentCreated({ companyId: event.companyId, issueId: event.entityId, commentId });
   };
+}
+
+let unsubscribeConnectionOutage: (() => void) | undefined;
+/** One outage listener per process, also when tests build the app more than once. */
+function replaceConnectionOutageListener(unsubscribe: () => void) {
+  unsubscribeConnectionOutage?.();
+  unsubscribeConnectionOutage = unsubscribe;
 }
 
 /** One board-notify listener per process, like mention wake. */

@@ -24,6 +24,7 @@ import type { ConnectionSetupPolicy } from "../connections/setup-policy.js";
 import { toConnection } from "../connections/projection.js";
 import { isAgentMailConnection, type ToolCatalogDiscovery } from "./discovery.js";
 import { healthFailureHttpStatus, isCallerAuthorizationFailure, sanitizeHttpFailure, unreachableServerRemediation, UNSUPPORTED_TOOL_CONNECTION_TRANSPORT_MESSAGE, unsupportedToolConnectionTransport } from "./failures.js";
+import { connectionHealthPassed } from "../../connection-outages.js";
 
 export const HEALTH_SWEEP_TRANSPORTS: readonly ToolConnectionTransport[] = [
   "mcp_remote",
@@ -306,6 +307,10 @@ export function createConnectionHealth(db: Db, { now, audit, getConnectionRow, d
               : "Remote MCP server responded to tools/list.",
       );
       const runtimeSlot = await ensureRuntimeSlot(updated);
+      // A person's check closes an open outage: agents skip the connection
+      // while it is open, so no call would. The scheduled sweep only lists
+      // tools and must not reopen the door to a call that still fails.
+      if (actor && actor.actorType !== "system") await connectionHealthPassed(db, connection.id);
       await audit({
         companyId: connection.companyId,
         connectionId: connection.id,

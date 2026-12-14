@@ -44,6 +44,9 @@
 //   {"longCommand": {"command": "sleep 20 && echo ok", "runMs": 20000, "output": "ok"}}   a long command
 //       (step 08): started as a background job of the task when Paperclip offers that, otherwise run
 //       inside the agent's own run as today (the run then waits runMs for the result)
+//   {"mcpCall": {"tool": "post_message", "args": {...}, "onError": [steps]}}   calls a tool of an assigned
+//       connection through Paperclip's MCP gateway (from --mcp-config); onError runs when the call fails.
+//       Skipped when the prompt lists the connection under "## Outages" (step 09): the agent works without it.
 // Background jobs (step 08): `"onJobFinished": {"Emil": [steps]}` runs when Paperclip wakes the
 // assignee because a background job of the task ended ("## Background job finished" in the prompt).
 // Result actions (M5): `lab: {"Emil": [...], "onAction": {"Emil": {"merge": [steps]}}}` runs the
@@ -161,6 +164,33 @@ async function call(method, path, body) {
   return { ok: res.ok, status: res.status, json };
 }
 
+/** One call through the run's assigned-tools gateway, as Claude would make it. */
+async function mcpGatewayCall(toolName, args) {
+  const i = process.argv.indexOf("--mcp-config");
+  if (i < 0) return { ok: false, text: "no --mcp-config" };
+  const server = JSON.parse(fs.readFileSync(process.argv[i + 1], "utf8")).mcpServers?.["paperclip-assigned"];
+  if (!server) return { ok: false, text: "no assigned tools in this run" };
+  let session = null;
+  let seq = 0;
+  async function rpc(method, params) {
+    const res = await fetch(server.url, { method: "POST", headers: { ...server.headers, "content-type": "application/json",
+      accept: "application/json, text/event-stream", ...(session ? { "mcp-session-id": session } : {}) },
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method, params }) });
+    session = res.headers.get("mcp-session-id") ?? session;
+    const raw = await res.text();
+    const line = raw.split("\n").find((l) => l.startsWith("data:"));
+    return JSON.parse(line ? line.slice(5) : raw);
+  }
+  await rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } });
+  const listed = await rpc("tools/list", {});
+  const tool = (listed.result?.tools ?? []).find((t) => t.name === toolName || t.name.endsWith(`:${toolName}`) || t.name.endsWith(`:${toolName.replaceAll("_", "-")}`));
+  if (!tool) return { ok: false, text: `tool ${toolName} not offered (offered: ${(listed.result?.tools ?? []).map((t) => t.name).join(", ") || JSON.stringify(listed).slice(0, 300)})` };
+  const called = await rpc("tools/call", { name: tool.name, arguments: args ?? {} });
+  if (called.error) return { ok: false, text: called.error.message, name: tool.name };
+  const text = (called.result?.content ?? []).map((c) => c.text ?? "").join("\n");
+  return { ok: !called.result?.isError, text, name: tool.name };
+}
+
 async function toolUse(name, input, output, isError = false, runMs = 0) {
   const id = `toolu_lab_${++toolSeq}`;
   inputTokens += 900;
@@ -260,6 +290,19 @@ async function runSteps(steps, issue, scope = "main") {
         text("The command runs as a background job; I will be woken when it ends.");
         markStepDone(stepKey);
         return "yielded";
+      }
+    }
+    if (step.mcpCall) {
+      const call = step.mcpCall;
+      if (/^## Outages$/m.test(prompt) && prompt.includes(call.connection ?? call.tool)) {
+        text(`${call.connection ?? call.tool} is down; I continue without it.`);
+      } else {
+        const result = await mcpGatewayCall(call.tool, call.args);
+        await toolUse(`mcp__paperclip-assigned__${result.name ?? call.tool}`, call.args ?? {}, result.text, !result.ok);
+        if (!result.ok && Array.isArray(call.onError)) {
+          const outcome = await runSteps(call.onError, issue, `${scope}:${index}:onError`);
+          if (outcome) return outcome;
+        }
       }
     }
     if (step.tool) {

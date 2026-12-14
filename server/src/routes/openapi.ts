@@ -9382,6 +9382,27 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/api/issues/{id}/background-jobs",
+  tags: ["issues"],
+  summary: "List the background jobs of an issue",
+  request: { params: z.object({ id: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/issues/{id}/background-jobs",
+  tags: ["issues"],
+  summary: "Start a long command as a background job; its end wakes the assignee",
+  request: {
+    params: z.object({ id: z.string() }),
+    body: jsonBody(z.object({ command: z.string(), timeoutSec: z.number().int().positive().optional() })),
+  },
+  responses: { 201: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 409: r.conflict, 422: r.unprocessable },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/api/issues/{id}/tree-control/state",
   tags: ["issues"],
   summary: "Get issue tree control state",

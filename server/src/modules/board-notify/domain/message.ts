@@ -30,6 +30,7 @@ const HEADLINES: Record<NotifyEvent["kind"], string> = {
   agent_message: "Message",
   question_open: "Question",
   action_needed: "Action needed",
+  connection_outage: "App failing",
 };
 
 const MESSAGE_LABELS: Record<string, string> = { result: "result", problem: "problem", status: "update" };
@@ -67,6 +68,7 @@ export function buildNotifyMessage(
     lines.push(taskLine ? `${HEADLINES[event.kind]}: ${taskLine}${who}` : `${HEADLINES[event.kind]}${who}`);
   }
   if (event.detail) lines.push(event.detail);
+  if (event.kind === "connection_outage") lines.push("Agents continue without it. Fix it or remove it under Connectors; the next working call closes this.");
   if (base && prefix) {
     if (event.kind === "approval_needed") lines.push(`${base}/${prefix}/approvals/${event.entityId}`);
     else if (issue?.identifier) lines.push(`${base}/${prefix}/issues/${issue.identifier}`);
