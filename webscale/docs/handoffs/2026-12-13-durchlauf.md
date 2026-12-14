@@ -13,7 +13,7 @@ Auftrag: jede offene Aufgabe hat genau einen nächsten Handelnden, den Paperclip
 | 03 Fragekarte nur mit Adressat | `feat/card-addressee` (auf 02 gestapelt) | tetrxs/paperclip#4 (gemergt) | Totzeit 3,0 min, 2 Eingriffe |
 | 04 Zuständigkeit am Laufende | `feat/next-actor-at-run-end` (auf 03 gestapelt) | tetrxs/paperclip#5 (gemergt) | Fall `stillstand` von 91 s Totzeit und 1 Eingriff auf 0 und 0, erledigt nach 9 s statt 162 bis 184 s |
 | 05 Ketten sofort prüfen | `feat/chains-checked-at-once` (auf 04 gestapelt) | tetrxs/paperclip#6 (gemergt) | Fall `pause` von 90 s Totzeit und 1 Eingriff auf 1 bis 3 s und 0, erledigt nach 7 bis 8 s statt 96 s; Summe aller 9 Fälle 3,1 min, 2 Eingriffe |
-| 06 Eingang des Menschen | `feat/human-inbox` (von `webscale/2026.1207`) | PR_06 (Entwurf) | DM "Action needed" mit Knöpfen; Schein-Blockade ohne DM; bei nicht zustellbarer DM erledigt nach 5 bis 6 s statt 94 bis 95 s mit Eingriff; Summe 1,6 min, 1 Eingriff |
+| 06 Eingang des Menschen | `feat/human-inbox` (von `webscale/2026.1207`) | tetrxs/paperclip#7 (Entwurf) | DM "Action needed" mit Knöpfen; Schein-Blockade ohne DM; bei nicht zustellbarer DM erledigt nach 5 bis 6 s statt 94 bis 95 s mit Eingriff; Summe 1,6 min, 1 Eingriff |
 
 Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`, `2026-12-13-durchlauf-05.md`, `2026-12-13-durchlauf-06.md`.
 
