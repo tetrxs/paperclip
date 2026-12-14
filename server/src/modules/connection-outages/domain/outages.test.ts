@@ -15,6 +15,10 @@ describe("isConnectionFailure", () => {
     for (const code of ["tool_not_found", "idempotency_key_conflict", "human_review_required", "slack_task_required", "tool_execution_failed"]) {
       expect(isConnectionFailure(failed(code))).toBe(false);
     }
+    // An answer too large for the request, or a sign-in refresh that only asks for a retry.
+    for (const code of ["mcp_remote_response_too_large", "oauth_refresh_in_progress", "oauth_refreshed_retry_required", "oauth_refresh_superseded"]) {
+      expect(isConnectionFailure(failed(code))).toBe(false);
+    }
     expect(isConnectionFailure({ status: "rate_limited", errorCode: "runtime_capacity_unavailable" })).toBe(false);
     expect(isConnectionFailure({ status: "succeeded", errorCode: null })).toBe(false);
   });

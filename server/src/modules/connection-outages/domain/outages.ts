@@ -23,9 +23,16 @@ const CONNECTION_FAILURE_CODES = new Set([
   "cognee_api_error", "github_publication_unavailable", "composio_broker_retired",
 ]);
 
+/** Inside those prefixes: an answer too large for what was asked, and a
+ * sign-in refresh that only asks the caller to try again. */
+const NOT_CONNECTION_FAILURE_CODES = new Set([
+  "mcp_remote_response_too_large", "oauth_refresh_in_progress", "oauth_refreshed_retry_required", "oauth_refresh_superseded",
+]);
+
 export function isConnectionFailure(outcome: CallOutcome): boolean {
   if (outcome.status !== "failed" && outcome.status !== "timed_out") return false;
   const code = outcome.errorCode ?? "";
+  if (NOT_CONNECTION_FAILURE_CODES.has(code)) return false;
   if (CONNECTION_FAILURE_CODES.has(code)) return true;
   if (code.endsWith("_unavailable") && !code.startsWith("runtime_capacity")) return true;
   return CONNECTION_FAILURE_PREFIXES.some((prefix) => code.startsWith(prefix));
