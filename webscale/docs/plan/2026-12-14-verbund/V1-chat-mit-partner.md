@@ -27,3 +27,10 @@ Befund, Szenario `chat`: Nachricht kommt nie an, kein Hinweis, die Oberfläche z
 
 - Verbund-Integrationstest: Chat-Nachricht kommt an, Antwort kommt in den Chat, zweite Nachricht nutzt dasselbe Gespräch.
 - Labor: Szenario `chat` vorher und nachher, zweimal.
+
+## Nachtrag
+
+1. Absender Mensch: `user:<id>` passt nicht in die Spalten `from_agent_id` und `remote_agent_id` (Typ `uuid`). Ein Mensch bekommt eine feste UUID aus seiner Benutzerkennung (`personParty`, Version 8, `server/src/modules/federation/application/person-party.ts`). Die Nachricht trägt `fromPerson: true`; daran erkennt die Gegenseite den Menschen. Ein Gespräch ohne lokalen Agenten ist auf der Seite des Menschen der Chat.
+2. Die Antwort des Stellvertreters im Chat kommt ohne Lauf. Paperclip verlangt für Agentenkommentare im Chat einen Lauf. Neu: der Verbund schreibt mit `federatedChatReply`, und `addComment` lässt das nur zu, wenn der Schreiber der Gesprächsagent des Chats ist und den Adaptertyp `federated` hat. Danach steht der Chat auf `waiting`.
+3. Folgenachrichten gingen in ein Gespräch, das Paul schon geschlossen hatte; sein Weckruf wurde abgebrochen (`continuation_task_ownership_changed`). Neu: schreibt ein Mensch wieder, setzt Paperclip die geschlossene Gesprächsaufgabe auf `todo` (Aktivität mit Akteur System, Grund `partner_message`). Nur bei Nachrichten von Menschen, siehe Messung: zwischen Agenten führte das zu einem Pingpong.
+4. Oberfläche: kein Lauf-Warten beim Stellvertreter; die Zeile lautet "Sent to <Partner>. The answer appears here." und steht, bis die Antwort da ist. Ein sofortiger Hinweis "Not delivered" ist nicht gebaut; Zustellfehler zeigt weiter die Partnerkarte. Gehört zu V3 (Zustand je Kopplung).
