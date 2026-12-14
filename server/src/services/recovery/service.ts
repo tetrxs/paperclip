@@ -4218,6 +4218,20 @@ export function recoveryService(
    * Returns "queued" when the manager got the mandate, "unavailable" when there
    * is no reachable manager or the manager already had its turn for this state.
    */
+  /**
+   * The wake queue returns no run when it holds a wake back behind the task's
+   * current execution. Its receipt still promises the run, so a held wake is
+   * not a missing manager.
+   */
+  async function hasPendingWake(companyId: string, idempotencyKey: string): Promise<boolean> {
+    const [pending] = await db.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests).where(and(
+      eq(agentWakeupRequests.companyId, companyId),
+      eq(agentWakeupRequests.idempotencyKey, idempotencyKey),
+      inArray(agentWakeupRequests.status, ["queued", "deferred_issue_execution", "claimed", "coalesced"]),
+    )).limit(1);
+    return Boolean(pending);
+  }
+
   async function handNextActorRepairToManager(input: {
     issue: RecoveryIssue;
     latestRun: LatestIssueRun;
@@ -4297,7 +4311,9 @@ export function recoveryService(
         },
       },
     });
-    if (!run) return "unavailable";
+    if (!run && !(await hasPendingWake(input.issue.companyId, `issue_next_actor_manager_repair:${input.issue.id}:${input.fingerprint}`))) {
+      return "unavailable";
+    }
     await logNextActorMissing({
       issue: input.issue,
       latestRun: input.latestRun,
