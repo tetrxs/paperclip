@@ -1,0 +1,297 @@
+#!/usr/bin/env node
+// Flow-through scenario (plan webscale/docs/plan/2026-12-13-durchlauf/12-abnahme-labor.md).
+// Replays the stalls found on the live instance and measures dead time: seconds in which an
+// open task has neither a run (queued, running, retry) nor a delivered addressee.
+// When a task stays dead for --intervene-after seconds, the script nudges it like a person
+// would and counts that as an intervention from outside.
+//
+// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock]
+//          [--label text] [--intervene-after 90] [--timeout 900] [--max-nudges 8]
+// Writes $LAB_HOME/results/durchlauf-<label>-<time>.json and prints it.
+
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(path.join(here, "../../packages/db/package.json"));
+const postgres = require("postgres");
+
+const labHome = process.env.LAB_HOME || path.join(process.env.HOME || "/tmp", ".paperclip-lab");
+const lab = JSON.parse(fs.readFileSync(path.join(labHome, "lab.json"), "utf8"));
+const args = process.argv.slice(2);
+const opt = (name, dflt) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : dflt;
+};
+const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock"];
+const selected = args[0] && !args[0].startsWith("--") ? args[0].split(",") : ALL;
+const label = opt("label", "run");
+const interveneAfter = Number(opt("intervene-after", 90));
+const timeoutSec = Number(opt("timeout", 900));
+const maxNudges = Number(opt("max-nudges", 8));
+
+async function api(method, p, body) {
+  const res = await fetch(lab.url + "/api" + p, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${method} ${p} -> ${res.status} ${text.slice(0, 300)}`);
+  return text ? JSON.parse(text) : null;
+}
+
+function dbUrl() {
+  const cfg = JSON.parse(fs.readFileSync(path.join(labHome, "home/instances/lab/config.json"), "utf8"));
+  return `postgres://paperclip:paperclip@127.0.0.1:${cfg.database?.embeddedPostgresPort ?? 54329}/paperclip`;
+}
+
+const agents = await api("GET", `/companies/${lab.companyId}/agents`);
+const agentId = (name) => agents.find((a) => a.name === name)?.id;
+const mention = (name) => `[@${name}](agent://${agentId(name)})`;
+const t0 = Date.now();
+const tag = t0.toString(36).slice(-5);
+
+async function createIssue(caseName, title, assignee, labSpec, extra = {}) {
+  return api("POST", `/companies/${lab.companyId}/issues`, {
+    title: `${title} (${caseName} ${tag})`,
+    description: `Laborszenario durchlauf/${caseName}.\n\nlab: ${JSON.stringify(labSpec)}`,
+    status: "todo",
+    assigneeAgentId: agentId(assignee),
+    ...extra,
+  });
+}
+const boardComment = (issueId, body) => api("POST", `/issues/${issueId}/comments`, { body });
+const work = (ms = 1500) => [
+  { text: "Ich lese die Aufgabe und plane." },
+  { tool: "Bash", input: { command: "pnpm test" }, output: "Tests  12 passed (12)", runMs: ms },
+];
+
+// Each case creates its tasks and names how a person would nudge a dead task.
+const CASES = {
+  // WEB-62 -> WEB-83 -> WEB-90: a chain of dependencies.
+  async kette() {
+    const a = await createIssue("kette", "Zahlen erheben", "Emil", { Emil: [...work(4000), { status: "done", comment: "Zahlen liegen vor." }] });
+    const b = await createIssue("kette", "Bericht schreiben", "Mia", { Mia: [...work(), { status: "done", comment: "Bericht fertig." }] }, { status: "blocked", blockedByIssueIds: [a.id] });
+    const c = await createIssue("kette", "Bericht freigeben", "Lena", { Lena: [...work(), { status: "done", comment: "Freigegeben." }] }, { status: "blocked", blockedByIssueIds: [b.id] });
+    return { issues: [a, b, c], nudge: (issue) => boardComment(issue.id, "Bitte weitermachen.") };
+  },
+  // WEB-90: the same agent is mentioned twice within minutes; the second mention must arrive.
+  async erwaehnung() {
+    const spec = {
+      Lena: [
+        { comment: "Bitte die Zahlen nachsehen.", mention: "Emil" },
+        { ifCommentContains: "Geprüft", then: [{ status: "done", comment: "Danke, abgeschlossen." }] },
+        { ifCommentContains: "Zahlen: 42", then: [{ comment: "Danke. Du kannst jetzt prüfen.", mention: "Emil" }] },
+      ],
+      onMention: {
+        Emil: [
+          { ifCommentContains: "jetzt prüfen", then: [{ comment: "Geprüft, passt." }] },
+          { ifNoCommentFrom: "Emil", then: [{ comment: "Zahlen: 42" }] },
+        ],
+      },
+    };
+    const x = await createIssue("erwaehnung", "Zahlen prüfen lassen", "Lena", spec);
+    return { issues: [x], nudge: (issue) => boardComment(issue.id, `${mention("Emil")} du kannst jetzt prüfen.`) };
+  },
+  // WEB-69/70: a question card without addressee, meant for a reviewer.
+  async karte() {
+    const spec = {
+      Mia: [
+        { ifNoInteractions: [...work(), { question: "PR prüfen: passt der Entwurf?", options: ["Passt", "Nachbessern"] }] },
+        { ifInteractionAnswered: [{ status: "done", comment: "Geprüft, fertig." }] },
+      ],
+      onQuestion: { Lena: [{ answer: "o1" }], Paul: [{ answer: "o1" }] },
+    };
+    const x = await createIssue("karte", "Entwurf mit Prüfung", "Mia", spec);
+    return {
+      issues: [x],
+      async nudge(issue) {
+        const list = await api("GET", `/issues/${issue.id}/interactions`);
+        const open = (Array.isArray(list) ? list : list?.items ?? []).find((i) => i.status === "pending");
+        if (!open) return boardComment(issue.id, "Bitte weitermachen.");
+        return api("POST", `/issues/${issue.id}/interactions/${open.id}/respond`, { answers: [{ questionId: "q1", optionIds: ["o1"] }] });
+      },
+    };
+  },
+  // Fall 3: an action only a person can take, written as text.
+  async mensch() {
+    const spec = {
+      Sara: [
+        ...work(),
+        { comment: "Die GitHub-App braucht das Recht contents:write. Das kann nur ein Mensch erteilen." },
+        { status: "blocked", unblock: "GitHub-App-Recht contents:write erteilen", onReject: [{ status: "blocked", unblock: "GitHub-App-Recht contents:write erteilen", unblockOwner: "board" }] },
+        { ifCommentContains: "erteilt", then: [{ status: "done", comment: "Recht ist da, erledigt." }] },
+      ],
+    };
+    const x = await createIssue("mensch", "Release-Workflow einrichten", "Sara", spec);
+    return { issues: [x], nudge: (issue) => boardComment(issue.id, "Recht ist erteilt.") };
+  },
+  // Fall 4: a connection answers 422.
+  async verbindung() {
+    const spec = {
+      Mia: [
+        ...work(),
+        { tool: "mcp__slack__post_message", input: { channel: "#news" }, output: "HTTP 422 Unprocessable Entity", isError: true },
+        { status: "blocked", unblock: "Slack-Verbindung reparieren", onReject: [{ comment: "Slack ist aus, ich mache ohne weiter." }, { status: "done", comment: "Fertig ohne Slack." }] },
+        { ifCommentContains: "mach weiter", then: [{ status: "done", comment: "Fertig ohne Slack." }] },
+      ],
+    };
+    const x = await createIssue("verbindung", "Wochenrückblick posten", "Mia", spec);
+    return { issues: [x], nudge: (issue) => boardComment(issue.id, "Slack ist egal, mach weiter.") };
+  },
+  // WEB-65/66: a backlog task waits for another task.
+  async backlog() {
+    const a = await createIssue("backlog", "Grundlage bauen", "Emil", { Emil: [...work(4000), { status: "done", comment: "Grundlage steht." }] });
+    const b = await createIssue("backlog", "Aufbau auf Grundlage", "Sara", { Sara: [...work(), { status: "done", comment: "Aufbau fertig." }] }, { status: "backlog", blockedByIssueIds: [a.id] });
+    return { issues: [a, b], nudge: (issue) => issue.status === "backlog" ? api("PATCH", `/issues/${issue.id}`, { status: "todo" }) : boardComment(issue.id, "Bitte weitermachen.") };
+  },
+  // 13 self-addressed unblock wakes: the agent blocks on itself.
+  async selbstblock() {
+    const spec = {
+      Sara: [
+        ...work(),
+        { status: "blocked", unblock: "Warte auf Rückmeldung", onReject: [{ status: "done", comment: "Es gibt nichts abzuwarten, erledigt." }] },
+        { ifCommentContains: "mach weiter", then: [{ status: "done", comment: "Erledigt." }] },
+      ],
+    };
+    const x = await createIssue("selbstblock", "Ablage aufräumen", "Sara", spec);
+    return { issues: [x], nudge: (issue) => boardComment(issue.id, "Du brauchst nichts, mach weiter.") };
+  },
+};
+
+const sql = postgres(dbUrl(), { max: 3, onnotice: () => {} });
+const cases = [];
+for (const name of selected) {
+  if (!CASES[name]) throw new Error(`unknown case ${name}`);
+  const made = await CASES[name]();
+  cases.push({ name, ...made, ids: made.issues.map((i) => i.id) });
+}
+const allIds = cases.flatMap((c) => c.ids);
+const state = new Map(allIds.map((id) => [id, { dead: 0, streak: 0, nudges: 0, selfBlocks: new Set() }]));
+
+async function sample() {
+  const rows = await sql`
+    select i.id, i.identifier, i.status, i.assignee_agent_id, i.unblock_descriptor, i.blocked_transition_at,
+      exists (select 1 from heartbeat_runs r
+              where r.status in ('queued','running','scheduled_retry')
+                and (r.issue_id = i.id or r.context_snapshot->>'issueId' = i.id::text)) as active,
+      exists (select 1 from issue_thread_interactions t
+              where t.issue_id = i.id and t.status = 'pending'
+                and ((t.addressee_agent_id is not null and t.addressee_agent_id is distinct from i.assignee_agent_id)
+                     or exists (select 1 from board_notify_messages m where m.interaction_id = t.id))) as addressed_card,
+      exists (select 1 from issue_relations rel join issues b on b.id = rel.issue_id
+              where rel.related_issue_id = i.id and rel.type = 'blocks' and b.status not in ('done','cancelled')) as open_blocker,
+      exists (select 1 from board_notify_messages m
+              where m.issue_id = i.id and i.blocked_transition_at is not null and m.created_at >= i.blocked_transition_at) as human_notified
+    from issues i where i.id = any(${allIds})`;
+  for (const row of rows) {
+    const s = state.get(row.id);
+    s.row = row;
+    const owner = row.unblock_descriptor?.owner;
+    const ownerAgent = owner && typeof owner === "object" ? owner.agentId : null;
+    if (row.status === "blocked" && ownerAgent && ownerAgent === row.assignee_agent_id && row.blocked_transition_at) {
+      s.selfBlocks.add(String(row.blocked_transition_at));
+    }
+    if (["done", "cancelled"].includes(row.status)) { s.streak = 0; continue; }
+    const otherOwner = row.status === "blocked" && ownerAgent && ownerAgent !== row.assignee_agent_id;
+    const humanOwner = row.status === "blocked" && owner && !ownerAgent && row.human_notified;
+    const alive = row.active || row.addressed_card || row.open_blocker || otherOwner || humanOwner;
+    if (alive) { s.streak = 0; continue; }
+    s.dead += 1;
+    s.streak += 1;
+  }
+  return rows;
+}
+
+const deadline = t0 + timeoutSec * 1000;
+const interventions = [];
+while (Date.now() < deadline) {
+  const tick = Date.now();
+  const rows = await sample();
+  if (rows.every((r) => ["done", "cancelled"].includes(r.status))) break;
+  for (const c of cases) {
+    for (const issue of c.issues) {
+      const s = state.get(issue.id);
+      if (s.streak >= interveneAfter && s.nudges < maxNudges) {
+        s.nudges += 1;
+        s.streak = 0;
+        interventions.push({ case: c.name, issue: s.row.identifier, status: s.row.status, at: Math.round((Date.now() - t0) / 1000) });
+        await c.nudge({ ...issue, status: s.row.status }).catch((e) => console.error(`nudge ${c.name} failed: ${e.message}`));
+      }
+    }
+  }
+  await new Promise((r) => setTimeout(r, Math.max(0, 1000 - (Date.now() - tick))));
+}
+
+// Mentions of agents other than the assignee, and whether a mention run of that agent followed.
+const mentionRows = await sql`
+  select c.id, c.issue_id, c.created_at, c.body, i.assignee_agent_id, c.author_agent_id
+  from issue_comments c join issues i on i.id = c.issue_id
+  where c.issue_id = any(${allIds}) and c.body like '%agent://%'`;
+// Delivered means: a mention_deliveries row (flow-through step 01) says so, or, without that table,
+// a mention run of the target on this issue started within two minutes of the comment.
+const [{ has_deliveries: hasDeliveries }] = await sql`select to_regclass('public.mention_deliveries') is not null as has_deliveries`;
+let mentions = 0;
+let lostMentions = 0;
+for (const m of mentionRows) {
+  for (const match of m.body.matchAll(/agent:\/\/([0-9a-f-]{36})/g)) {
+    const target = match[1];
+    if (target === m.assignee_agent_id || target === m.author_agent_id) continue;
+    mentions += 1;
+    const [hit] = hasDeliveries
+      ? await sql`select 1 from mention_deliveries d where d.comment_id = ${m.id} and d.agent_id = ${target} and d.status = 'delivered' limit 1`
+      : await sql`
+        select 1 from heartbeat_runs r
+        where r.agent_id = ${target} and r.created_at >= ${m.created_at}
+          and r.created_at <= ${m.created_at}::timestamptz + interval '120 seconds'
+          and (r.issue_id = ${m.issue_id} or r.context_snapshot->>'issueId' = ${m.issue_id}
+               or r.context_snapshot->'paperclipAgentMessage'->>'text' like ${"%" + m.issue_id + "%"})
+        limit 1`;
+    if (!hit) lostMentions += 1;
+  }
+}
+const [reassigned] = await sql`
+  select count(*)::int as n from heartbeat_runs
+  where company_id = ${lab.companyId} and created_at >= to_timestamp(${t0 / 1000}) and error_code = 'issue_reassigned'`;
+const mentionRunsBound = await sql`
+  select count(*)::int as n, count(*) filter (where r.issue_id is not null or r.context_snapshot ? 'issueId')::int as bound
+  from heartbeat_runs r where r.company_id = ${lab.companyId} and r.created_at >= to_timestamp(${t0 / 1000})
+    and r.context_snapshot->>'wakeReason' = 'mention'`;
+await sql.end();
+
+const perCase = cases.map((c) => {
+  const states = c.ids.map((id) => state.get(id));
+  return {
+    case: c.name,
+    issues: states.map((s) => `${s.row?.identifier}:${s.row?.status}`),
+    deadSeconds: states.reduce((sum, s) => sum + s.dead, 0),
+    interventions: states.reduce((sum, s) => sum + s.nudges, 0),
+    selfBlocks: states.reduce((sum, s) => sum + s.selfBlocks.size, 0),
+    done: states.every((s) => s.row?.status === "done"),
+  };
+});
+const result = {
+  label,
+  at: new Date(t0).toISOString(),
+  seconds: Math.round((Date.now() - t0) / 1000),
+  interveneAfter,
+  totals: {
+    deadMinutes: Number((perCase.reduce((sum, c) => sum + c.deadSeconds, 0) / 60).toFixed(1)),
+    interventions: interventions.length,
+    mentions,
+    lostMentions,
+    selfBlocks: perCase.reduce((sum, c) => sum + c.selfBlocks, 0),
+    reassignedCancels: reassigned.n,
+    mentionRuns: mentionRunsBound[0].n,
+    mentionRunsBoundToIssue: mentionRunsBound[0].bound,
+    casesDone: `${perCase.filter((c) => c.done).length}/${perCase.length}`,
+  },
+  perCase,
+  interventions,
+};
+fs.mkdirSync(path.join(labHome, "results"), { recursive: true });
+fs.writeFileSync(path.join(labHome, "results", `durchlauf-${label}-${Date.now()}.json`), JSON.stringify(result, null, 2));
+console.log(JSON.stringify(result, null, 2));
