@@ -6,7 +6,8 @@
 //   labrun webscale/lab/verbund/g3run.mjs chat       a person on A chats with "AB · Paul" in the agent chat
 //   labrun webscale/lab/verbund/g3run.mjs unshared   Sara on A (not shared) asks; nothing travels
 //   labrun webscale/lab/verbund/g3run.mjs pingpong   Lena and Paul answer each other until the hop limit
-//   labrun webscale/lab/verbund/g3run.mjs pause      B pauses: A's message waits, arrives after resume
+//   labrun webscale/lab/verbund/g3run.mjs pause      B pauses: A's message is not delivered and A says so; after resume a new one arrives
+//   labrun webscale/lab/verbund/g3run.mjs ausfall    G3_DOWN takes a side or the relay away, Lena asks, G3_UP brings it back
 // State: /home/lab/g3.json (G3_STATE overrides). Prints one JSON line per scenario.
 // B behind a firewall: G3_FIREWALL=noaddress (B joins without an address) or
 // G3_FIREWALL=deadport (B names an address where nobody answers; A's probe fails).
@@ -15,6 +16,7 @@
 // Either way A never reaches B, and B fetches its messages.
 
 import fs from "node:fs";
+import { execSync } from "node:child_process";
 
 const STATE = process.env.G3_STATE ?? "/home/lab/g3.json";
 const FIREWALL = process.env.G3_FIREWALL ?? "";
@@ -49,6 +51,15 @@ async function until(check, ms = WAIT) {
     await sleep(500);
   }
   return null;
+}
+// Mirrors ui/src/lib/federation-status.ts: what the link says to a person right now.
+function linkSentence(link, now = Date.now()) {
+  if (link.status !== "active") return `${link.status}`;
+  if (link.peerStatus === "paused") return "paused by them";
+  const last = link.lastContactAt ? Date.parse(link.lastContactAt) : null;
+  if (link.lastError && (last === null || now - last > 120_000)) return `problem: ${link.lastError}`;
+  if (/\/relay\/v1\/to\//.test(`${link.selfUrl ?? ""} ${link.peerUrl ?? ""}`)) return "ok: through the relay";
+  return `ok: ${link.reachability}`;
 }
 const state = () => JSON.parse(fs.readFileSync(STATE, "utf8"));
 const agentsOf = async (side) => call(side, "GET", `/companies/${side.companyId}/agents`);
@@ -173,7 +184,50 @@ if (scenario === "pause") {
   const note = await until(async () => (await comments(A, task.id)).find((c) => c.authorAgentId === s.paulOnA) ?? null, 30_000);
   const o = await overview(A, s.projectA);
   await call(B, "PATCH", `/companies/${B.companyId}/federation/links/${s.linkB}`, { status: "active" });
-  result = { ...result, noteOnA: note?.body ?? null, peerStatusOnA: o.links[0].link.peerStatus, pendingOnA: o.links[0].pending };
+  // A pause stops the link: the message written meanwhile is not delivered. After the
+  // resume (A learns it with the next contact) a new message goes through again.
+  const sentenceOnA = linkSentence(o.links[0].link);
+  await until(async () => ((await overview(A, s.projectA)).links[0].link.peerStatus === null ? true : null), 60_000);
+  const resumed = Date.now();
+  const lost = await conversationOnB(t0);
+  await taskOnA("Partner wieder da", "Lena", { Lena: [{ comment: "Hallo Paul, jetzt wieder da?", mention: PAUL() }] });
+  const there = await until(() => conversationOnB(resumed), 90_000);
+  result = { ...result, noteOnA: note?.body ?? null, sentenceOnA, peerStatusOnA: o.links[0].link.peerStatus, pendingOnA: o.links[0].pending,
+    deliveredWhilePaused: Boolean(lost), afterResumeArrivedOnB: there ? Math.round((Date.parse(there.createdAt) - resumed) / 100) / 10 : null };
+}
+
+if (scenario === "ausfall") {
+  // One side or the relay goes away (G3_DOWN), Lena asks meanwhile, after G3_OUTAGE_S
+  // seconds both sides' link sentence is read as the UI would say it, then G3_UP brings
+  // it back. Did the question arrive, the answer come back, and was there a hint?
+  const s = state();
+  const sh = (cmd) => cmd && execSync(cmd, { stdio: ["ignore", "ignore", "inherit"], shell: "/bin/bash", timeout: 120_000 });
+  const outageMs = Number(process.env.G3_OUTAGE_S ?? 150) * 1000;
+  sh(process.env.G3_DOWN);
+  const down = Date.now();
+  const paulReply = { Paul: [{ comment: "Ja, angekommen.", repeat: true }, { status: "done" }] };
+  const task = await taskOnA("Partner Ausfall", "Lena", { Lena: [
+    { comment: "Paul, kommt das trotz Ausfall an?", forward: paulReply, mention: PAUL() },
+    { ifCommentFrom: PAUL(), then: [{ comment: "Danke.", messageKind: "result" }, { status: "done" }] },
+  ] });
+  await sleep(Math.max(0, outageMs - (Date.now() - down)));
+  const seen = {};
+  for (const [name, side, project] of [["a", A, s.projectA], ["b", B, s.projectB]]) {
+    try {
+      const l = (await overview(side, project)).links[0];
+      seen[name] = { sentence: linkSentence(l.link), pending: l.pending };
+    } catch (err) {
+      seen[name] = { down: String(err.message ?? err).slice(0, 80) };
+    }
+  }
+  const up = Date.now();
+  sh(process.env.G3_UP);
+  const there = await until(() => conversationOnB(down), 180_000);
+  const answered = there ? await until(async () => (await comments(B, there.id)).find((c) => c.authorAgentId === B.agents.Paul.id) ?? null, 90_000) : null;
+  const back = await until(async () => (await comments(A, task.id)).find((c) => c.authorAgentId === s.paulOnA) ?? null, 90_000);
+  const afterUp = (t) => (t ? Math.round((t - up) / 100) / 10 : null);
+  result = { ...result, taskA: task.identifier, outageSeconds: Math.round((up - down) / 1000), duringOutage: seen,
+    seconds: { arrivedOnBAfterUp: afterUp(there && Date.parse(there.createdAt)), answerOnB: afterUp(answered && Date.parse(answered.createdAt)), answerOnAAfterUp: afterUp(back && Date.parse(back.createdAt)) } };
 }
 
 if (scenario === "switch") {
