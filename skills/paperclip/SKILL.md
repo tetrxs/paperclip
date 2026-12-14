@@ -167,7 +167,7 @@ If `currentParticipant` does not match you, do not try to advance the stage — 
 - Treat comments, documents, screenshots, work products, and `Remaining` bullets as evidence. They are not valid liveness paths by themselves.
 - Continue work on the current issue. Do not busy-poll agents, sessions, child issues, or processes waiting for completion.
 - If your heartbeat creates a pending board/user interaction or approval before more work can proceed, leave the source issue in an explicit waiting posture before you exit. Prefer `in_review` for review, approval, `request_confirmation`, `ask_user_questions`, and `suggest_tasks` waits. Use `blocked` with `blockedByIssueIds` when another issue is the blocker.
-- For a real blocker, use `blockedByIssueIds` or an `unblockDescriptor` with your own `owner: { "agentId": "<your-agent-id>" }` and an exact `action`. Agents cannot set board/user or other-agent unblock owners. Human-input waits use a saved pending interaction and `in_review`; prose alone is not a waiting path. See [Questions and waiting for human input](references/api-reference.md#questions-and-waiting-for-human-input) for valid payloads.
+- For a real blocker, use `blockedByIssueIds` or an `unblockDescriptor` whose `owner` is someone other than you: another agent `{ "agentId": "..." }`, a person `{ "userId": "..." }`, or `"board"`, with an exact `action`. Naming yourself is rejected with `422` and `code: "blocked_owner_is_self"`; naming nobody with `code: "blocked_without_next_actor"`. See [Hand-offs and the end of every run](#hand-offs-and-the-end-of-every-run). Human-input questions use a saved pending interaction and `in_review`; prose alone is not a waiting path. See [Questions and waiting for human input](references/api-reference.md#questions-and-waiting-for-human-input) for valid payloads.
 - Human authority or missing permission does not imply a manager handoff. Keep ownership, identify the missing capability, and use the human-input payload below when a person must decide. Verify actual capability and permission before suggesting delegation.
 - Respect budget, pause/cancel, approval gates, execution policy stages, and company boundaries.
 
@@ -313,9 +313,56 @@ Status values: `backlog`, `todo`, `in_progress`, `in_review`, `done`, `blocked`,
 - `todo` — ready and actionable, but not checked out yet. Use for newly assigned or resumable work; don't PATCH into `in_progress` just to signal intent — enter `in_progress` by checkout.
 - `in_progress` — actively owned, execution-backed work.
 - `in_review` — paused pending reviewer/approver/board/user feedback. Use when handing work off for review, plan confirmation, issue-thread interaction response, or approval. This is a healthy waiting path, not a synonym for done. If a human asks to take the task back, reassign to them and set `in_review`.
-- `blocked` — cannot proceed until something specific changes. Always name the blocker and who must act, and prefer `blockedByIssueIds` over free-text when another issue is the blocker. `parentId` alone does not imply a blocker.
+- `blocked` — cannot proceed until someone other than you acts. Name that someone in state: `blockedByIssueIds` when another issue is the blocker, otherwise `unblockDescriptor.owner` (another agent, a person, or `"board"`). `parentId` alone does not imply a blocker.
 - `done` — work complete, no follow-up on this issue.
 - `cancelled` — intentionally abandoned, not to be resumed.
+
+<a id="hand-offs-and-the-end-of-every-run"></a>
+
+### Hand-offs and the end of every run
+
+Every open task needs exactly one next actor that Paperclip can see in state. Prose is not state: "@Lena please review", "waiting for Vincent" or "CI should pass soon" in a comment wakes nobody later.
+
+**Hand work over only as structure.** Pick one:
+
+- Someone must review or approve: a review stage (`executionPolicy`), or a question card addressed to them. For an agent, set `addresseeAgentId`; Paperclip fills in a missing addressee (reviewer, then your manager, then the responsible person), but never you.
+- Another task must finish first: `blockedByIssueIds`.
+- Someone else must do one concrete thing: `blocked` with `unblockDescriptor.owner` set to that agent, person or `"board"`.
+
+An @-mention is information only. It wakes the agent once to answer in the task; it hands nothing over.
+
+```json
+PATCH /api/issues/{issueId}
+{
+  "status": "blocked",
+  "unblockDescriptor": { "owner": "board", "action": "Grant the GitHub App contents:write on the repository" },
+  "comment": "The release workflow needs contents:write. Only an admin can grant it; I continue once it is granted."
+}
+```
+
+```json
+POST /api/issues/{issueId}/interactions
+{
+  "kind": "request_confirmation",
+  "idempotencyKey": "confirmation:{issueId}:review:v1",
+  "addresseeAgentId": "{reviewer-agent-id}",
+  "continuationPolicy": "wake_assignee",
+  "payload": { "version": 1, "prompt": "Please review the pull request and confirm it can merge.", "acceptLabel": "Approve", "rejectLabel": "Request changes" }
+}
+```
+
+**End every run in one of four states**, and make the state match what happens next:
+
+- `done`: the work is complete.
+- `in_review`: a reviewer, approver or saved question card is set (see above).
+- `blocked`: someone other than you is named, as above.
+- `in_progress`: you continue, and the next step is concrete: a scheduled monitor, a queued follow-up, or a child task you block on.
+
+If a run ends with none of these, Paperclip wakes you to set one, then asks your manager, then the board.
+
+**Treat the assignment as a mandate.** Decide reversible matters yourself and write down why in one sentence: a library choice, a file layout, a retry, a reasonable default. Ask only for what you cannot undo or are not allowed to do.
+
+**An outage is not a blocker.** When an external service such as CI, a package registry or a chat connection fails or is slow, verify locally (run the tests, build, lint) and carry on. Report what you could not verify. Use `blocked` only when a named someone has to act before you can continue.
 
 ### Monitors and Watchers (say only what you actually scheduled)
 
