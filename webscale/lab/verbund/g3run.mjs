@@ -3,6 +3,7 @@
 // federation (no bridge). Run as the lab user:
 //   labrun webscale/lab/verbund/g3run.mjs setup      pair a project on A with one on B
 //   labrun webscale/lab/verbund/g3run.mjs frage      Lena on A asks "AB · Paul" with a file; Paul answers
+//   labrun webscale/lab/verbund/g3run.mjs chat       a person on A chats with "AB · Paul" in the agent chat
 //   labrun webscale/lab/verbund/g3run.mjs unshared   Sara on A (not shared) asks; nothing travels
 //   labrun webscale/lab/verbund/g3run.mjs pingpong   Lena and Paul answer each other until the hop limit
 //   labrun webscale/lab/verbund/g3run.mjs pause      B pauses: A's message waits, arrives after resume
@@ -110,6 +111,24 @@ if (scenario === "frage") {
     filesOnB: (Array.isArray(attachmentsB) ? attachmentsB : []).map((a) => `${a.originalFilename} ${a.contentType} ${a.byteSize}`),
     filesOnA: (Array.isArray(attachmentsA) ? attachmentsA : []).map((a) => `${a.originalFilename} ${a.contentType} ${a.byteSize}`),
   };
+}
+
+if (scenario === "chat") {
+  // A person on A opens the agent chat with the partner's stand-in and writes one message.
+  const s = state();
+  const chat = await call(A, "POST", `/companies/${A.companyId}/chats/${s.paulOnA}`, {});
+  const paulReply = { Paul: [{ comment: "Hallo, hier Paul. Die Rechnung ist bezahlt." }, { status: "done" }] };
+  const sent = await call(A, "POST", `/issues/${chat.id}/comments`, { body: `Hallo Paul, ist Rechnung 4711 bezahlt?\n\nlab: ${JSON.stringify(paulReply)}`, clientRequestId: `chat-${tag}` });
+  const there = await until(() => conversationOnB(t0), 60_000);
+  const arrived = there ? await until(async () => (await comments(B, there.id))[0] ?? null, 30_000) : null;
+  const answered = there ? await until(async () => (await comments(B, there.id)).find((c) => c.authorAgentId === B.agents.Paul.id) ?? null, 90_000) : null;
+  const back = await until(async () => (await comments(A, chat.id)).find((c) => c.authorAgentId === s.paulOnA && !c.body.startsWith("Not delivered")) ?? null, answered ? 60_000 : 5_000);
+  const notes = (await comments(A, chat.id)).filter((c) => c.authorAgentId === s.paulOnA && c.body.startsWith("Not delivered")).map((c) => c.body);
+  const runs = await call(A, "GET", `/companies/${A.companyId}/heartbeat-runs?agentId=${s.paulOnA}`).catch(() => []);
+  result = { ...result, chatA: chat.identifier, sentAt: secs(Date.parse(sent.createdAt)), issueB: there?.identifier ?? null,
+    seconds: { arrivedOnB: secs(arrived && Date.parse(arrived.createdAt)), answerOnB: secs(answered && Date.parse(answered.createdAt)), answerInChatOnA: secs(back && Date.parse(back.createdAt)) },
+    textOnB: arrived?.body ?? null, answerInChat: back?.body ?? null, notes,
+    standInRunsOnA: (Array.isArray(runs) ? runs : runs?.items ?? []).map((r) => `${r.status}${r.errorCode ? `/${r.errorCode}` : ""}`) };
 }
 
 if (scenario === "unshared") {
