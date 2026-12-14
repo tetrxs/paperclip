@@ -158,6 +158,8 @@ export type QueuedRunFacts = {
   isInteractionWake: boolean;
   /** Verified under the issue lock: the run's agent is the addressee of a pending interaction on this issue. */
   isAddressedPendingInteractionWake?: boolean;
+  /** Verified under the issue lock: a mention delivery row names the run's agent on this issue. */
+  isMentionDeliveryWake?: boolean;
   isAuthorizedSourceScopedRecovery: boolean;
   isNonAssigneeWorkspaceBusyRetry: boolean;
 
@@ -183,6 +185,7 @@ type OwnershipFacts = {
   isNonAssigneeWorkspaceBusyRetry: boolean;
   isInteractionWake?: boolean;
   isAddressedPendingInteractionWake?: boolean;
+  isMentionDeliveryWake?: boolean;
   isCurrentReviewParticipant?: boolean;
   isAuthorizedSourceScopedRecovery?: boolean;
 };
@@ -199,6 +202,7 @@ function decideIssueOwnership(facts: OwnershipFacts): OwnershipOutcome {
   if (facts.isNonAssigneeWorkspaceBusyRetry) return "current_owner";
   if (facts.isInteractionWake) return "current_owner";
   if (facts.isAddressedPendingInteractionWake) return "current_owner";
+  if (facts.isMentionDeliveryWake) return "current_owner";
   if (facts.isCurrentReviewParticipant) return "current_owner";
   if (facts.isAuthorizedSourceScopedRecovery) return "current_owner";
   return "reassigned";
@@ -591,6 +595,7 @@ export function decideQueuedRunStaleness(
     isNonAssigneeWorkspaceBusyRetry: facts.isNonAssigneeWorkspaceBusyRetry,
     isInteractionWake: facts.isInteractionWake,
     isAddressedPendingInteractionWake: facts.isAddressedPendingInteractionWake,
+    isMentionDeliveryWake: facts.isMentionDeliveryWake,
     isCurrentReviewParticipant:
       facts.reviewParticipant.isInReview &&
       facts.reviewParticipant.participantIsAgent &&
