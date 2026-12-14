@@ -874,8 +874,10 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       opened = { identifier: issue.identifier };
     }
     await store.updateConversation(current.id, conversation.id, { hops: message.hop, pausedAt: null });
-    // A conversation the local agent had closed goes on: the new message needs its run.
-    if (!opened) await host.reopenIssue({ companyId: current.companyId, issueId: conversation.issueId! });
+    // A person writing again in a chat the local agent had closed: the new message
+    // needs its run. Between agents a late word into a closed task stays a note,
+    // or two agents' closing remarks would reopen each other's tasks forever.
+    if (!opened && message.body?.fromPerson) await host.reopenIssue({ companyId: current.companyId, issueId: conversation.issueId! });
 
     const attachmentIds: string[] = [];
     const lines: string[] = [];

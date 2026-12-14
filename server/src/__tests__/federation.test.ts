@@ -191,6 +191,16 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: back.at(-1)!.id });
     const pending = await db.select().from(federationMessages).where(and(eq(federationMessages.companyId, a.companyId), eq(federationMessages.status, "pending")));
     expect(pending).toHaveLength(0);
+
+    // The asker closes its task. A late word from the other agent stays a note:
+    // only a person writing again reopens a closed conversation task.
+    await db.update(issues).set({ status: "done" }).where(eq(issues.id, task!.id));
+    const late = await comment(conversationIssue!.id, "finished", { agentId: b.ceoId });
+    await b.fed.onCommentCreated({ companyId: b.companyId, issueId: conversationIssue!.id, commentId: late.id });
+    await b.fed.deliverDue();
+    expect((await commentsOf(task!.id)).at(-1)!.body).toBe("finished");
+    const [stillDone] = await db.select().from(issues).where(eq(issues.id, task!.id));
+    expect(stillDone!.status).toBe("done");
   });
 
   it("a person's agent chat with a colleague goes to the partner's agent, and the answers come back into the chat", async () => {
