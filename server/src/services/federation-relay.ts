@@ -15,6 +15,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
  *        waits until the mailbox owner has answered (503 if nobody fetches)
  *   POST /relay/v1/poll/<mailbox>     header x-relay-key; held while empty
  *   POST /relay/v1/reply/<request>    header x-relay-key; { status, body }
+ *   GET  /relay/v1/health             { relay: "paperclip-federation-relay-v1" }
  *
  * The first poll claims a mailbox for its key (kept as a hash, in memory).
  */
@@ -31,7 +32,10 @@ export interface FederationRelayOptions {
   waitMs?: number;
   /** How long a poll is held while nothing is queued. */
   pollHoldMs?: number;
-  /** A mailbox nobody has fetched from for this long counts as offline. */
+  /**
+   * A mailbox nobody has fetched from for this long counts as offline, and a
+   * request no poll has picked up within this time is answered as offline.
+   */
   offlineAfterMs?: number;
   /** Mailboxes nobody has fetched from for this long are forgotten. */
   forgetAfterMs?: number;
@@ -100,7 +104,7 @@ function forwardedHeaders(req: IncomingMessage) {
 export function createFederationRelay(options: FederationRelayOptions = {}) {
   const waitMs = options.waitMs ?? 55_000;
   const pollHoldMs = options.pollHoldMs ?? 25_000;
-  const offlineAfterMs = options.offlineAfterMs ?? 60_000;
+  const offlineAfterMs = options.offlineAfterMs ?? 10_000;
   const forgetAfterMs = options.forgetAfterMs ?? 24 * 60 * 60_000;
   const maxBodyBytes = options.maxBodyBytes ?? 64 * 1024 * 1024;
   const maxMailboxes = options.maxMailboxes ?? 10_000;
@@ -158,10 +162,15 @@ export function createFederationRelay(options: FederationRelayOptions = {}) {
       handedOut: false,
       finish: () => {},
     };
+    const offline = { status: 503, body: JSON.stringify({ code: "mailbox_offline", error: "Nobody picked the request up at the relay. The other Paperclip is offline or lost its connection to the relay." }) };
     const answered = new Promise<{ status: number; body: string } | null>((resolve) => {
       const timer = later(waitMs, () => resolve(null));
+      const pickup = later(offlineAfterMs, () => {
+        if (!request.handedOut) done(offline);
+      });
       const done = (answer: { status: number; body: string } | null) => {
         cancel(timer);
+        cancel(pickup);
         resolve(answer);
       };
       request.finish = done;
@@ -253,6 +262,10 @@ export function createFederationRelay(options: FederationRelayOptions = {}) {
     handle(req: IncomingMessage, res: ServerResponse): boolean {
       const url = req.url ?? "";
       if (!url.startsWith(RELAY_PREFIX)) return false;
+      if (req.method === "GET" && url.split("?")[0] === `${RELAY_PREFIX}health`) {
+        json(res, 200, { relay: "paperclip-federation-relay-v1" });
+        return true;
+      }
       if (req.method !== "POST") {
         refuse(res, 405, "method", "The relay takes POST only.");
         return true;

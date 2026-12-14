@@ -143,6 +143,8 @@ export interface FederationStore {
   rescheduleOutgoing(linkId: string, now: Date): Promise<void>;
   /** Links on which this side fetches its messages (cannot be reached). */
   listPullingLinks(): Promise<string[]>;
+  /** Invites and links whose own address is a relay mailbox: this side fetches from there. */
+  listRelayedLinks(): Promise<Array<{ id: string; selfUrl: string; localPrivateKeySealed: string }>>;
 
   /** False when a learning with this id is already stored on the link. */
   insertLearning(row: Omit<FederationLearning, "removedAt">): Promise<boolean>;

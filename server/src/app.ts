@@ -282,6 +282,8 @@ import { subscribeConnectionOutages } from "./services/connection-outages.js";
 import { createFederation, type FederationUseCases } from "./modules/federation/index.js";
 import { createFederationHost } from "./services/federation-host.js";
 import { createFederationPuller, type FederationPuller } from "./services/federation-puller.js";
+import { createFederationRelayMailbox, type FederationRelayMailbox } from "./services/federation-relay-mailbox.js";
+import { createFederationRelay } from "./services/federation-relay.js";
 import { federationPublicRoutes, federationRoutes } from "./routes/federation.js";
 import { agentInteractionDenial } from "./services/agent-interaction-policy.js";
 import { issueService as mentionIssueService } from "./services/issues.js";
@@ -584,6 +586,16 @@ export async function createApp(
   // parser so PostHog payloads stream through unread; see routes/posthog-proxy.ts.
   const posthogProxy = resolvePostHogProxyMount(process.env);
   if (posthogProxy) app.use(posthogProxy.path, posthogProxy.router);
+  // A relay for two other Paperclips that cannot reach each other, when this
+  // one can be reached: `PAPERCLIP_FEDERATION_RELAY=true`. Before every body
+  // parser, so relayed requests stream through as they are.
+  if (process.env.PAPERCLIP_FEDERATION_RELAY === "true") {
+    const relay = createFederationRelay();
+    app.locals.federationRelay = relay;
+    app.use((req, res, next) => {
+      if (!relay.handle(req, res)) next();
+    });
+  }
 
   // Federation messages carry files inline (up to 50 MB per request) and are
   // signed over the exact bytes.
@@ -757,14 +769,21 @@ export async function createApp(
   // Another Paperclip paired with one of our projects. Outside the board
   // mutation guard: pairing proves the invite secret, exchange a signature.
   let federationPuller: FederationPuller | null = null;
+  let federationRelayMailbox: FederationRelayMailbox | null = null;
   const federation = createFederation(db, createFederationHost(db, {
     wakeup: (agentId, options) => heartbeatService(db, { pluginWorkerManager: workerManager })
       .wakeup(agentId, options as Parameters<ReturnType<typeof heartbeatService>["wakeup"]>[1]),
     storage: () => opts.storageService,
-    linksChanged: () => void federationPuller?.reconcile(),
+    linksChanged: () => {
+      void federationPuller?.reconcile();
+      void federationRelayMailbox?.reconcile();
+    },
   }));
   // Links on which this Paperclip cannot be reached fetch their messages; `index.ts` starts the loops.
   federationPuller = createFederationPuller(federation);
+  // Invites and links reached only through a relay fetch their requests from their mailbox there.
+  federationRelayMailbox = createFederationRelayMailbox(federation);
+  app.locals.federationRelayMailbox = federationRelayMailbox;
   app.locals.federation = federation;
   app.locals.federationPuller = federationPuller;
   app.use(federationPublicRoutes(federation));

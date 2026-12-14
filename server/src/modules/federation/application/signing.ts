@@ -75,3 +75,11 @@ export function hashInviteSecret(secret: string) {
   return createHash("sha256").update(secret).digest("hex");
 }
 
+
+/**
+ * The key a link fetches its relay mailbox with. Derived from the link's own
+ * private key, so it survives restarts without being stored anywhere.
+ */
+export function relayMailboxKey(privateKey: string) {
+  return createHash("sha256").update(`paperclip-federation-relay-key\n${privateKey}`).digest("base64url");
+}

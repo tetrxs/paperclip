@@ -91,9 +91,21 @@ describe("federation relay", () => {
     expect(Date.now() - started).toBeLessThan(1_000);
   });
 
+  it("answers as offline when no poll picks a request up in time", async () => {
+    await relay.stop();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await start({ offlineAfterMs: 300 });
+    await poll("mailbox-gone-0008"); // polled once, then the owner went away
+    const answer = await send("mailbox-gone-0008", "/api/federation/v1/hello");
+    expect(answer.status).toBe(503);
+    expect(((await answer.json()) as { code: string }).code).toBe("mailbox_offline");
+  });
+
   it("gives up on an unanswered request after the wait", async () => {
     await poll("mailbox-slow-006");
-    const answer = await send("mailbox-slow-006", "/api/federation/v1/hello");
+    const sent = send("mailbox-slow-006", "/api/federation/v1/hello");
+    await poll("mailbox-slow-006"); // picked up, never answered
+    const answer = await sent;
     expect(answer.status).toBe(504);
     expect(((await answer.json()) as { code: string }).code).toBe("relay_timeout");
   });
@@ -101,6 +113,10 @@ describe("federation relay", () => {
   it("returns an empty list when nothing arrives while the poll is held", async () => {
     const answer = await poll("mailbox-empty-07");
     expect(await answer.json()).toEqual({ requests: [] });
+  });
+
+  it("says it is a relay, for setup checks", async () => {
+    expect(await (await fetch(`${base}/relay/v1/health`)).json()).toEqual({ relay: "paperclip-federation-relay-v1" });
   });
 
   it("leaves other paths to the server it is built into", async () => {

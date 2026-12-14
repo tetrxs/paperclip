@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, min, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, like, lte, min, ne, or, sql } from "drizzle-orm";
 import {
   agents,
   companies,
@@ -237,6 +237,12 @@ export function createPostgresFederationStore(db: Db): FederationStore {
       const rows = await db.select({ id: federationLinks.id }).from(federationLinks)
         .where(and(eq(federationLinks.reachability, "self_pulls"), inArray(federationLinks.status, ["active", "paused"])));
       return rows.map((r) => r.id);
+    },
+
+    async listRelayedLinks() {
+      return db.select({ id: federationLinks.id, selfUrl: federationLinks.selfUrl, localPrivateKeySealed: federationLinks.localPrivateKeySealed })
+        .from(federationLinks)
+        .where(and(like(federationLinks.selfUrl, "%/relay/v1/to/%"), inArray(federationLinks.status, ["invited", "active", "paused"])));
     },
 
     async listStandIns(companyId, linkId) {

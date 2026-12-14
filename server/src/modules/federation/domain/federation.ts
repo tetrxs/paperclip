@@ -76,6 +76,19 @@ export function isAllowedPeerUrl(url: string) {
   return parsed.protocol === "http:" && isTailnetOrLocalHost(parsed.hostname);
 }
 
+const RELAY_ADDRESS = /^(.+)\/relay\/v1\/to\/([A-Za-z0-9_-]{16,64})$/;
+
+/** Where a side that cannot be reached gets its requests: its mailbox at a relay. */
+export function relayAddress(relayUrl: string, mailbox: string) {
+  return `${normalizePeerUrl(relayUrl)}/relay/v1/to/${mailbox}`;
+}
+
+/** The relay and mailbox of an address made by `relayAddress`, else null. */
+export function parseRelayAddress(url: string | null | undefined): { relayUrl: string; mailbox: string } | null {
+  const match = url ? RELAY_ADDRESS.exec(url) : null;
+  return match ? { relayUrl: match[1]!, mailbox: match[2]! } : null;
+}
+
 export function normalizePeerUrl(url: string) {
   return url.trim().replace(/\/+$/, "");
 }

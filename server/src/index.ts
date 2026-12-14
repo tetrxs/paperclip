@@ -1577,6 +1577,12 @@ async function startServerWithDatabaseTeardown(
   const federationPuller = app.locals.federationPuller as import("./services/federation-puller.js").FederationPuller;
   void federationPuller.reconcile();
   server.on("close", () => federationPuller.stop());
+  // Invites and links whose address is a relay mailbox: one poll per mailbox at the relay.
+  const federationRelayMailbox = app.locals.federationRelayMailbox as import("./services/federation-relay-mailbox.js").FederationRelayMailbox;
+  void federationRelayMailbox.reconcile();
+  server.on("close", () => federationRelayMailbox.stop());
+  const federationRelay = app.locals.federationRelay as import("./services/federation-relay.js").FederationRelay | undefined;
+  if (federationRelay) server.on("close", () => federationRelay.stop());
   let unregisterTerminalWorkspaceProbe: (() => void) | undefined;
   let unsubscribeNativeResponsePresentation: (() => void) | undefined;
   let unsubscribeNativeWorkspaceFinalization: (() => void) | undefined;
