@@ -1,3 +1,4 @@
+import { backgroundJobsFor } from "./services/background-jobs.js";
 import { tailscaleNetworks } from "./services/connectors/tailscale/network.js";
 import { agentSetupProgressService } from "./services/agent-setup-progress.js";
 import type { IdleDeadlineOwners } from "./services/idle-deadline-types.js";
@@ -1179,6 +1180,11 @@ async function startServerWithDatabaseTeardown(
   const controllerInstanceLeaseWork = controllerInstanceLeaseEnabled()
     ? registerControllerInstanceLeaseWork(db as any, deliveryWork) : null;
   if (controllerInstanceLeaseWork) server.on("close", () => { void controllerInstanceLeaseWork.stop(); });
+
+  // Background jobs of tasks: processes of a former boot are gone, so their jobs end as
+  // lost and wake the assignee; queued jobs start.
+  void trackIdleWork(backgroundJobsFor(db as any, { pluginWorkerManager }).reconcileOnStartup()
+    .catch((err) => logger.warn({ err }, "background jobs not reconciled at startup")));
 
   // These jobs need not delay readiness, but their writes must finish before
   // an idle report can authorize sleep. Count the whole detached promise.
