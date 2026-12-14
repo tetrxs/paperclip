@@ -711,6 +711,16 @@ type PaperclipWakeChildIssueSummary = {
 };
 
 /** `issue_blocker_stalled`: the child or blocker that stalled on a board-owned recovery action. */
+/** Flow-through step 04: the manager's mandate to give a stuck task a next actor. */
+type PaperclipWakeNextActorRepair = {
+  role: string;
+  reason: string | null;
+  explanation: string | null;
+  assigneeAgentId: string | null;
+  sourceRunId: string | null;
+  instruction: string | null;
+};
+
 type PaperclipWakeBlockerStall = {
   stalledIssueId: string | null;
   stalledIssueIdentifier: string | null;
@@ -840,6 +850,7 @@ type PaperclipWakePayload = {
   childIssueSummaries: PaperclipWakeChildIssueSummary[];
   childIssueSummaryTruncated: boolean;
   blockerStall: PaperclipWakeBlockerStall | null;
+  nextActorRepair: PaperclipWakeNextActorRepair | null;
   commentIds: string[];
   latestCommentId: string | null;
   comments: PaperclipWakeComment[];
@@ -1350,6 +1361,21 @@ function normalizePaperclipWakeChildIssueSummary(
   const summary = asString(child.summary, "").trim() || null;
   if (!id && !identifier && !title && !status && !summary) return null;
   return { id, identifier, title, status, priority, summary };
+}
+
+function normalizePaperclipWakeNextActorRepair(value: unknown): PaperclipWakeNextActorRepair | null {
+  const repair = parseObject(value);
+  const text = (field: unknown) => asString(field, "").trim() || null;
+  const role = text(repair.role);
+  if (!role) return null;
+  return {
+    role,
+    reason: text(repair.reason),
+    explanation: text(repair.explanation),
+    assigneeAgentId: text(repair.assigneeAgentId),
+    sourceRunId: text(repair.sourceRunId),
+    instruction: text(repair.instruction),
+  };
 }
 
 function normalizePaperclipWakeBlockerStall(value: unknown): PaperclipWakeBlockerStall | null {
@@ -1949,6 +1975,7 @@ export function normalizePaperclipWakePayload(
       false,
     ),
     blockerStall: normalizePaperclipWakeBlockerStall(payload.blockerStall),
+    nextActorRepair: normalizePaperclipWakeNextActorRepair(payload.nextActorRepair),
     commentIds,
     latestCommentId: asString(payload.latestCommentId, "").trim() || null,
     comments,
@@ -3180,6 +3207,21 @@ function renderPaperclipWakePromptBody(
       `- Escalate: comment on this issue with what is stuck and what the board must do on ${label} (its Retry or reassignment), so the board sees it here.`,
       `- Block this issue with a reason that names ${label} and its recovery action, if nothing else can move until the board acts.`,
       `Do not redo ${label}'s work yourself while it is assigned, and do not wait silently.`,
+    );
+  }
+
+  if (normalized.nextActorRepair) {
+    const repair = normalized.nextActorRepair;
+    const assignee = repair.assigneeAgentId ? `[assignee](agent://${repair.assigneeAgentId})` : "the assignee";
+    lines.push(
+      "",
+      "## Task without next actor",
+      "",
+      `You are woken as the ${repair.role} of ${assignee}. This open task has nobody set to act next.`,
+      ...(repair.explanation ? [`- gap: ${repair.explanation}`] : []),
+      ...(repair.reason ? [`- reason code: ${repair.reason}`] : []),
+      ...(repair.sourceRunId ? [`- last run: ${repair.sourceRunId}`] : []),
+      ...(repair.instruction ? [`- instruction: ${repair.instruction}`] : []),
     );
   }
 

@@ -12,6 +12,7 @@ import {
   issues,
 } from "@paperclipai/db";
 import { parseIssueExecutionState } from "../issue-execution-policy.js";
+import { interactionWaitsOnOther, resolveNextActor, type MissingNextActorReason } from "../next-actor.js";
 
 const ACTIVE_RUN_STATUSES = ["queued", "running", "scheduled_retry"] as const;
 
@@ -47,6 +48,8 @@ export type DispositionRepairSourceState = {
   hasActiveExecutionPath: boolean;
   hasDurableWaitingPath: boolean;
   durablePathReason: string | null;
+  /** The concrete gap when the task has no next actor (flow-through step 04). */
+  missingNextActorReason: MissingNextActorReason | null;
 };
 
 function stableJson(value: unknown): string {
@@ -126,7 +129,11 @@ export async function readDispositionRepairDurableWaitingState(
     exists (select 1 from ${issueThreadInteractions}
       where ${issueThreadInteractions.companyId} = ${issue.companyId}
         and ${issueThreadInteractions.issueId} = ${issue.id}
-        and ${issueThreadInteractions.status} = 'pending') as "hasPendingInteraction",
+        and ${issueThreadInteractions.status} = 'pending'
+        -- A card only waits on someone else when it is not addressed to the assignee.
+        and (${issueThreadInteractions.addresseeUserId} is not null
+          or ${issueThreadInteractions.addresseeAgentId} is null
+          or ${issueThreadInteractions.addresseeAgentId} is distinct from ${issue.assigneeAgentId})) as "hasPendingInteraction",
     exists (select 1 from ${issueApprovals}
       inner join ${approvals} on ${issueApprovals.approvalId} = ${approvals.id}
         and ${issueApprovals.companyId} = ${approvals.companyId}
@@ -182,6 +189,8 @@ export async function collectDispositionRepairSourceState(
           status: issueThreadInteractions.status,
           kind: issueThreadInteractions.kind,
           continuationPolicy: issueThreadInteractions.continuationPolicy,
+          addresseeAgentId: issueThreadInteractions.addresseeAgentId,
+          addresseeUserId: issueThreadInteractions.addresseeUserId,
           updatedAt: issueThreadInteractions.updatedAt,
         })
         .from(issueThreadInteractions)
@@ -253,7 +262,9 @@ export async function collectDispositionRepairSourceState(
 
   const durablePathReason = dispositionRepairDurablePathReason(issue, {
     hasBlocker: blockers.length > 0,
-    hasPendingInteraction: interactions.some((row) => row.status === "pending"),
+    hasPendingInteraction: interactions.some(
+      (row) => row.status === "pending" && interactionWaitsOnOther(row, issue.assigneeAgentId),
+    ),
     hasPendingApproval: linkedApprovals.some((row) => row.status === "pending" || row.status === "revision_requested"),
   });
 
@@ -280,11 +291,27 @@ export async function collectDispositionRepairSourceState(
   };
   const digest = createHash("sha256").update(stableJson(durableState)).digest("hex");
 
+  const hasActiveExecutionPath = activeRuns.length > 0 || queuedWakes.length > 0;
+  const nextActor = resolveNextActor({
+    status: issue.status,
+    assigneeAgentId: issue.assigneeAgentId,
+    assigneeUserId: issue.assigneeUserId,
+    // Reachability is checked by the caller, which also decides who repairs.
+    assigneeReachable: true,
+    hasActiveExecution: hasActiveExecutionPath,
+    hasUnresolvedBlocker: blockers.length > 0,
+    hasPendingApproval: linkedApprovals.some((row) => row.status === "pending" || row.status === "revision_requested"),
+    monitorActive: Boolean(issue.monitorNextCheckAt && issue.monitorNextCheckAt.getTime() > Date.now()),
+    executionStagePending: parseIssueExecutionState(issue.executionState)?.status === "pending",
+    pendingInteractions: interactions.filter((row) => row.status === "pending"),
+  });
+
   return {
     fingerprint: `disposition_repair:v1:${digest}`,
     dependencyIssueIds: [...new Set([...blockers.map((row) => row.id), ...children.map((row) => row.id)])],
-    hasActiveExecutionPath: activeRuns.length > 0 || queuedWakes.length > 0,
+    hasActiveExecutionPath,
     hasDurableWaitingPath: durablePathReason !== null,
     durablePathReason,
+    missingNextActorReason: nextActor.ok ? null : nextActor.reason,
   };
 }

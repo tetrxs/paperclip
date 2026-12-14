@@ -201,6 +201,7 @@ import { withRecoveryContext } from "./status-only-context.js";
 import { getExecutionBlocker } from "../execution-blocker.js";
 import { readWorkspaceProviderFailure, WORKSPACE_STORAGE_PENDING_CODE } from "../workspace-provider-failure.js";
 import { currentRunFailureText } from "../native-runtime/native-exact-resume-failure.js";
+import { describeMissingNextActor, type MissingNextActorReason } from "../next-actor.js";
 import { isAutomaticRecoverySuppressedByPauseHold } from "./pause-hold-guard.js";
 import { rehomeStrandedLegacyWorkspaceTasks } from "./legacy-workspace-rehome.js";
 import { continueTasksAfterWorkspaceWriterReleased } from "./released-writer-escalation.js";
@@ -1015,6 +1016,18 @@ export type StrandedRecoveryOutcome = {
    * continuation (for example the task or its message changed since). */
   continuationRefused?: boolean;
 };
+
+const NEXT_ACTOR_REPAIR_SOURCE = "issue.next_actor_repair";
+const SOURCE_SCOPED_RECOVERY_WAKE_REASON = "source_scoped_recovery_action";
+
+function nextActorManagerInstruction(explanation: string) {
+  return (
+    "A task of someone who reports to you has no next actor. " + explanation + " " +
+    "Give it exactly one next actor now: mark it done if the work is done, reassign it, " +
+    "instruct the assignee in a comment that mentions them, or block it with a blocker or a named owner. " +
+    "Do not take over the work yourself unless you reassign it to yourself."
+  );
+}
 
 export function recoveryService(
   db: Db,
@@ -3478,6 +3491,7 @@ export function recoveryService(
     fingerprint: string;
     attempt: number;
     legacyEpisode?: LegacyDispositionEpisode;
+    missingReason?: MissingNextActorReason | null;
   }) {
     const agentId = input.issue.assigneeAgentId;
     if (!agentId) return null;
@@ -3486,10 +3500,15 @@ export function recoveryService(
     const sourceRun = input.latestRun?.id ? await db.select()
       .from(heartbeatRuns).where(and(eq(heartbeatRuns.id, input.latestRun.id), eq(heartbeatRuns.companyId, input.issue.companyId)))
       .limit(1).then(rows => rows[0]) : null;
-    const timing = dispositionRepairDelayMs(input.attempt, input.fingerprint);
+    // Flow-through step 04: a run end without next actor is repaired at once.
+    // The bounded attempt count, not a waiting time, keeps the repair finite.
+    const timing = input.legacyEpisode
+      ? { baseDelayMs: 0, jitterMs: 0, delayMs: 0 }
+      : dispositionRepairDelayMs(input.attempt, input.fingerprint);
     const now = new Date();
     const retryAt = new Date(now.getTime() + timing.delayMs);
     const idempotencyKey = `issue_disposition_repair:${input.issue.id}:${input.fingerprint}:${input.attempt}`;
+    const missingExplanation = input.missingReason ? describeMissingNextActor(input.missingReason) : null;
     const context = withRecoveryContext(
       {
         issueId: input.issue.id,
@@ -3508,8 +3527,11 @@ export function recoveryService(
           dispositionRepairSourceRunId: input.latestRun?.id ?? null,
         } : {}),
         bypassContinuationSummaryPark: true,
-        dispositionRepairInstruction:
+        dispositionRepairInstruction: [
           input.legacyEpisode ? LEGACY_DISPOSITION_REPAIR_INSTRUCTION : "Revalidate the issue and replace the invalid parked summary with a durable disposition. Continue productive work when appropriate.",
+          missingExplanation ? `Missing next actor: ${missingExplanation}` : null,
+        ].filter(Boolean).join(" "),
+        ...(input.missingReason ? { nextActorMissingReason: input.missingReason } : {}),
       },
       "normal_model",
     );
@@ -3534,9 +3556,13 @@ export function recoveryService(
 
     let scheduledRun = await findScheduledRun();
     let created = false;
+    // A later legacy attempt keeps the scheduled path, whose dispatch check
+    // reads the approval, budget and pause gates again; it is due at once and
+    // the dispatch notification promotes it without waiting.
+    const viaScheduledRetry = timing.delayMs > 0 || Boolean(input.legacyEpisode && input.attempt > 1);
     if (!scheduledRun) {
       try {
-        if (timing.delayMs === 0) {
+        if (!viaScheduledRetry) {
           const enqueuedRun = await deps.enqueueWakeup(agentId, {
             source: "automation",
             triggerDetail: "system",
@@ -3940,7 +3966,11 @@ export function recoveryService(
     attemptCount: number;
     terminalReason: string;
     legacyEpisode?: LegacyDispositionEpisode;
+    missingReason?: MissingNextActorReason | null;
+    askedManagerName?: string | null;
+    maxAttempts?: number;
   }) {
+    const maxAttempts = input.maxAttempts ?? input.legacyEpisode?.maxAttempts ?? DISPOSITION_REPAIR_MAX_ATTEMPTS;
     const action = await ensureDispositionRepairAction({
       issue: input.issue,
       latestRun: input.latestRun,
@@ -3998,8 +4028,11 @@ export function recoveryService(
       [
         "Paperclip exhausted the bounded original-owner disposition repair without a durable source-state change.",
         "",
-        `- Attempts: ${input.attemptCount}/${input.legacyEpisode?.maxAttempts ?? DISPOSITION_REPAIR_MAX_ATTEMPTS}`,
+        `- Attempts: ${input.attemptCount}/${maxAttempts}`,
         `- Terminal reason: \`${input.terminalReason}\``,
+        ...(input.missingReason ? [`- Missing next actor: ${describeMissingNextActor(input.missingReason)}`] : []),
+        // A plain name: an agent link here would wake the manager once more.
+        ...(input.askedManagerName ? [`- Manager asked first: ${input.askedManagerName}, without a next actor as result.`] : []),
         "- Recovery owner: board",
         "- Source ownership: unchanged; reassignment requires an explicit decision or a policy-defined serious failure.",
         "",
@@ -4023,7 +4056,7 @@ export function recoveryService(
             kind: "disposition_repair_escalated",
             actionId: action.id,
             attemptCount: input.attemptCount,
-            maxAttempts: input.legacyEpisode?.maxAttempts ?? DISPOSITION_REPAIR_MAX_ATTEMPTS,
+            maxAttempts: maxAttempts,
             reason: input.terminalReason,
             assigneeAgentId: input.issue.assigneeAgentId,
           },
@@ -4046,7 +4079,7 @@ export function recoveryService(
         previousStatus: input.issue.status,
         sourceStateFingerprint: input.fingerprint,
         attemptCount: input.attemptCount,
-        maxAttempts: input.legacyEpisode?.maxAttempts ?? DISPOSITION_REPAIR_MAX_ATTEMPTS,
+        maxAttempts: maxAttempts,
         terminalReason: input.terminalReason,
         recoveryActionId: action.id,
         recoveryOwnerAgentId: null,
@@ -4144,6 +4177,175 @@ export function recoveryService(
     // than allocating or charging another repair attempt during dispatch.
     const decision = await decidePersistedLegacyContinuation(issue, source.id, state, { ...episode, attempt: episode.attempt - 1 }, run.id);
     return decision.kind === "enqueue" ? null : decision.kind === "skip" ? decision.reason : "repair_exhausted";
+  }
+
+  async function logNextActorMissing(input: {
+    issue: RecoveryIssue;
+    latestRun: LatestIssueRun;
+    reason: MissingNextActorReason;
+    repairBy: "assignee" | "manager" | "board";
+    repairAgentId: string | null;
+  }) {
+    await logActivity(db, {
+      companyId: input.issue.companyId,
+      actorType: "system",
+      actorId: "recovery",
+      agentId: null,
+      runId: input.latestRun?.id ?? null,
+      action: "issue.next_actor_missing",
+      entityType: "issue",
+      entityId: input.issue.id,
+      details: {
+        identifier: input.issue.identifier,
+        status: input.issue.status,
+        reason: input.reason,
+        explanation: describeMissingNextActor(input.reason),
+        repairBy: input.repairBy,
+        repairAgentId: input.repairAgentId,
+      },
+    });
+  }
+
+  /**
+   * Wakes the assignee's manager with a mandate to give the task a next actor.
+   * Returns "queued" when the manager got the mandate, "unavailable" when there
+   * is no reachable manager or the manager already had its turn for this state.
+   */
+  async function handNextActorRepairToManager(input: {
+    issue: RecoveryIssue;
+    latestRun: LatestIssueRun;
+    fingerprint: string;
+    attemptCount: number;
+    legacyEpisode?: LegacyDispositionEpisode;
+    missingReason: MissingNextActorReason;
+  }): Promise<"queued" | "unavailable"> {
+    const assigneeId = input.issue.assigneeAgentId;
+    if (!assigneeId) return "unavailable";
+    const assignee = await getAgent(assigneeId);
+    const managerId = assignee?.reportsTo ?? null;
+    if (!managerId || managerId === assigneeId) return "unavailable";
+    const manager = await getAgent(managerId);
+    if (!manager || manager.companyId !== input.issue.companyId) return "unavailable";
+    if (!(await isAgentInvokable(manager)) || !isHeartbeatWakeOnDemandEnabled(manager)) return "unavailable";
+    if (await isInvocationBudgetBlocked(input.issue, managerId)) return "unavailable";
+
+    const action = await ensureDispositionRepairAction({
+      issue: input.issue,
+      latestRun: input.latestRun,
+      fingerprint: input.fingerprint,
+      attemptCount: input.attemptCount,
+      legacyEpisode: input.legacyEpisode,
+    });
+    const policy = parseObject(action.wakePolicy);
+    if (policy.type === "next_actor_manager_repair") return "unavailable";
+
+    const now = new Date();
+    const explanation = describeMissingNextActor(input.missingReason);
+    // The run dispatch lets a non-assignee run on the task only while it owns
+    // this active source-scoped recovery action.
+    await db
+      .update(issueRecoveryActions)
+      .set({
+        ownerType: "agent",
+        ownerAgentId: managerId,
+        wakePolicy: {
+          type: "next_actor_manager_repair",
+          managerAgentId: managerId,
+          assigneeAgentId: assigneeId,
+          missingReason: input.missingReason,
+          assigneeAttempts: input.attemptCount,
+        },
+        nextAction: nextActorManagerInstruction(explanation),
+        lastAttemptAt: now,
+        updatedAt: now,
+      })
+      .where(and(
+        eq(issueRecoveryActions.id, action.id),
+        eq(issueRecoveryActions.companyId, input.issue.companyId),
+        eq(issueRecoveryActions.status, "active"),
+      ));
+
+    const run = await deps.enqueueWakeup(managerId, {
+      source: "automation",
+      triggerDetail: "system",
+      reason: SOURCE_SCOPED_RECOVERY_WAKE_REASON,
+      idempotencyKey: `issue_next_actor_manager_repair:${input.issue.id}:${input.fingerprint}`,
+      payload: { issueId: input.issue.id, recoveryActionId: action.id },
+      requestedByActorType: "system",
+      requestedByActorId: null,
+      contextSnapshot: {
+        issueId: input.issue.id,
+        taskId: input.issue.id,
+        wakeReason: SOURCE_SCOPED_RECOVERY_WAKE_REASON,
+        source: NEXT_ACTOR_REPAIR_SOURCE,
+        recoveryActionId: action.id,
+        retryOfRunId: input.latestRun?.id ?? null,
+        nextActorRepair: {
+          role: "manager",
+          reason: input.missingReason,
+          explanation,
+          assigneeAgentId: assigneeId,
+          sourceRunId: input.latestRun?.id ?? null,
+          instruction: nextActorManagerInstruction(explanation),
+        },
+      },
+    });
+    if (!run) return "unavailable";
+    await logNextActorMissing({
+      issue: input.issue,
+      latestRun: input.latestRun,
+      reason: input.missingReason,
+      repairBy: "manager",
+      repairAgentId: managerId,
+    });
+    return "queued";
+  }
+
+  /**
+   * At the end of a manager's repair run: the task has a next actor now, or it
+   * goes to the board with the concrete gap.
+   */
+  async function reconcileNextActorRepair(runId: string): Promise<"covered" | "escalated" | "skipped"> {
+    const [run] = await db.select(recoveryRunFields).from(heartbeatRuns).where(eq(heartbeatRuns.id, runId)).limit(1);
+    if (!run || !["succeeded", "failed", "cancelled", "timed_out"].includes(run.status)) return "skipped";
+    const context = parseObject(run.contextSnapshot);
+    if (context.source !== NEXT_ACTOR_REPAIR_SOURCE || context.wakeReason !== SOURCE_SCOPED_RECOVERY_WAKE_REASON) return "skipped";
+    const repair = parseObject(context.nextActorRepair);
+    const issueId = readNonEmptyString(context.issueId);
+    const actionId = readNonEmptyString(context.recoveryActionId);
+    if (!issueId || !actionId) return "skipped";
+    const [issue] = await db.select(recoveryIssueFields).from(issues)
+      .where(and(eq(issues.id, issueId), eq(issues.companyId, run.companyId))).limit(1);
+    if (!issue) return "skipped";
+    const active = await recoveryActionsSvc.getActiveForIssue(issue.companyId, issue.id);
+    if (!active || active.id !== actionId || active.ownerAgentId !== run.agentId) return "skipped";
+    const state = await collectDispositionRepairSourceState(db, { issue, excludeRunId: run.id });
+    const assigneeChanged = issue.assigneeAgentId !== readNonEmptyString(repair.assigneeAgentId);
+    if (
+      ["done", "cancelled"].includes(issue.status) ||
+      assigneeChanged ||
+      state.hasActiveExecutionPath ||
+      state.hasDurableWaitingPath ||
+      !state.missingNextActorReason
+    ) {
+      await resolveDispositionRepairActionAsCovered(issue, "next_actor_restored_by_manager");
+      return "covered";
+    }
+    const latestRun = await getLatestIssueRun(issue.companyId, issue.id);
+    const escalated = await escalateDispositionRepair({
+      issue,
+      latestRun,
+      fingerprint: active.fingerprint ?? state.fingerprint,
+      attemptCount: active.attemptCount,
+      terminalReason: "manager_repair_without_next_actor",
+      missingReason: state.missingNextActorReason,
+      askedManagerName: (await getAgent(run.agentId))?.name ?? "the manager",
+      maxAttempts: active.attemptCount,
+    });
+    if (escalated) {
+      await logNextActorMissing({ issue, latestRun, reason: state.missingNextActorReason, repairBy: "board", repairAgentId: null });
+    }
+    return escalated ? "escalated" : "skipped";
   }
 
   async function reconcileLegacyContinuation(runId: string) {
@@ -4267,7 +4469,19 @@ export function recoveryService(
       return escalated ? "escalated" : "skipped";
     }
 
+    const missingReason = currentState.missingNextActorReason ?? "run_ended_without_next_step";
     if (sameFingerprintAttempt >= maxAttempts) {
+      // Flow-through step 04: after the assignee's own attempts, its manager
+      // gets one repair mandate before the task goes to the board.
+      const handed = await handNextActorRepairToManager({
+        issue: current,
+        latestRun,
+        fingerprint: state.fingerprint,
+        attemptCount: sameFingerprintAttempt,
+        legacyEpisode: episode,
+        missingReason,
+      });
+      if (handed === "queued") return "queued";
       const escalated = await escalateDispositionRepair({
         issue: current,
         latestRun,
@@ -4275,11 +4489,15 @@ export function recoveryService(
         attemptCount: sameFingerprintAttempt,
         terminalReason: "unchanged_source_state_exhausted",
         legacyEpisode: episode,
+        missingReason,
       });
       return escalated ? "escalated" : "skipped";
     }
 
     const nextAttempt = sameFingerprintAttempt + 1;
+    if (nextAttempt === 1) {
+      await logNextActorMissing({ issue: current, latestRun, reason: missingReason, repairBy: "assignee", repairAgentId: current.assigneeAgentId });
+    }
     const action = await ensureDispositionRepairAction({
       issue: current,
       latestRun,
@@ -4294,6 +4512,7 @@ export function recoveryService(
       fingerprint: state.fingerprint,
       attempt: nextAttempt,
       legacyEpisode: episode,
+      missingReason,
     });
     if (!scheduled && episode) {
       // Admission can reject a stale snapshot under the issue lock. An empty
@@ -7172,6 +7391,7 @@ export function recoveryService(
     reconcileUnassignedBlockingIssues,
     reconcileActiveRecoveryActions,
     reconcileLegacyContinuation,
+    reconcileNextActorRepair,
     legacyRepairDispatchBlock,
     sweepStaleIssueLocks,
     reconcileResolvedDependencyWakeBackstop,

@@ -2777,6 +2777,8 @@ export async function buildPaperclipWakePayload(input: {
     childIssueSummaryTruncated:
       input.contextSnapshot.childIssueSummaryTruncated === true,
     blockerStall: input.contextSnapshot.blockerStall ?? null,
+    // Flow-through step 04: the manager's mandate to give a stuck task a next actor.
+    nextActorRepair: input.contextSnapshot.nextActorRepair ?? null,
     dispositionRepair:
       buildReviewPathRecoveryDisposition(input.contextSnapshot) ??
       (input.contextSnapshot.legacyDispositionEpisode ? {

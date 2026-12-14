@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { agents, agentWakeupRequests, companies, createDb, environmentLeases, heartbeatRunEvents, heartbeatRuns, issueComments, issueRecoveryActions, issueThreadInteractions, issues } from "@paperclipai/db";
+import { activityLog, agents, agentWakeupRequests, companies, createDb, environmentLeases, heartbeatRunEvents, heartbeatRuns, issueComments, issueRecoveryActions, issueThreadInteractions, issues } from "@paperclipai/db";
 import { heartbeatService } from "../services/heartbeat.js";
 import { recoveryService } from "../services/recovery/service.js";
 import { startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
@@ -350,5 +350,97 @@ describe("legacy continuation persisted authority", () => {
     expect(await f.runs()).toHaveLength(2);
     const repair = (await f.runs()).find(r => r.id !== f.runId)!;
     expect(repair.contextSnapshot).toMatchObject({ legacyDispositionEpisode: { id: f.runId, attempt: 1 } });
+  });
+  describe("next actor at run end (webscale flow-through step 04)", () => {
+    async function withManager(f: Awaited<ReturnType<typeof fixture>>) {
+      const managerId = randomUUID();
+      await db.insert(agents).values({ id: managerId, companyId: f.companyId, name: "Manager", role: "ceo", status: "idle", adapterType: "codex_local", runtimeConfig: { heartbeat: { wakeOnDemand: true } } });
+      await db.update(agents).set({ reportsTo: managerId }).where(eq(agents.id, f.agentId));
+      return managerId;
+    }
+    async function spendAssigneeAttempts(f: Awaited<ReturnType<typeof fixture>>) {
+      await f.createRecovery().reconcileLegacyContinuation(f.runId);
+      const first = (await f.runs()).find(r => r.id !== f.runId)!;
+      await f.finish(first);
+      await f.createRecovery().reconcileLegacyContinuation(first.id);
+      const second = (await f.runs()).find(r => r.status === "scheduled_retry")!;
+      return { first, second };
+    }
+    const activities = (f: Awaited<ReturnType<typeof fixture>>, action: string) =>
+      db.select().from(activityLog).where(and(eq(activityLog.companyId, f.companyId), eq(activityLog.action, action)));
+
+    it("names the concrete gap in the repair and makes the second attempt due at once", async () => {
+      const f = await fixture();
+      const before = Date.now();
+      const { first, second } = await spendAssigneeAttempts(f);
+      expect(String(first.contextSnapshot?.dispositionRepairInstruction)).toContain("Missing next actor:");
+      expect(first.contextSnapshot).toMatchObject({ nextActorMissingReason: "run_ended_without_next_step" });
+      expect(second.scheduledRetryAt!.getTime()).toBeLessThanOrEqual(before + 5_000);
+      expect(await activities(f, "issue.next_actor_missing")).toMatchObject([{ details: { reason: "run_ended_without_next_step", repairBy: "assignee" } }]);
+    });
+
+    it("asks the manager once before the board, then hands an unchanged task to the board", async () => {
+      const f = await fixture();
+      const managerId = await withManager(f);
+      const { second } = await spendAssigneeAttempts(f);
+      await f.finish(second);
+      expect(await f.createRecovery().reconcileLegacyContinuation(second.id)).toBe("queued");
+      const managerRun = (await f.runs()).find(r => r.agentId === managerId)!;
+      expect(managerRun.contextSnapshot).toMatchObject({
+        issueId: f.issueId,
+        wakeReason: "source_scoped_recovery_action",
+        nextActorRepair: { role: "manager", reason: "run_ended_without_next_step", assigneeAgentId: f.agentId },
+      });
+      expect((await f.actions()).find(a => a.status === "active")).toMatchObject({ ownerType: "agent", ownerAgentId: managerId });
+      expect((await db.select().from(issues).where(eq(issues.id, f.issueId)))[0].status).toBe("in_progress");
+      // The assignee's repair run ending again does not ask the manager twice.
+      expect(await f.createRecovery().reconcileLegacyContinuation(second.id)).not.toBe("queued");
+      expect((await f.runs()).filter(r => r.agentId === managerId)).toHaveLength(1);
+
+      await f.finish(managerRun);
+      expect(await f.createRecovery().reconcileNextActorRepair(managerRun.id)).toBe("escalated");
+      expect((await db.select().from(issues).where(eq(issues.id, f.issueId)))[0]).toMatchObject({ status: "blocked", assigneeAgentId: f.agentId });
+      const comments = await db.select().from(issueComments).where(eq(issueComments.issueId, f.issueId));
+      expect(comments.map(c => c.body).join("\n")).toContain("Missing next actor:");
+      expect(comments.map(c => c.body).join("\n")).toContain("Manager asked first: Manager");
+      // A link would mention the manager and wake it once more.
+      expect(comments.map(c => c.body).join("\n")).not.toContain("agent://");
+      expect((await activities(f, "issue.next_actor_missing")).map(a => (a.details as { repairBy: string }).repairBy).sort())
+        .toEqual(["assignee", "board", "manager"]);
+    });
+
+    it("treats a manager run that left the assignee a queued wake as repaired", async () => {
+      const f = await fixture();
+      const managerId = await withManager(f);
+      const { second } = await spendAssigneeAttempts(f);
+      await f.finish(second);
+      await f.createRecovery().reconcileLegacyContinuation(second.id);
+      const managerRun = (await f.runs()).find(r => r.agentId === managerId)!;
+      await db.insert(agentWakeupRequests).values({ companyId: f.companyId, agentId: f.agentId, source: "automation", reason: "mention", payload: { issueId: f.issueId }, status: "queued" });
+      await f.finish(managerRun);
+      expect(await f.createRecovery().reconcileNextActorRepair(managerRun.id)).toBe("covered");
+      expect((await db.select().from(issues).where(eq(issues.id, f.issueId)))[0].status).toBe("in_progress");
+      expect((await f.actions()).find(a => a.status === "active")).toBeUndefined();
+    });
+
+    it("ignores runs that carry no manager repair mandate", async () => {
+      const f = await fixture();
+      expect(await f.createRecovery().reconcileNextActorRepair(f.runId)).toBe("skipped");
+    });
+
+    it("does not count a card that waits on the assignee itself as a next actor", async () => {
+      const f = await fixture();
+      await db.insert(issueThreadInteractions).values({ companyId: f.companyId, issueId: f.issueId, kind: "request_confirmation", status: "pending", addresseeAgentId: f.agentId, payload: { version: 1, prompt: "Continue?" } });
+      expect(await f.createRecovery().reconcileLegacyContinuation(f.runId)).toBe("queued");
+      const repair = (await f.runs()).find(r => r.id !== f.runId)!;
+      expect(repair.contextSnapshot).toMatchObject({ nextActorMissingReason: "card_waits_on_assignee" });
+    });
+
+    it("keeps a card for someone else as the next actor", async () => {
+      const f = await fixture();
+      await db.insert(issueThreadInteractions).values({ companyId: f.companyId, issueId: f.issueId, kind: "request_confirmation", status: "pending", addresseeUserId: "fixture-owner", payload: { version: 1, prompt: "Continue?" } });
+      expect(await f.createRecovery().reconcileLegacyContinuation(f.runId)).toBe("skipped");
+      expect(await f.runs()).toHaveLength(1);
+    });
   });
 });

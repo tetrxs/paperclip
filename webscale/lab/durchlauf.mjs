@@ -5,7 +5,7 @@
 // When a task stays dead for --intervene-after seconds, the script nudges it like a person
 // would and counts that as an intervention from outside.
 //
-// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock]
+// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand]
 //          [--label text] [--intervene-after 90] [--timeout 900] [--max-nudges 8]
 // Writes $LAB_HOME/results/durchlauf-<label>-<time>.json and prints it.
 
@@ -25,7 +25,7 @@ const opt = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
 };
-const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock"];
+const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock", "stillstand"];
 const selected = args[0] && !args[0].startsWith("--") ? args[0].split(",") : ALL;
 const label = opt("label", "run");
 const interveneAfter = Number(opt("intervene-after", 90));
@@ -159,6 +159,18 @@ const CASES = {
     };
     const x = await createIssue("selbstblock", "Ablage aufräumen", "Sara", spec);
     return { issues: [x], nudge: (issue) => boardComment(issue.id, "Du brauchst nichts, mach weiter.") };
+  },
+  // Step 04: a run ends on an open task and nobody is set to act next. The agent says it waits,
+  // but records nothing. Its manager can unstick it with one instruction.
+  async stillstand() {
+    const finish = [{ ifCommentContains: "erledige", then: [{ status: "done", comment: "Erledigt." }] }];
+    const spec = {
+      Mia: [...work(), { comment: "Ich warte auf Rückmeldung." }, ...finish],
+      onMention: { Mia: finish },
+      onRepair: { Lena: [{ comment: "Es gibt nichts abzuwarten. Mia, erledige die Aufgabe.", mention: "Mia" }] },
+    };
+    const x = await createIssue("stillstand", "Wochenplan abschließen", "Mia", spec);
+    return { issues: [x], nudge: (issue) => boardComment(issue.id, `${mention("Mia")} es gibt nichts abzuwarten, erledige die Aufgabe.`) };
   },
 };
 
