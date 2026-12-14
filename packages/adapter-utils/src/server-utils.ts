@@ -719,6 +719,11 @@ type PaperclipWakeBackgroundJob = {
   exitCode: number | null;
   outputTail: string;
 };
+/** Flow-through step 09: a connection that fails right now. */
+type PaperclipWakeOutage = {
+  connectionName: string;
+  summary: string;
+};
 /** Flow-through step 04: the manager's mandate to give a stuck task a next actor. */
 type PaperclipWakeNextActorRepair = {
   role: string;
@@ -860,6 +865,7 @@ type PaperclipWakePayload = {
   blockerStall: PaperclipWakeBlockerStall | null;
   nextActorRepair: PaperclipWakeNextActorRepair | null;
   backgroundJob: PaperclipWakeBackgroundJob | null;
+  outages: PaperclipWakeOutage[];
   commentIds: string[];
   latestCommentId: string | null;
   comments: PaperclipWakeComment[];
@@ -1384,6 +1390,16 @@ function normalizePaperclipWakeBackgroundJob(value: unknown): PaperclipWakeBackg
     exitCode: typeof job.exitCode === "number" && Number.isFinite(job.exitCode) ? job.exitCode : null,
     outputTail: asString(job.outputTail, ""),
   };
+}
+
+function normalizePaperclipWakeOutages(value: unknown): PaperclipWakeOutage[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 5).flatMap((entry) => {
+    const outage = parseObject(entry);
+    const connectionName = asString(outage.connectionName, "").trim();
+    const summary = asString(outage.summary, "").trim();
+    return connectionName && summary ? [{ connectionName, summary }] : [];
+  });
 }
 
 function normalizePaperclipWakeNextActorRepair(value: unknown): PaperclipWakeNextActorRepair | null {
@@ -2000,6 +2016,7 @@ export function normalizePaperclipWakePayload(
     blockerStall: normalizePaperclipWakeBlockerStall(payload.blockerStall),
     nextActorRepair: normalizePaperclipWakeNextActorRepair(payload.nextActorRepair),
     backgroundJob: normalizePaperclipWakeBackgroundJob(payload.backgroundJob),
+    outages: normalizePaperclipWakeOutages(payload.outages),
     commentIds,
     latestCommentId: asString(payload.latestCommentId, "").trim() || null,
     comments,
@@ -3249,6 +3266,18 @@ function renderPaperclipWakePromptBody(
       `- status: ${job.status}`,
       `- exit code: ${job.exitCode ?? "none"}`,
       ...(job.outputTail ? ["- end of output:", "```", job.outputTail, "```"] : ["- no output"]),
+    );
+  }
+
+  if (normalized.outages.length > 0) {
+    lines.push(
+      "",
+      "## Outages",
+      "",
+      "These connections fail right now. Paperclip has told the responsible person; they fix it.",
+      ...normalized.outages.map((outage) => `- ${outage.summary}`),
+      "",
+      "Do not call them and do not block or wait on them: do the rest of the task without them and say in your result what was left out because of the outage.",
     );
   }
 

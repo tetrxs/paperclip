@@ -3282,6 +3282,19 @@ describe("renderPaperclipWakePrompt", () => {
     expect(prompt).toContain("Tests: 1 failed");
   });
 
+  it("names failing connections and tells the agent to continue without them", () => {
+    const payload = {
+      reason: "issue_assigned",
+      issue: { id: "issue-1", identifier: "CHA-11", title: "Post the weekly review", status: "todo", priority: "medium" },
+      outages: [{ connectionName: "Team-Chat", summary: "Team-Chat fails since 2026-12-14 15:20 UTC: Remote MCP server returned an HTTP error." }],
+    };
+    const prompt = renderPaperclipWakePrompt(payload);
+    expect(prompt).toContain("## Outages");
+    expect(prompt).toContain("- Team-Chat fails since 2026-12-14 15:20 UTC");
+    expect(prompt).toContain("do not block or wait on them");
+    expect(renderPaperclipWakePrompt({ ...payload, outages: [] })).not.toContain("## Outages");
+  });
+
   it("includes continuation and child issue summaries in structured wake context", () => {
     const payload = {
       reason: "issue_children_completed",

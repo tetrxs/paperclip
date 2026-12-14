@@ -125,6 +125,8 @@ import {
 } from "@paperclipai/shared";
 import { evaluateCodexCredentialReadiness } from "@paperclipai/adapter-codex-local/server";
 import type { TrustPresetResolution } from "../trust-preset-resolver.js";
+import { connectionOutagesFor } from "../connection-outages.js";
+import { outageSummary } from "../../modules/connection-outages/index.js";
 
 const EXTERNAL_ATTACHMENT_OMISSIONS_KEY = "externalAttachmentOmissions";
 
@@ -2697,6 +2699,8 @@ export async function buildPaperclipWakePayload(input: {
           notice: externalAttachmentOmissionNotice(omission),
         }))
     : [];
+  const outages = (await connectionOutagesFor(input.db).listOpen(input.companyId).catch(() => []))
+    .slice(0, 5).map((outage) => ({ connectionName: outage.connectionName, summary: outageSummary(outage) }));
   const payload = {
     reason: readNonEmptyString(input.contextSnapshot.wakeReason),
     executionContinuation: input.contextSnapshot.executionContinuation ?? null,
@@ -2780,6 +2784,8 @@ export async function buildPaperclipWakePayload(input: {
     // Flow-through step 04: the manager's mandate to give a stuck task a next actor.
     nextActorRepair: input.contextSnapshot.nextActorRepair ?? null,
     backgroundJob: input.contextSnapshot.backgroundJob ?? null,
+    // Flow-through step 09: connections that fail right now, so the agent works without them.
+    outages,
     dispositionRepair:
       buildReviewPathRecoveryDisposition(input.contextSnapshot) ??
       (input.contextSnapshot.legacyDispositionEpisode ? {
