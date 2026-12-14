@@ -804,6 +804,35 @@ describeEmbeddedPostgres("companySkillService.list", () => {
     expect(events.find(event => event.event === "paperclip.test_db_response_capture.summary.v1")?.completedQueries).toBe(0);
   });
 
+  it("brings an installed bundled skill up to the shipped files once per process", async () => {
+    const companyId = randomUUID();
+    await db.insert(companies).values({ id: companyId, name: "Shipped skill updates", issuePrefix: "SSU" });
+    const paperclip = (await svc.list(companyId)).find(skill => skill.key === "paperclipai/paperclip/paperclip")!;
+    const older = await svc.createVersion(companyId, paperclip.id, { label: "Older shipped skill" }, null, {
+      fileInventory: [{ path: "SKILL.md", kind: "skill", content: "---\nname: paperclip\ndescription: Older\n---\nOlder text.\n" }],
+    });
+    expect((await svc.getById(companyId, paperclip.id))!.currentVersionId).toBe(older.id);
+    const shipped = await fs.readFile(path.resolve(import.meta.dirname, "../../../skills/paperclip/SKILL.md"), "utf8");
+    // A second connection stands in for a restarted server that ships newer skill files.
+    const restartedDb = createDb(tempDb!.connectionString);
+    try {
+      const restarted = companySkillService(restartedDb);
+      await restarted.list(companyId);
+      const current = (await restarted.getById(companyId, paperclip.id))!;
+      expect(current.currentVersionId).not.toBe(older.id);
+      const version = (await restarted.getVersion(companyId, paperclip.id, current.currentVersionId!))!;
+      expect(version.fileInventory.find(file => file.path === "SKILL.md")?.content).toBe(shipped);
+      const versionCount = async () => (await db.select({ id: companySkillVersions.id }).from(companySkillVersions)
+        .where(eq(companySkillVersions.companySkillId, paperclip.id))).length;
+      const count = await versionCount();
+      await restarted.list(companyId);
+      // A further restart with unchanged files reuses the current version.
+      const againDb = createDb(tempDb!.connectionString);
+      try { await companySkillService(againDb).list(companyId); } finally { await againDb.$client.end({ timeout: 1 }); }
+      expect(await versionCount()).toBe(count);
+    } finally { await restartedDb.$client.end({ timeout: 1 }); }
+  });
+
   it("restores a deleted release after warm validation", async () => {
     const companyId = randomUUID();
     await db.insert(companies).values({ id: companyId, name: "Release deletion checks", issuePrefix: "RDC" });

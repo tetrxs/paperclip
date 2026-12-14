@@ -465,6 +465,13 @@ type RuntimeSkillSourceResolution =
   | { status: "missing"; source: string; detail: string };
 
 const skillInventoryRefreshPromises = new WeakMap<Db, Map<string, Promise<void>>>();
+// Companies whose inventory this process has refreshed. Bundled skills ship with
+// the server, so each process brings them up to date once per company.
+const skillInventoryRefreshedCompanies = new WeakMap<Db, Set<string>>();
+
+function skillInventoryRefreshed(db: Db, companyId: string) {
+  return skillInventoryRefreshedCompanies.get(db)?.has(companyId) ?? false;
+}
 
 function selectCompanySkillColumns() {
   return {
@@ -3327,6 +3334,12 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
     refreshes.set(companyId, refreshPromise);
     try {
       await refreshPromise;
+      let refreshed = skillInventoryRefreshedCompanies.get(db);
+      if (!refreshed) {
+        refreshed = new Set();
+        skillInventoryRefreshedCompanies.set(db, refreshed);
+      }
+      refreshed.add(companyId);
     } finally {
       if (refreshes.get(companyId) === refreshPromise) {
         refreshes.delete(companyId);
@@ -6193,7 +6206,8 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
       installed = await db.select(columns).from(companySkills).where(and(eq(companySkills.companyId, companyId),
         inArray(companySkills.key, [...requested]), await visibility().condition(companyId)));
     }
-    const preparedSelection = requested && installed.length === requested.size;
+    const preparedSelection = requested && installed.length === requested.size
+      && !(installed.some(skill => skill.sourceKind === "paperclip_bundled") && !skillInventoryRefreshed(db, companyId));
     if (!preparedSelection) {
       await measureRunPhase("skills.inventory", () => ensureSkillInventoryCurrent(companyId));
     }
@@ -6470,7 +6484,9 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
       const incomingOwner = asString(incomingMeta.owner);
       const incomingRepo = asString(incomingMeta.repo);
       const incomingKind = asString(incomingMeta.sourceKind);
-      if (existing?.currentVersionId && incomingKind === "paperclip_bundled") {
+      // An installed bundled skill takes the shipped files once per process; the
+      // publication below reuses the current version when nothing changed.
+      if (existing?.currentVersionId && incomingKind === "paperclip_bundled" && skillInventoryRefreshed(db, companyId)) {
         out.push(existing);
         continue;
       }
