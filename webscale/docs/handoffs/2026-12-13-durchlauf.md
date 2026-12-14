@@ -39,7 +39,7 @@ Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-1
 - Schritt 06: `enqueueWakeup` gibt beim Weckruf des Vorgesetzten direkt nach dem Lauf des Bearbeiters keinen Lauf zurück, obwohl der Lauf kommt. `handNextActorRepairToManager` meldet dann `unavailable`; in 04 kann das eine überflüssige Board-Eskalation auslösen. Kandidat für Schritt 09 (siehe auch der erste Punkt oben).
 - Labor: der Fake-Discord läuft als Hintergrundjob (`labrun webscale/lab/fake-discord.mjs`, mit `--status 403` für Zustellfehler). Die Datei `discord-dms.jsonl` nur als `lab` leeren (`runuser -u lab -- truncate -s0 ...`), sonst gehört sie root und der Fake stürzt ab.
 
-- Schritt 11: Paperclip legte installierte mitgelieferte Skills seit #18334 für immer auf ihre erste Version fest; Server-Updates kamen bei bestehenden Firmen nie an. Behoben (Plan 11, Nachtrag Punkt 5). Auf dem echten Server übernimmt die Firma den neuen Paperclip-Skill beim ersten Lauf nach dem Update von selbst, ohne Handgriff.
+- Schritt 11: Paperclip legte installierte mitgelieferte Skills seit paperclipai/paperclip#18334 für immer auf ihre erste Version fest; Server-Updates kamen bei bestehenden Firmen nie an. Behoben (Plan 11, Nachtrag Punkt 5). Auf dem echten Server übernimmt die Firma den neuen Paperclip-Skill beim ersten Lauf nach dem Update von selbst, ohne Handgriff.
 - Typprüfung: `npx tsc --noEmit -p .` im Server sprengt den Speicher dieser Sitzung, seit das Paket `@paperclipai/paperclip-runner` gebaut ist (ohne Build: hunderte Folgefehler TS2307). `npx tsc --noEmit -p tsconfig.build.json` prüft den Quelltext ohne Tests und reicht. `paperclip-skill-utils.test.ts` nur vom Wurzelverzeichnis aus starten.
 
 ## Offen
