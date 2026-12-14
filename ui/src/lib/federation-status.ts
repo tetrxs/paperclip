@@ -1,0 +1,43 @@
+import type { FederationLink } from "../api/federation";
+
+/** Contact may fail for a moment (a restart, a held fetch); only then is it worth saying. */
+const QUIET_BEFORE_WARNING_MS = 2 * 60_000;
+const RELAY_ADDRESS = /^(.+)\/relay\/v1\/to\/[A-Za-z0-9_-]{16,64}$/;
+
+export type FederationLinkStatus = { tone: "ok" | "problem" | "paused" | "waiting"; text: string };
+
+type LinkState = Pick<FederationLink, "status" | "reachability" | "selfUrl" | "peerUrl" | "lastContactAt" | "lastError">;
+
+function relayHost(url: string | null) {
+  const match = url ? RELAY_ADDRESS.exec(url) : null;
+  if (!match) return null;
+  try {
+    return new URL(match[1]!).host;
+  } catch {
+    return match[1]!;
+  }
+}
+
+function minutesSince(iso: string, now: Date) {
+  return Math.max(1, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
+}
+
+/** One sentence on how a link carries messages, and what is wrong if it does not. */
+export function federationLinkStatus(link: LinkState, now: Date = new Date()): FederationLinkStatus {
+  if (link.status === "invited") return { tone: "waiting", text: "Waiting for the other side to join with the code." };
+  if (link.status === "removed") return { tone: "paused", text: "Removed: no messages travel." };
+  if (link.status === "paused") return { tone: "paused", text: "Paused by you: messages wait until you resume." };
+
+  const lastContact = link.lastContactAt ? new Date(link.lastContactAt).getTime() : null;
+  if (link.lastError && (lastContact === null || now.getTime() - lastContact > QUIET_BEFORE_WARNING_MS)) {
+    const reason = link.lastError.replace(/^fetch: /, "");
+    const since = link.lastContactAt ? `No contact for ${minutesSince(link.lastContactAt, now)} min` : "No contact yet";
+    return { tone: "problem", text: `${since}: ${reason}. Messages wait and go out as soon as contact is back.` };
+  }
+
+  const relay = relayHost(link.selfUrl) ?? relayHost(link.peerUrl);
+  if (relay) return { tone: "ok", text: `Connected through the relay at ${relay}.` };
+  if (link.reachability === "peer_pulls") return { tone: "ok", text: "Connected: they can't be reached from here and fetch their messages from this Paperclip." };
+  if (link.reachability === "self_pulls") return { tone: "ok", text: "Connected: this Paperclip can't be reached and fetches its messages from them." };
+  return { tone: "ok", text: "Connected directly." };
+}

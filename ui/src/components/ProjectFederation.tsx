@@ -7,6 +7,7 @@ import { useToastActions } from "../context/ToastContext";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { queryKeys } from "../lib/queryKeys";
 import { timeAgo } from "../lib/timeAgo";
+import { federationLinkStatus } from "../lib/federation-status";
 import type { AgentAppearance } from "@paperclipai/shared";
 import { AgentAvatar } from "./AgentAvatar";
 import { agentAccentColor } from "../lib/agent-accent";
@@ -73,7 +74,8 @@ function EditableText({ value, onSave, label, className, maxLength = 80 }: { val
 
 function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: string; projectId: string; defaultUrl: string; onDone: () => void }) {
   const [mode, setMode] = useState<"invite" | "join" | null>(null);
-  const [selfUrl, setSelfUrl] = useState(defaultUrl);
+  // Empty means: Paperclip uses the address it knows and the relay it has set up.
+  const [selfUrl, setSelfUrl] = useState("");
   const [code, setCode] = useState("");
   const [invite, setInvite] = useState<{ code: string; expiresAt: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -82,58 +84,59 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
   const { pushToast } = useToastActions();
 
   const create = useMutation({
-    mutationFn: () => federationApi.createInvite(companyId, projectId, unreachable ? { relayUrl } : { selfUrl }),
+    mutationFn: () => federationApi.createInvite(companyId, projectId,
+      unreachable && relayUrl.trim() ? { relayUrl: relayUrl.trim() } : selfUrl.trim() ? { selfUrl: selfUrl.trim() } : {}),
     onSuccess: (result) => { setInvite(result); onDone(); },
     onError: (error) => pushToast({ title: "Invite not created", body: errorText(error), tone: "error" }),
   });
   const redeem = useMutation({
-    mutationFn: () => federationApi.redeem(companyId, projectId, code.trim(), unreachable ? "" : selfUrl),
+    mutationFn: () => federationApi.redeem(companyId, projectId, code.trim(), unreachable ? "" : selfUrl.trim() || undefined),
     onSuccess: (link) => {
       setCode("");
       setMode(null);
       onDone();
-      pushToast({ title: `Linked with ${link.name}`, body: "Choose who joins your team below.", tone: "success" });
+      pushToast({ title: `Linked with ${link.name}`, body: `${federationLinkStatus(link).text} Choose who joins your team below.`, tone: "success" });
     },
     onError: (error) => pushToast({ title: "Could not link", body: errorText(error), tone: "error" }),
   });
+  const open = (next: "invite" | "join") => {
+    setMode(next);
+    setInvite(null);
+    setUnreachable(false);
+  };
 
   const addressField = (
     <label className="grid gap-1">
       <span className="text-xs text-muted-foreground">This Paperclip's address, as the other side reaches it</span>
-      <Input value={selfUrl} onChange={(event) => setSelfUrl(event.target.value)} placeholder="https://paperclip.example.ts.net" className="max-w-md" />
-      <span className="text-xs text-muted-foreground">HTTPS, a Tailscale name or this machine. Messages are signed per link.</span>
+      <Input value={selfUrl} onChange={(event) => setSelfUrl(event.target.value)} placeholder={defaultUrl || "https://paperclip.example.ts.net"} className="max-w-md" />
+      <span className="text-xs text-muted-foreground">Leave empty to use {defaultUrl ? <span className="font-mono">{defaultUrl}</span> : "the address Paperclip knows"}. HTTPS, a Tailscale name or this machine.</span>
+    </label>
+  );
+  const unreachableBox = (hint: string) => (
+    <label className="flex max-w-xl items-start gap-2">
+      <Checkbox checked={unreachable} onCheckedChange={(checked) => { setUnreachable(checked === true); setInvite(null); }} className="mt-0.5" />
+      <span className="grid gap-0.5">
+        <span className="text-sm">This Paperclip can't be reached from outside</span>
+        <span className="text-xs text-muted-foreground">{hint}</span>
+      </span>
     </label>
   );
 
   return (
     <div className="grid gap-3 rounded-lg border border-border p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant={mode === "invite" ? "default" : "outline"} onClick={() => { setMode("invite"); setInvite(null); setUnreachable(false); }}>
+        <Button size="sm" variant={mode === "invite" ? "default" : "outline"} onClick={() => open("invite")}>
           <Link2 /> Invite another Paperclip
         </Button>
-        <Button size="sm" variant={mode === "join" ? "default" : "outline"} onClick={() => { setMode("join"); setUnreachable(false); }}>
+        <Button size="sm" variant={mode === "join" ? "default" : "outline"} onClick={() => open("join")}>
           <Paperclip /> Join with a code
         </Button>
       </div>
       {mode === "invite" && (
         <div className="grid gap-3">
-          <label className="flex max-w-xl items-start gap-2">
-            <Checkbox checked={unreachable} onCheckedChange={(checked) => { setUnreachable(checked === true); setInvite(null); }} className="mt-0.5" />
-            <span className="grid gap-0.5">
-              <span className="text-sm">This Paperclip can't be reached from outside</span>
-              <span className="text-xs text-muted-foreground">Then it keeps a connection open to a relay that both sides reach, and gets the other side's messages through it. The other side can be closed off too.</span>
-            </span>
-          </label>
-          {unreachable ? (
-            <label className="grid gap-1">
-              <span className="text-xs text-muted-foreground">Relay address</span>
-              <Input value={relayUrl} onChange={(event) => setRelayUrl(event.target.value)} placeholder="https://relay.example.com" className="max-w-md" />
-              <span className="text-xs text-muted-foreground">Any Paperclip that can be reached with the relay switched on, or the relay script on any server. It passes messages through and stores nothing; messages stay signed per link.</span>
-            </label>
-          ) : addressField}
           {invite ? (
             <div className="grid gap-2">
-              <span className="text-xs text-muted-foreground">Send this code to the other side. It works once, until {new Date(invite.expiresAt).toLocaleString()}.</span>
+              <span className="text-xs text-muted-foreground">Send this code to the other side. It works once, until {new Date(invite.expiresAt).toLocaleString()}. Paperclip finds the way between the two by itself.</span>
               <div className="flex items-start gap-2">
                 <code className="block max-w-xl flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{invite.code}</code>
                 <Button size="sm" variant="outline" onClick={() => { void copyTextToClipboard(invite.code).then(() => setCopied(true), () => setCopied(false)); }}>
@@ -143,9 +146,22 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
             </div>
           ) : (
             <div>
-              <Button size="sm" disabled={!(unreachable ? relayUrl : selfUrl).trim() || create.isPending} onClick={() => create.mutate()}>Create invite code</Button>
+              <Button size="sm" disabled={(unreachable && !relayUrl.trim()) || create.isPending} onClick={() => create.mutate()}>Create invite code</Button>
             </div>
           )}
+          <details className="grid gap-3 text-sm">
+            <summary className="cursor-pointer text-xs text-muted-foreground">Advanced: address and relay</summary>
+            <div className="mt-2 grid gap-3">
+              {unreachableBox("Then it keeps a connection open to a relay that both sides reach and gets the other side's messages through it. The other side can be closed off too.")}
+              {unreachable ? (
+                <label className="grid gap-1">
+                  <span className="text-xs text-muted-foreground">Relay address</span>
+                  <Input value={relayUrl} onChange={(event) => setRelayUrl(event.target.value)} placeholder="https://relay.example.com" className="max-w-md" />
+                  <span className="text-xs text-muted-foreground">Any Paperclip that can be reached with the relay switched on, or the relay script on any server. It passes messages through and stores nothing; messages stay signed per link.</span>
+                </label>
+              ) : addressField}
+            </div>
+          </details>
         </div>
       )}
       {mode === "join" && (
@@ -154,17 +170,16 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
             <span className="text-xs text-muted-foreground">Invite code from the other Paperclip</span>
             <Textarea value={code} onChange={(event) => setCode(event.target.value)} placeholder="pcv1.…" className="max-w-xl font-mono text-xs" rows={3} />
           </label>
-          <label className="flex max-w-xl items-start gap-2">
-            <Checkbox checked={unreachable} onCheckedChange={(checked) => setUnreachable(checked === true)} className="mt-0.5" />
-            <span className="grid gap-0.5">
-              <span className="text-sm">This Paperclip can't be reached from outside</span>
-              <span className="text-xs text-muted-foreground">Behind a firewall or without a public address. It then fetches its messages from the other side, which keeps the request open, so messages still arrive within seconds.</span>
-            </span>
-          </label>
-          {!unreachable && addressField}
           <div>
-            <Button size="sm" disabled={!code.trim() || (!unreachable && !selfUrl.trim()) || redeem.isPending} onClick={() => redeem.mutate()}>Link this project</Button>
+            <Button size="sm" disabled={!code.trim() || redeem.isPending} onClick={() => redeem.mutate()}>{redeem.isPending ? "Finding the way…" : "Link this project"}</Button>
           </div>
+          <details className="grid gap-3 text-sm">
+            <summary className="cursor-pointer text-xs text-muted-foreground">Advanced: address</summary>
+            <div className="mt-2 grid gap-3">
+              {unreachableBox("It then fetches its messages from the other side, which keeps the request open, so messages still arrive within seconds. Paperclip notices this by itself; tick it only to skip the check.")}
+              {!unreachable && addressField}
+            </div>
+          </details>
         </div>
       )}
     </div>
@@ -174,20 +189,16 @@ function InvitePanel({ companyId, projectId, defaultUrl, onDone }: { companyId: 
 /** How messages travel on this link, and the switch for a side that can't (or can again) be reached. */
 function DeliveryLine({ link, disabled, onChange }: { link: FederationLinkOverview["link"]; disabled: boolean; onChange: (reachability: "push" | "self_pulls") => void }) {
   const action = "underline underline-offset-2 hover:text-foreground disabled:opacity-50";
-  if (link.reachability === "peer_pulls") {
-    return <span className="text-xs text-muted-foreground">Their Paperclip can't be reached from here, so it fetches its messages from this one.</span>;
-  }
-  if (link.reachability === "self_pulls") {
-    return (
-      <span className="text-xs text-muted-foreground">
-        This Paperclip can't be reached from outside, so it fetches its messages from them.
-        {link.selfUrl ? <> <button type="button" className={action} disabled={disabled} onClick={() => onChange("push")}>It's reachable again at {link.selfUrl}</button></> : null}
-      </span>
-    );
-  }
+  const state = federationLinkStatus(link);
   return (
-    <span className="text-xs text-muted-foreground">
-      Both sides send directly. <button type="button" className={action} disabled={disabled} onClick={() => onChange("self_pulls")}>This Paperclip can't be reached? Fetch messages instead</button>
+    <span className={`text-xs ${state.tone === "problem" ? "text-destructive" : "text-muted-foreground"}`} data-testid="federation-link-state">
+      {state.text}
+      {link.reachability === "self_pulls" && link.selfUrl && !link.selfUrl.includes("/relay/v1/to/") ? (
+        <> <button type="button" className={action} disabled={disabled} onClick={() => onChange("push")}>It's reachable again at {link.selfUrl}</button></>
+      ) : null}
+      {link.reachability === "push" ? (
+        <> <button type="button" className={action} disabled={disabled} onClick={() => onChange("self_pulls")}>This Paperclip can't be reached? Fetch messages instead</button></>
+      ) : null}
     </span>
   );
 }
@@ -253,7 +264,6 @@ function LinkCard({ entry, companyId, localAgents, refresh }: {
             </span>
           ) : null}
           {live && <DeliveryLine link={link} disabled={run.isPending} onChange={(reachability) => update({ reachability })} />}
-          {link.lastError && live ? <span className="text-xs text-destructive">Last contact failed: {link.lastError.replace(/^fetch: /, "")}</span> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {live && (

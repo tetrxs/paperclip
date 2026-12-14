@@ -87,9 +87,10 @@ export const federationApi = {
   overview: (companyId: string, projectId?: string) =>
     api.get<FederationOverview>(`/companies/${companyId}/federation${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`),
   /** `relayUrl` instead of an address: this Paperclip can't be reached and gets its requests through that relay. */
-  createInvite: (companyId: string, projectId: string, address: { selfUrl: string } | { relayUrl: string }) =>
+  createInvite: (companyId: string, projectId: string, address: { selfUrl?: string; relayUrl?: string }) =>
     api.post<{ code: string; expiresAt: string; linkId: string }>(`/companies/${companyId}/projects/${projectId}/federation/invites`, address),
-  redeem: (companyId: string, projectId: string, code: string, selfUrl: string) =>
+  /** `selfUrl` empty: can't be reached; not given: Paperclip uses the address it knows and checks it. */
+  redeem: (companyId: string, projectId: string, code: string, selfUrl?: string) =>
     api.post<FederationLink>(`/companies/${companyId}/projects/${projectId}/federation/redeem`, { code, selfUrl }),
   updateLink: (companyId: string, linkId: string, patch: { name?: string; shortCode?: string; status?: "active" | "paused"; sharedAgentIds?: string[]; reachability?: "push" | "self_pulls"; selfUrl?: string }) =>
     api.patch<FederationLink>(`/companies/${companyId}/federation/links/${linkId}`, patch),

@@ -3,11 +3,12 @@ import { z } from "zod";
 import { FederationError, type FederationUseCases, type PairRequest } from "../modules/federation/index.js";
 import { assertBoard, assertBoardOrAgent, assertCompanyAccess } from "./authz.js";
 
-// relayUrl instead of selfUrl: this Paperclip cannot be reached and gets its requests through a relay.
-const inviteSchema = z.object({ selfUrl: z.string().trim().max(300).default(""), relayUrl: z.string().trim().max(300).optional() })
-  .refine((body) => body.selfUrl || body.relayUrl, { message: "Give this Paperclip's address or a relay" });
+// Both optional: Paperclip uses the address it knows and the relay it has set up.
+// relayUrl alone: this Paperclip cannot be reached and comes in only through that relay.
+const inviteSchema = z.object({ selfUrl: z.string().trim().max(300).optional(), relayUrl: z.string().trim().max(300).optional() });
 // selfUrl empty: this Paperclip cannot be reached from outside and fetches its messages.
-const redeemSchema = z.object({ code: z.string().trim().min(1).max(4000), selfUrl: z.string().trim().max(300) });
+// Not given: the address Paperclip knows; the other side checks it.
+const redeemSchema = z.object({ code: z.string().trim().min(1).max(4000), selfUrl: z.string().trim().max(300).optional() });
 const updateSchema = z.object({
   name: z.string().max(80).optional(),
   shortCode: z.string().max(6).optional(),
