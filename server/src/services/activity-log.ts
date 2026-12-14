@@ -30,6 +30,10 @@ const ACTIVITY_ACTION_TO_PLUGIN_EVENT: Readonly<Record<string, PluginEventType>>
   issue_thread_interaction_created: "issue.interaction.created",
   // Recovery sets the task to blocked and hands it to the board: a status change like any other.
   issue_disposition_repair_escalated: "issue.updated",
+  // Pausing, resuming or terminating an agent changes whether its tasks have a reachable owner.
+  agent_paused: "agent.status_changed",
+  agent_resumed: "agent.status_changed",
+  agent_terminated: "agent.status_changed",
   approval_approved: "approval.decided",
   approval_rejected: "approval.decided",
   approval_revision_requested: "approval.decided",

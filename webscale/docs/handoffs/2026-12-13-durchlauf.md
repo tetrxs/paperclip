@@ -12,8 +12,9 @@ Auftrag: jede offene Aufgabe hat genau einen nächsten Handelnden, den Paperclip
 | 02 blocked nur mit anderem Zuständigen | `feat/blocked-needs-other-owner` (auf 01 gestapelt) | tetrxs/paperclip#3 (Entwurf) | Totzeit 4,5 min, 3 Eingriffe, 0 Selbstblockaden |
 | 03 Fragekarte nur mit Adressat | `feat/card-addressee` (auf 02 gestapelt) | tetrxs/paperclip#4 (Entwurf) | Totzeit 3,0 min, 2 Eingriffe |
 | 04 Zuständigkeit am Laufende | `feat/next-actor-at-run-end` (auf 03 gestapelt) | tetrxs/paperclip#5 (Entwurf) | Fall `stillstand` von 91 s Totzeit und 1 Eingriff auf 0 und 0, erledigt nach 9 s statt 162 bis 184 s |
+| 05 Ketten sofort prüfen | `feat/chains-checked-at-once` (auf 04 gestapelt) | tetrxs/paperclip#6 (Entwurf) | Fall `pause` von 90 s Totzeit und 1 Eingriff auf 1 bis 3 s und 0, erledigt nach 7 bis 8 s statt 96 s; Summe aller 9 Fälle 3,1 min, 2 Eingriffe |
 
-Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`.
+Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`, `2026-12-13-durchlauf-05.md`.
 
 ## Wichtig für die nächste Sitzung
 
@@ -28,7 +29,10 @@ Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-1
 - Paperclip erlaubt Agenten heute nur sich selbst als Zuständigen beim Blockieren. Genau das erzeugt die Selbstblockaden; Schritt 02 dreht die Regel um.
 - Schritt 04: Läufe des Fake-Agenten sind `legacy`. Deren Reparatur am Laufende hat 2 Versuche (`LEGACY_DISPOSITION_REPAIR_MAX_ATTEMPTS`), der Pfad mit 5 Versuchen und Abständen bis 8 Minuten wird nur vom Kehrlauf erreicht. Läufe mit `runtimeMode = native` nutzen `handleRunLivenessContinuation` und sind von Schritt 04 nur in der Managerprüfung berührt. Ein nicht weckbarer Bearbeiter bleibt im legacy Pfad still (`agent_not_invokable`); Kandidat für Schritt 05 oder 09.
 - Der Weckgrund `source_scoped_recovery_action` hatte bis Schritt 04 keinen Absender im Code, nur die Freigabe in der Laufzuteilung. Schritt 04 nutzt ihn für den Vorgesetzten.
+- Schritt 04 hatte 5 Tests in `heartbeat-process-recovery-part-2` gebrochen (alter Reparaturtext, direkte Board-Eskalation ohne Vorgesetzten). Erst der breite Testlauf in Schritt 05 zeigte das. Die Tests sind auf dem Zweig von Schritt 04 angepasst und gepusht (tetrxs/paperclip#5), der Zweig von 05 hat sie per Merge. Lehre: vor jedem Pull Request alle Testdateien laufen lassen, die die geänderten Begriffe enthalten, nicht nur die naheliegenden.
+- Schritt 05: Paperclip erkennt einen pausierten Besitzer schon sofort (`stranded_assigned_issue`), gab die Aufgabe aber direkt ans Board. Das Modul `server/src/modules/flow-check/` hängt am Ereignis dieser Blockade und an `agent.status_changed` (die Aktivitäten `agent.paused`, `agent.resumed`, `agent.terminated` sind jetzt darauf abgebildet) und gibt die Aufgabe am Endglied dem Vorgesetzten, wenn jemand darauf wartet.
+- Paperclip selbst: ein Lauf, der beim Pausieren mitten im Start abgebrochen wird (keine Prozessnummer, keine Abbruchquittung), hält den Agenten für immer in `pausing` (`legacy_stop_unproven`); `resume` wirkt dann nicht. Im Labor einmal passiert, dort per Datenbank quittiert. Kandidat für Schritt 09.
 
 ## Offen
 
-- Schritte 05, 06, 11, 07, 08, 09, 10 und die Endmessung 12. Verbleibende Totzeit im Labor: `mensch` (Schritt 06, DM an den Menschen) und `backlog` (Schritt 10). Der Fall `langjob` fehlt im Szenario bis Schritt 08.
+- Schritte 06, 11, 07, 08, 09, 10 und die Endmessung 12. Verbleibende Totzeit im Labor: `mensch` (Schritt 06, DM an den Menschen) und `backlog` (Schritt 10). Der Fall `langjob` fehlt im Szenario bis Schritt 08.

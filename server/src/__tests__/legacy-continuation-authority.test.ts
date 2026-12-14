@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { activityLog, agents, agentWakeupRequests, companies, createDb, environmentLeases, heartbeatRunEvents, heartbeatRuns, issueComments, issueRecoveryActions, issueThreadInteractions, issues } from "@paperclipai/db";
+import { activityLog, agents, agentWakeupRequests, companies, createDb, environmentLeases, heartbeatRunEvents, heartbeatRuns, issueComments, issueRecoveryActions, issueRelations, issueThreadInteractions, issues } from "@paperclipai/db";
 import { heartbeatService } from "../services/heartbeat.js";
 import { recoveryService } from "../services/recovery/service.js";
 import { startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
@@ -351,6 +351,65 @@ describe("legacy continuation persisted authority", () => {
     const repair = (await f.runs()).find(r => r.id !== f.runId)!;
     expect(repair.contextSnapshot).toMatchObject({ legacyDispositionEpisode: { id: f.runId, attempt: 1 } });
   });
+  describe("chain end link repair (webscale flow-through step 05)", () => {
+    async function pausedEndLink(options: { manager?: boolean; dependent?: boolean } = {}) {
+      const f = await fixture();
+      // Recovery has already handed the paused owner's task to the board.
+      await db.update(agents).set({ status: "paused" }).where(eq(agents.id, f.agentId));
+      await db.update(issues).set({ status: "blocked" }).where(eq(issues.id, f.issueId));
+      await db.insert(issueRecoveryActions).values({ companyId: f.companyId, sourceIssueId: f.issueId, kind: "stranded_assigned_issue",
+        cause: "stranded_assigned_issue", ownerType: "board", fingerprint: `stranded:${f.issueId}`, status: "active", nextAction: "Board decides" });
+      let managerId: string | null = null;
+      if (options.manager !== false) {
+        managerId = randomUUID();
+        await db.insert(agents).values({ id: managerId, companyId: f.companyId, name: "Manager", role: "ceo", status: "idle", adapterType: "codex_local", runtimeConfig: { heartbeat: { wakeOnDemand: true } } });
+        await db.update(agents).set({ reportsTo: managerId }).where(eq(agents.id, f.agentId));
+      }
+      const dependentId = randomUUID();
+      if (options.dependent !== false) {
+        await db.insert(issues).values({ id: dependentId, companyId: f.companyId, title: "Write report", status: "blocked", responsibleUserId: "fixture-owner" });
+        await db.insert(issueRelations).values({ companyId: f.companyId, issueId: f.issueId, relatedIssueId: dependentId, type: "blocks" });
+      }
+      return { ...f, managerId, dependentId };
+    }
+
+    it("hands a waited-on task with a paused owner to the owner's manager instead of the board", async () => {
+      const f = await pausedEndLink();
+      const recovery = f.createRecovery();
+      expect(await recovery.repairChainEndLink({ companyId: f.companyId, issueId: f.issueId })).toBe("handed_to_manager");
+      const managerRun = (await f.runs()).find(r => r.agentId === f.managerId)!;
+      expect(managerRun.contextSnapshot).toMatchObject({
+        issueId: f.issueId,
+        wakeReason: "source_scoped_recovery_action",
+        nextActorRepair: { role: "manager", reason: "owner_unreachable", assigneeAgentId: f.agentId },
+      });
+      const active = (await f.actions()).filter(a => a.status === "active");
+      expect(active).toHaveLength(1);
+      expect(active[0]).toMatchObject({ ownerType: "agent", ownerAgentId: f.managerId });
+      // A second event for the same gap does not wake the manager again.
+      expect(await recovery.repairChainEndLink({ companyId: f.companyId, issueId: f.issueId })).toBe("already_with_manager");
+      expect((await f.runs()).filter(r => r.agentId === f.managerId)).toHaveLength(1);
+    });
+
+    it("leaves a task nobody waits on to the ordinary recovery", async () => {
+      const f = await pausedEndLink({ dependent: false });
+      expect(await f.createRecovery().repairChainEndLink({ companyId: f.companyId, issueId: f.issueId })).toBe("nobody_waits");
+      expect((await f.actions()).find(a => a.status === "active")).toMatchObject({ ownerType: "board" });
+    });
+
+    it("does nothing while the owner can still be reached", async () => {
+      const f = await pausedEndLink();
+      await db.update(agents).set({ status: "idle" }).where(eq(agents.id, f.agentId));
+      expect(await f.createRecovery().repairChainEndLink({ companyId: f.companyId, issueId: f.issueId })).toBe("owner_reachable");
+    });
+
+    it("keeps the board escalation when the owner has no manager", async () => {
+      const f = await pausedEndLink({ manager: false });
+      expect(await f.createRecovery().repairChainEndLink({ companyId: f.companyId, issueId: f.issueId })).toBe("manager_unavailable");
+      expect((await f.actions()).find(a => a.status === "active")).toMatchObject({ ownerType: "board" });
+    });
+  });
+
   describe("next actor at run end (webscale flow-through step 04)", () => {
     async function withManager(f: Awaited<ReturnType<typeof fixture>>) {
       const managerId = randomUUID();

@@ -16,4 +16,11 @@ describe("eventTypeForActivityAction", () => {
   it("publishes a new question card or other interaction on a task", () => {
     expect(eventTypeForActivityAction("issue.thread_interaction_created")).toBe("issue.interaction.created");
   });
+
+  it("publishes pausing, resuming and terminating an agent as a status change", () => {
+    // The chain check reacts to it: a paused owner leaves the tasks others wait on without a next actor.
+    expect(eventTypeForActivityAction("agent.paused")).toBe("agent.status_changed");
+    expect(eventTypeForActivityAction("agent.resumed")).toBe("agent.status_changed");
+    expect(eventTypeForActivityAction("agent.terminated")).toBe("agent.status_changed");
+  });
 });
