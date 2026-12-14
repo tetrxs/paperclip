@@ -177,7 +177,8 @@ const CASES = {
     const a = await createIssue("verbindung", "Wochenrückblick posten", "Mia", { Mia: [...work(), post("Wochenrückblick"), finish, nudge] });
     // The second run starts after the first call failed, as the next day's routine run would.
     for (let i = 0; i < 60 && (await fakeMcp("GET", "/calls")).calls.length <= before; i++) await sleep(500);
-    const b = await createIssue("verbindung", "Monatszahlen posten", "Paul", { Paul: [...work(), post("Monatszahlen"), finish, nudge] });
+    // Lena, not Paul: the case pause pauses Paul at the same time.
+    const b = await createIssue("verbindung", "Monatszahlen posten", "Lena", { Lena: [...work(), post("Monatszahlen"), finish, nudge] });
     return {
       issues: [a, b],
       nudge: (issue) => boardComment(issue.id, "Team-Chat ist egal, mach weiter."),
