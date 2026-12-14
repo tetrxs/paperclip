@@ -6,19 +6,20 @@ Auftrag: jede offene Aufgabe hat genau einen nächsten Handelnden, den Paperclip
 
 | Schritt | Zweig | Pull Request | Ergebnis |
 |---|---|---|---|
-| 0 Befund und Plan, 12 Labor und Ausgangsmessung | `docs/flow-through-plan` | tetrxs/paperclip#1 (Entwurf) | Totzeit 13,6 min, 9 Eingriffe, 4 von 6 Erwähnungen verloren, 3 Selbstblockaden |
-| 01 Erwähnung nie verwerfen | `feat/mention-never-dropped` (auf #1 gestapelt) | tetrxs/paperclip#2 (Entwurf) | Totzeit 7,5 min, 5 Eingriffe, 0 von 2 verloren, Erwähnungsläufe 2 von 2 mit Aufgabe |
+| 0 Befund und Plan, 12 Labor und Ausgangsmessung | `docs/flow-through-plan` | tetrxs/paperclip#1 (gemergt) | Totzeit 13,6 min, 9 Eingriffe, 4 von 6 Erwähnungen verloren, 3 Selbstblockaden |
+| 01 Erwähnung nie verwerfen | `feat/mention-never-dropped` (auf #1 gestapelt) | tetrxs/paperclip#2 (gemergt) | Totzeit 7,5 min, 5 Eingriffe, 0 von 2 verloren, Erwähnungsläufe 2 von 2 mit Aufgabe |
 
-| 02 blocked nur mit anderem Zuständigen | `feat/blocked-needs-other-owner` (auf 01 gestapelt) | tetrxs/paperclip#3 (Entwurf) | Totzeit 4,5 min, 3 Eingriffe, 0 Selbstblockaden |
-| 03 Fragekarte nur mit Adressat | `feat/card-addressee` (auf 02 gestapelt) | tetrxs/paperclip#4 (Entwurf) | Totzeit 3,0 min, 2 Eingriffe |
-| 04 Zuständigkeit am Laufende | `feat/next-actor-at-run-end` (auf 03 gestapelt) | tetrxs/paperclip#5 (Entwurf) | Fall `stillstand` von 91 s Totzeit und 1 Eingriff auf 0 und 0, erledigt nach 9 s statt 162 bis 184 s |
-| 05 Ketten sofort prüfen | `feat/chains-checked-at-once` (auf 04 gestapelt) | tetrxs/paperclip#6 (Entwurf) | Fall `pause` von 90 s Totzeit und 1 Eingriff auf 1 bis 3 s und 0, erledigt nach 7 bis 8 s statt 96 s; Summe aller 9 Fälle 3,1 min, 2 Eingriffe |
+| 02 blocked nur mit anderem Zuständigen | `feat/blocked-needs-other-owner` (auf 01 gestapelt) | tetrxs/paperclip#3 (gemergt) | Totzeit 4,5 min, 3 Eingriffe, 0 Selbstblockaden |
+| 03 Fragekarte nur mit Adressat | `feat/card-addressee` (auf 02 gestapelt) | tetrxs/paperclip#4 (gemergt) | Totzeit 3,0 min, 2 Eingriffe |
+| 04 Zuständigkeit am Laufende | `feat/next-actor-at-run-end` (auf 03 gestapelt) | tetrxs/paperclip#5 (gemergt) | Fall `stillstand` von 91 s Totzeit und 1 Eingriff auf 0 und 0, erledigt nach 9 s statt 162 bis 184 s |
+| 05 Ketten sofort prüfen | `feat/chains-checked-at-once` (auf 04 gestapelt) | tetrxs/paperclip#6 (gemergt) | Fall `pause` von 90 s Totzeit und 1 Eingriff auf 1 bis 3 s und 0, erledigt nach 7 bis 8 s statt 96 s; Summe aller 9 Fälle 3,1 min, 2 Eingriffe |
+| 06 Eingang des Menschen | `feat/human-inbox` (von `webscale/2026.1207`) | PR_06 (Entwurf) | DM "Action needed" mit Knöpfen; Schein-Blockade ohne DM; bei nicht zustellbarer DM erledigt nach 5 bis 6 s statt 94 bis 95 s mit Eingriff; Summe 1,6 min, 1 Eingriff |
 
-Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`, `2026-12-13-durchlauf-05.md`.
+Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-13-durchlauf-01.md`, `2026-12-13-durchlauf-02.md`, `2026-12-13-durchlauf-03.md`, `2026-12-13-durchlauf-04.md`, `2026-12-13-durchlauf-05.md`, `2026-12-13-durchlauf-06.md`.
 
 ## Wichtig für die nächste Sitzung
 
-- Die Zweige sind gestapelt: jeder Schritt baut auf dem vorigen auf, damit die Labormessung den Gesamtstand misst. Die Pull Requests zielen alle auf `webscale/2026.1207` und sind in Reihenfolge zu mergen (#1, dann #2, dann folgende). Es gibt hier keine CI; ich habe nichts gemergt, das entscheidet Vincent.
+- Vincent hat am 14.12. erlaubt, die Pull Requests zu mergen: #1 bis #6 sind in Reihenfolge mit Merge-Commits in `webscale/2026.1207`. Ab Schritt 06 zweigt jeder Schritt direkt von `webscale/2026.1207` ab. Es gibt hier keine CI.
 - Nichts ist auf dem echten Server. Migration `0518` (`mention_deliveries`) ist nur im Labor eingespielt.
 - Labor: Benutzer `lab`, `LAB_HOME=/home/lab/.paperclip-lab`, Port 3199. Neustart mit `runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab LAB_HOME=/home/lab/.paperclip-lab bash webscale/lab/lab.sh stop` und `start`. Skripte laufen mit `labrun` (`/usr/local/bin/labrun`, startet node als `lab`). Tests mit eingebetteter Datenbank nur als `lab`, nicht als root.
 - Messung: `labrun webscale/lab/durchlauf.mjs --label <name>` (etwa 2 bis 11 Minuten). Einzelner Fall: Fallname als erstes Argument.
@@ -33,6 +34,10 @@ Messungen: `webscale/docs/messungen/2026-12-13-durchlauf-ausgang.md`, `2026-12-1
 - Schritt 05: Paperclip erkennt einen pausierten Besitzer schon sofort (`stranded_assigned_issue`), gab die Aufgabe aber direkt ans Board. Das Modul `server/src/modules/flow-check/` hängt am Ereignis dieser Blockade und an `agent.status_changed` (die Aktivitäten `agent.paused`, `agent.resumed`, `agent.terminated` sind jetzt darauf abgebildet) und gibt die Aufgabe am Endglied dem Vorgesetzten, wenn jemand darauf wartet.
 - Paperclip selbst: ein Lauf, der beim Pausieren mitten im Start abgebrochen wird (keine Prozessnummer, keine Abbruchquittung), hält den Agenten für immer in `pausing` (`legacy_stop_unproven`); `resume` wirkt dann nicht. Im Labor einmal passiert, dort per Datenbank quittiert. Kandidat für Schritt 09.
 
+- Schritt 06: der genannte Owner einer Blockade, der nicht Bearbeiter ist, wird zwar geweckt (`issue_unblock_requested`), sein Lauf aber vor dem Start mit `issue_assignee_changed` abgebrochen. Er kommt nie zum Zug (Laborfall `schein`). Gehört zu Schritt 07; der Zählfall im Labor wertet solche Aufgaben noch als lebendig.
+- Schritt 06: `enqueueWakeup` gibt beim Weckruf des Vorgesetzten direkt nach dem Lauf des Bearbeiters keinen Lauf zurück, obwohl der Lauf kommt. `handNextActorRepairToManager` meldet dann `unavailable`; in 04 kann das eine überflüssige Board-Eskalation auslösen. Kandidat für Schritt 09 (siehe auch der erste Punkt oben).
+- Labor: der Fake-Discord läuft als Hintergrundjob (`labrun webscale/lab/fake-discord.mjs`, mit `--status 403` für Zustellfehler). Die Datei `discord-dms.jsonl` nur als `lab` leeren (`runuser -u lab -- truncate -s0 ...`), sonst gehört sie root und der Fake stürzt ab.
+
 ## Offen
 
-- Schritte 06, 11, 07, 08, 09, 10 und die Endmessung 12. Verbleibende Totzeit im Labor: `mensch` (Schritt 06, DM an den Menschen) und `backlog` (Schritt 10). Der Fall `langjob` fehlt im Szenario bis Schritt 08.
+- Schritte 11, 07, 08, 09, 10 und die Endmessung 12. Verbleibende Totzeit im Labor: `backlog` (Schritt 10); `schein` hängt bis Schritt 07. Der Fall `langjob` fehlt im Szenario bis Schritt 08.
