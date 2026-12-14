@@ -58,9 +58,10 @@ Stand Verbund:
 | Schritt | Zweig | Pull Request | Ergebnis |
 |---|---|---|---|
 | V0 Befund und Plan | `feat/federation-chat` | mit V1 | Chat kommt nie an; beide abgeschottet: Koppeln abgelehnt |
-| V1 Chat mit Partner-Agent | `feat/federation-chat` (von `webscale/2026.1207`) | tetrxs/paperclip#14 (Entwurf) | Chat bei B nach 0,6 bis 0,7 s, Antwort im Chat nach 1,5 bis 2,7 s; Frage unverändert, fertig nach 4,3 bis 5,0 s; Messung `2026-12-14-verbund-v1.md` |
+| V1 Chat mit Partner-Agent | `feat/federation-chat` (von `webscale/2026.1207`) | tetrxs/paperclip#14 (gemergt) | Chat bei B nach 0,6 bis 0,7 s, Antwort im Chat nach 1,5 bis 2,7 s; Frage unverändert, fertig nach 4,3 bis 5,0 s; Messung `2026-12-14-verbund-v1.md` |
+| V2 Vermittler | `feat/federation-relay` (von `webscale/2026.1207`) | siehe unten (Entwurf) | Beide abgeschottet: vorher Koppeln abgelehnt, nachher gekoppelt; Frage fertig nach 5,9 bis 7,6 s, Chat nach 2,0 bis 2,3 s, alles über den Vermittler; Vermittler-Neustart ohne Verlust, erste Nachricht nach 14 s; Messung `2026-12-14-verbund-v2.md` |
 
-Labor B: `LAB_HOME=/home/lab/.paperclip-lab-b LAB_PORT=3399`, eingebettete Datenbank auf 54330. Vor einer Verbundmessung frisch koppeln (`labrun webscale/lab/verbund/g3run.mjs setup`), sonst merkt sich der Fake erledigte Schritte aus alten Sitzungen. Als Nächstes V2 (Vermittler für zwei abgeschottete Seiten), dann V3 und V4.
+Labor B: `LAB_HOME=/home/lab/.paperclip-lab-b LAB_PORT=3399`, eingebettete Datenbank auf 54330. Vor einer Verbundmessung frisch koppeln (`labrun webscale/lab/verbund/g3run.mjs setup`), sonst merkt sich der Fake erledigte Schritte aus alten Sitzungen. Vermittler im Labor: `runuser -u lab -- env PATH=/opt/node24/bin:$PATH HOME=/home/lab npx tsx scripts/federation-relay.ts --port 3499` aus `server/`, Netzlage `G3_FIREWALL=both` (Vermittler `G3_RELAY`, Standard Port 3499). Als Nächstes V3 (einfache Einrichtung, Zustand je Kopplung) und V4 (Testmatrix).
 
 ## Offen
 
