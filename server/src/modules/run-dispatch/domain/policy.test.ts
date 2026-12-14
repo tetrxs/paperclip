@@ -553,6 +553,28 @@ describe("decideQueuedRunStaleness", () => {
     expect(decideQueuedRunStaleness(facts, NOW)).toMatchObject({ stale: true, errorCode: "issue_assignee_changed" });
   });
 
+  it("lets the verified owner of a block run on a blocked task it does not own", () => {
+    const facts: QueuedRunFacts = {
+      ...baseStalenessFacts(),
+      issueStatus: "blocked",
+      issueAssigneeAgentId: "agent-2",
+      wakeReason: "issue_unblock_requested",
+      isNamedUnblockOwnerWake: true,
+    };
+    expect(decideQueuedRunStaleness(facts, NOW)).toEqual({ stale: false });
+  });
+
+  it("still cancels an unblock wake that the database did not verify", () => {
+    const facts: QueuedRunFacts = {
+      ...baseStalenessFacts(),
+      issueStatus: "blocked",
+      issueAssigneeAgentId: "agent-2",
+      wakeReason: "issue_unblock_requested",
+      isNamedUnblockOwnerWake: false,
+    };
+    expect(decideQueuedRunStaleness(facts, NOW)).toMatchObject({ stale: true, errorCode: "issue_assignee_changed" });
+  });
+
   it("allows an authorized source-scoped recovery to bypass the ownership check", () => {
     const facts: QueuedRunFacts = {
       ...baseStalenessFacts(),
