@@ -23,6 +23,8 @@
 //   {"learning": "text"}   shares a learning with the partners of the task's project (G3 L2)
 //   {"handoff": "AgentName", "status": "todo", "comment": "..."}   (in_review needs a real review path)
 //   {"subtasks": [{"title": "...", "assignee": "Name", "description": "..."}]}
+//   {"subtasks": [{...}, {"title": "...", "assignee": "Name", "status": "backlog", "afterPrevious": true}]}
+//       the second subtask says only in its text that it starts after the first one; on 422 the agent links it
 //   {"approval": {"title": "...", "summary": "..."}}
 //   {"ask": "question"}   asks the person to confirm (a pending thread interaction)
 //   {"question": "prompt", "options": ["A", "B"]}   a question card with options for the person (ask_user_questions)
@@ -327,16 +329,28 @@ async function runSteps(steps, issue, scope = "main") {
     }
     if (step.subtasks) {
       const created = [];
+      let previous = null;
       for (const sub of step.subtasks) {
         const assigneeAgentId = sub.assignee ? await agentIdByName(sub.assignee) : null;
-        const res = await apiTool("POST", `/companies/${companyId}/issues`, {
+        // `afterPrevious` writes the wait only as text, as agents often do ("Startet nach WEB-26").
+        const wait = sub.afterPrevious && previous?.identifier ? `Startet nach ${previous.identifier}.` : "";
+        const body = {
           title: sub.title,
-          description: sub.description ?? "",
+          description: [sub.description ?? "", wait].filter(Boolean).join("\n\n"),
           parentId: issue.id,
-          status: "todo",
+          status: sub.status ?? "todo",
           assigneeAgentId,
-        });
-        if (res.json?.id) created.push(res.json.id);
+        };
+        let res = await apiTool("POST", `/companies/${companyId}/issues`, body);
+        // Like a real agent, follow Paperclip's answer and link what the text waits for.
+        const refs = res.json?.details?.references ?? res.json?.references;
+        if (res.status === 422 && Array.isArray(refs)) {
+          res = await apiTool("POST", `/companies/${companyId}/issues`, { ...body, blockedByIssueIds: refs.map((ref) => ref.id) });
+        }
+        if (res.json?.id) {
+          created.push(res.json.id);
+          previous = res.json;
+        }
       }
       if (step.blockOnSubtasks && created.length > 0) {
         await apiTool("PATCH", `/issues/${issue.id}`, { status: "blocked", blockedByIssueIds: created, comment: step.blockComment ?? "Waiting for the subtasks." });

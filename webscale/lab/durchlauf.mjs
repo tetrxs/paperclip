@@ -5,7 +5,7 @@
 // When a task stays dead for --intervene-after seconds, the script nudges it like a person
 // would and counts that as an intervention from outside.
 //
-// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,selbstblock,stillstand,pause,schein,uebergabe,langjob]
+// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,textwarten,selbstblock,stillstand,pause,schein,uebergabe,langjob]
 //          [--label text] [--mcp-status 422] [--intervene-after 90] [--timeout 900] [--max-nudges 8]
 // Writes $LAB_HOME/results/durchlauf-<label>-<time>.json and prints it.
 
@@ -25,7 +25,7 @@ const opt = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
 };
-const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "selbstblock", "stillstand", "pause", "schein", "uebergabe", "langjob"];
+const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "textwarten", "selbstblock", "stillstand", "pause", "schein", "uebergabe", "langjob"];
 // A simulated person reads the lab DMs (fake-discord.mjs) and answers this many seconds after one arrives.
 const humanDelay = Number(opt("human-delay", 5));
 const dmFile = path.join(labHome, "discord-dms.jsonl");
@@ -190,6 +190,28 @@ const CASES = {
     };
   },
   // WEB-65/66: a backlog task waits for another task.
+  // Fall: a manager writes the wait only as text (step 10). Emil splits a release into a build (Mia)
+  // and release notes (Sara); the notes "start after" the build, said only in the description.
+  async textwarten() {
+    const script = (steps) => `lab: ${JSON.stringify(steps)}`;
+    const build = { title: `Build bauen (textwarten ${tag})`, assignee: "Mia",
+      description: script({ Mia: [...work(4000), { status: "done", comment: "Build steht." }] }) };
+    const notes = { title: `Release-Notes schreiben (textwarten ${tag})`, assignee: "Sara", status: "backlog", afterPrevious: true,
+      description: script({ Sara: [...work(), { status: "done", comment: "Release-Notes fertig." }] }) };
+    const parent = await createIssue("textwarten", "Release vorbereiten", "Emil",
+      { Emil: [{ subtasks: [build, notes] }, { status: "done", comment: "Teilaufgaben angelegt." }] });
+    let kids = [];
+    for (let i = 0; i < 120 && kids.length < 2; i++) {
+      await sleep(500);
+      const list = await api("GET", `/companies/${lab.companyId}/issues?parentIds=${parent.id}&view=rows`);
+      kids = (Array.isArray(list) ? list : list?.items ?? list?.issues ?? []).filter((c) => c.parentId === parent.id);
+    }
+    return {
+      issues: [parent, ...kids],
+      nudge: (issue) => issue.status === "backlog" ? api("PATCH", `/issues/${issue.id}`, { status: "todo" }) : boardComment(issue.id, "Bitte weitermachen."),
+      extra: async () => ({ linked: (await Promise.all(kids.map((k) => api("GET", `/issues/${k.id}`)))).map((k) => (k.blockedBy ?? []).length) }),
+    };
+  },
   async backlog() {
     const a = await createIssue("backlog", "Grundlage bauen", "Emil", { Emil: [...work(4000), { status: "done", comment: "Grundlage steht." }] });
     const b = await createIssue("backlog", "Aufbau auf Grundlage", "Sara", { Sara: [...work(), { status: "done", comment: "Aufbau fertig." }] }, { status: "backlog", blockedByIssueIds: [a.id] });
