@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { federationLinkStatus } from "./federation-status";
+import { federationLinkBadge, federationLinkStatus } from "./federation-status";
 
 const now = new Date("2026-12-14T12:00:00Z");
 const base = {
@@ -30,8 +30,9 @@ describe("federationLinkStatus", () => {
   it("warns when contact failed and nothing came through for a while", () => {
     expect(federationLinkStatus({ ...base, lastError: "fetch: connect ECONNREFUSED", lastContactAt: "2026-12-14T11:56:00Z" }, now))
       .toEqual({ tone: "problem", text: "No contact for 4 min: connect ECONNREFUSED. Messages wait and go out as soon as contact is back." });
-    // A failure right after contact is not worth an alarm yet.
-    expect(federationLinkStatus({ ...base, lastError: "fetch: timeout", lastContactAt: "2026-12-14T11:59:00Z" }, now).tone).toBe("ok");
+    // A failure right after contact is not worth an alarm yet, but it is not "connected" either.
+    expect(federationLinkStatus({ ...base, lastError: "fetch: timeout", lastContactAt: "2026-12-14T11:59:00Z" }, now))
+      .toEqual({ tone: "retrying", text: "Trying again: timeout. Messages wait and go out as soon as contact is back." });
     expect(federationLinkStatus({ ...base, lastError: "relay answered 503", lastContactAt: null }, now).text)
       .toBe("No contact yet: relay answered 503. Messages wait and go out as soon as contact is back.");
   });
@@ -50,5 +51,18 @@ describe("federationLinkStatus", () => {
     expect(federationLinkStatus({ ...base, status: "paused" }, now)).toEqual({ tone: "paused", text: "Paused by you: nothing goes back and forth until you resume." });
     expect(federationLinkStatus({ ...base, peerStatus: "paused" }, now)).toEqual({ tone: "paused", text: "Paused by them: messages to them are not delivered until they resume." });
     expect(federationLinkStatus({ ...base, status: "invited" }, now)).toEqual({ tone: "waiting", text: "Waiting for the other side to join with the code." });
+  });
+});
+
+describe("federationLinkBadge", () => {
+  it("never says connected while the sentence next to it says there is no contact", () => {
+    expect(federationLinkBadge(base, now)).toEqual({ status: "active", label: "Connected" });
+    expect(federationLinkBadge({ ...base, lastError: "fetch failed", lastContactAt: "2026-12-14T11:56:00Z" }, now))
+      .toEqual({ status: "error", label: "No contact" });
+    expect(federationLinkBadge({ ...base, lastError: "fetch failed" }, now)).toEqual({ status: "pending", label: "Trying again" });
+    expect(federationLinkBadge({ ...base, status: "invited" }, now)).toEqual({ status: "pending", label: "Waiting for the other side" });
+    expect(federationLinkBadge({ ...base, peerStatus: "paused" }, now)).toEqual({ status: "paused", label: "Paused by them" });
+    expect(federationLinkBadge({ ...base, status: "paused" }, now)).toEqual({ status: "paused", label: "Paused by you" });
+    expect(federationLinkBadge({ ...base, peerStatus: "removed" }, now)).toEqual({ status: "archived", label: "Removed" });
   });
 });

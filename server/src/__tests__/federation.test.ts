@@ -429,6 +429,10 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: asked.id });
     const notes = await commentsOf(task!.id);
     expect(notes.at(-1)!.body).toMatch(/^Not delivered: this agent is not shared with Labor/);
+    // A note from Paperclip, not words of the partner's agent.
+    expect(notes.at(-1)).toMatchObject({ authorType: "system", authorAgentId: null });
+    expect(notes.at(-1)!.presentation).toMatchObject({ kind: "system_notice", tone: "warning" });
+    expect(notes.at(-1)!.presentation?.title).toMatch(/^Not delivered to Labor/);
     expect(await db.select().from(federationMessages).where(eq(federationMessages.kind, "message"))).toHaveLength(0);
   });
 
@@ -452,6 +456,7 @@ describeEmbeddedPostgres("federation between two Paperclips", () => {
     const thereNotes = (await commentsOf(there!.id)).map((c) => c.body);
     expect(hereNotes.at(-1)).toMatch(/^Partner conversation paused: 6 turns/);
     expect(thereNotes.at(-1)).toMatch(/^Partner conversation paused: 6 turns/);
+    expect((await commentsOf(task!.id)).at(-1)).toMatchObject({ authorType: "system", authorAgentId: null });
     // Agents stay quiet now; a person goes through.
     last = await comment(task!.id, "Weiter, bitte", { agentId: a.ceoId });
     await a.fed.onCommentCreated({ companyId: a.companyId, issueId: task!.id, commentId: last.id });

@@ -58,6 +58,7 @@ function linkSentence(link, now = Date.now()) {
   if (link.peerStatus === "paused") return "paused by them";
   const last = link.lastContactAt ? Date.parse(link.lastContactAt) : null;
   if (link.lastError && (last === null || now - last > 120_000)) return `problem: ${link.lastError}`;
+  if (link.lastError) return `retrying: ${link.lastError}`;
   if (link.reachability === "peer_pulls" && last !== null && now - last > 120_000) return "problem: they have not fetched their messages";
   if (/\/relay\/v1\/to\//.test(`${link.selfUrl ?? ""} ${link.peerUrl ?? ""}`)) return "ok: through the relay";
   return `ok: ${link.reachability}`;
