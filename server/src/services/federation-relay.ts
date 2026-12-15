@@ -189,7 +189,8 @@ export function createFederationRelay(options: FederationRelayOptions = {}) {
     json(res, answer.status, answer.body);
   }
 
-  async function handlePoll(req: IncomingMessage, res: ServerResponse, mailboxId: string) {
+  /** `quick`: answer at once, even with nothing waiting (a poller checking the relay is back). */
+  async function handlePoll(req: IncomingMessage, res: ServerResponse, mailboxId: string, quick = false) {
     const key = req.headers[RELAY_KEY_HEADER];
     if (typeof key !== "string" || key.length < MIN_KEY_LENGTH) return refuse(res, 400, "key_missing", `Send a mailbox key of at least ${MIN_KEY_LENGTH} characters.`);
     await readBody(req, 1024);
@@ -212,7 +213,7 @@ export function createFederationRelay(options: FederationRelayOptions = {}) {
       return fresh.map(({ id, path, headers, body }) => ({ id, path, headers, body }));
     };
     let requests = take();
-    if (requests.length === 0 && !stopped) {
+    if (requests.length === 0 && !stopped && !quick) {
       requests = await new Promise((resolve) => {
         const wake = () => {
           box.waiting.delete(wake);
@@ -275,7 +276,7 @@ export function createFederationRelay(options: FederationRelayOptions = {}) {
       const run = async () => {
         if (kind === "reply" && id && rest.length === 0) return handleReply(req, res, id);
         if (!id || !MAILBOX_PATTERN.test(id)) return refuse(res, 400, "bad_mailbox", "A mailbox name has 16 to 64 letters, digits, - or _.");
-        if (kind === "poll" && rest.length === 0) return handlePoll(req, res, id);
+        if (kind === "poll" && rest.length === 0) return handlePoll(req, res, id, new URLSearchParams(url.split("?")[1] ?? "").get("wait") === "0");
         if (kind === "to") return handleSend(req, res, id, `/${rest.join("/")}`);
         return refuse(res, 404, "not_relay", "Unknown relay endpoint.");
       };

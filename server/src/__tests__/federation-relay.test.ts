@@ -115,6 +115,22 @@ describe("federation relay", () => {
     expect(await answer.json()).toEqual({ requests: [] });
   });
 
+  it("answers a poll with wait=0 at once instead of holding it", async () => {
+    await relay.stop();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await start({ pollHoldMs: 5_000 });
+    const started = Date.now();
+    const answer = await fetch(`${base}/relay/v1/poll/mailbox-quick-08?wait=0`, { method: "POST", headers: { "x-relay-key": KEY } });
+    expect(await answer.json()).toEqual({ requests: [] });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    // The mailbox counts as fetched from, so a sender is queued, not refused.
+    const sent = send("mailbox-quick-08", "/api/federation/v1/exchange");
+    const held = (await (await poll("mailbox-quick-08")).json()) as { requests: { id: string }[] };
+    expect(held.requests).toHaveLength(1);
+    await reply(held.requests[0]!.id, { status: 200, body: "{}" });
+    expect((await sent).status).toBe(200);
+  });
+
   it("says it is a relay, for setup checks", async () => {
     expect(await (await fetch(`${base}/relay/v1/health`)).json()).toEqual({ relay: "paperclip-federation-relay-v1" });
   });
