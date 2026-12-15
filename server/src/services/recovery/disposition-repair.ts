@@ -92,6 +92,7 @@ export function dispositionRepairDelayMs(attempt: number, fingerprint: string) {
 
 type DurableWaitingFacts = {
   hasBlocker: boolean;
+  hasOpenChild: boolean;
   hasPendingInteraction: boolean;
   hasPendingApproval: boolean;
   hasOpenBackgroundJob: boolean;
@@ -102,6 +103,8 @@ function dispositionRepairDurablePathReason(issue: DispositionRepairIssue, facts
     ? "user_owner"
     : facts.hasBlocker
       ? "blocker"
+      : facts.hasOpenChild
+        ? "children"
       : issue.monitorNextCheckAt && issue.monitorNextCheckAt.getTime() > Date.now()
         ? "monitor"
         : facts.hasOpenBackgroundJob
@@ -130,6 +133,12 @@ export async function readDispositionRepairDurableWaitingState(
         and ${issueRelations.type} = 'blocks'
         and ${issues.status} not in ('done', 'cancelled')
         and ${issues.hiddenAt} is null) as "hasBlocker",
+    -- Webscale step 10: open subtasks are a wait. Paperclip wakes the lead when the last one ends.
+    exists (select 1 from ${issues}
+      where ${issues.companyId} = ${issue.companyId}
+        and ${issues.parentId} = ${issue.id}
+        and ${issues.status} not in ('done', 'cancelled', 'backlog')
+        and ${issues.hiddenAt} is null) as "hasOpenChild",
     exists (select 1 from ${issueThreadInteractions}
       where ${issueThreadInteractions.companyId} = ${issue.companyId}
         and ${issueThreadInteractions.issueId} = ${issue.id}
@@ -280,6 +289,7 @@ export async function collectDispositionRepairSourceState(
 
   const durablePathReason = dispositionRepairDurablePathReason(issue, {
     hasBlocker: blockers.length > 0,
+    hasOpenChild: children.some((row) => row.status !== "backlog"),
     hasPendingInteraction: interactions.some(
       (row) => row.status === "pending" && interactionWaitsOnOther(row, issue.assigneeAgentId),
     ),
@@ -319,6 +329,7 @@ export async function collectDispositionRepairSourceState(
     assigneeReachable: true,
     hasActiveExecution: hasActiveExecutionPath,
     hasUnresolvedBlocker: blockers.length > 0,
+    hasOpenChildren: children.some((row) => row.status !== "backlog"),
     hasPendingApproval: linkedApprovals.some((row) => row.status === "pending" || row.status === "revision_requested"),
     monitorActive: Boolean(issue.monitorNextCheckAt && issue.monitorNextCheckAt.getTime() > Date.now()),
     hasOpenBackgroundJob: openJobs.length > 0,

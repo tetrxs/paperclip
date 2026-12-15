@@ -5,7 +5,7 @@
 // When a task stays dead for --intervene-after seconds, the script nudges it like a person
 // would and counts that as an intervention from outside.
 //
-// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,textwarten,selbstblock,stillstand,pause,schein,uebergabe,langjob]
+// Usage: node webscale/lab/durchlauf.mjs [kette,erwaehnung,karte,mensch,verbindung,backlog,textwarten,leiterwartet,selbstblock,stillstand,pause,schein,uebergabe,langjob]
 //          [--label text] [--mcp-status 422] [--intervene-after 90] [--timeout 900] [--max-nudges 8]
 // Writes $LAB_HOME/results/durchlauf-<label>-<time>.json and prints it.
 
@@ -25,7 +25,7 @@ const opt = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
 };
-const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "textwarten", "selbstblock", "stillstand", "pause", "schein", "uebergabe", "langjob"];
+const ALL = ["kette", "erwaehnung", "karte", "mensch", "verbindung", "backlog", "textwarten", "leiterwartet", "selbstblock", "stillstand", "pause", "schein", "uebergabe", "langjob"];
 // A simulated person reads the lab DMs (fake-discord.mjs) and answers this many seconds after one arrives.
 const humanDelay = Number(opt("human-delay", 5));
 const dmFile = path.join(labHome, "discord-dms.jsonl");
@@ -211,6 +211,28 @@ const CASES = {
       nudge: (issue) => issue.status === "backlog" ? api("PATCH", `/issues/${issue.id}`, { status: "todo" }) : boardComment(issue.id, "Bitte weitermachen."),
       extra: async () => ({ linked: (await Promise.all(kids.map((k) => api("GET", `/issues/${k.id}`)))).map((k) => (k.blockedBy ?? []).length) }),
     };
+  },
+  // Step 10, point 3: the lead waits for subtasks but records nothing (no block, no owner).
+  // One subtask finishes early, the other later. Does the lead finish without a nudge?
+  async leiterwartet() {
+    const script = (steps) => `lab: ${JSON.stringify(steps)}`;
+    const quick = { title: `Zahlen sammeln (leiterwartet ${tag})`, assignee: "Mia",
+      description: script({ Mia: [...work(2000), { status: "done", comment: "Zahlen stehen." }] }) };
+    const slow = { title: `Bericht schreiben (leiterwartet ${tag})`, assignee: "Sara",
+      description: script({ Sara: [...work(20000), { status: "done", comment: "Bericht fertig." }] }) };
+    const parent = await createIssue("leiterwartet", "Quartalsbericht", "Emil", {
+      Emil: [
+        { ifNoChildren: [{ subtasks: [quick, slow] }, { comment: "Ich warte auf die Teilaufgaben." }] },
+        { ifChildrenDone: [{ status: "done", comment: "Beide Teilaufgaben fertig, Bericht abgeschlossen." }] },
+      ],
+    });
+    let kids = [];
+    for (let i = 0; i < 120 && kids.length < 2; i++) {
+      await sleep(500);
+      const list = await api("GET", `/companies/${lab.companyId}/issues?parentIds=${parent.id}&view=rows`);
+      kids = (Array.isArray(list) ? list : list?.items ?? list?.issues ?? []).filter((c) => c.parentId === parent.id);
+    }
+    return { issues: [parent, ...kids], nudge: (issue) => boardComment(issue.id, "Bitte weitermachen.") };
   },
   async backlog() {
     const a = await createIssue("backlog", "Grundlage bauen", "Emil", { Emil: [...work(4000), { status: "done", comment: "Grundlage steht." }] });

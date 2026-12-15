@@ -1,7 +1,7 @@
 /**
  * Who acts next on an open task. Every open task needs exactly one next actor
  * that Paperclip knows and can reach: a running or queued execution, a person
- * who owns the task, a blocker, an approval, a monitor, a running background job, a pending review stage,
+ * who owns the task, a blocker, open subtasks (their end wakes the lead), an approval, a monitor, a running background job, a pending review stage,
  * or a card that waits on someone other than the assignee. When none of these
  * exists, the result names the concrete gap so a repair can address it.
  *
@@ -16,6 +16,8 @@ export type NextActorFacts = {
   /** A queued, running or held run or wake exists for the task. */
   hasActiveExecution: boolean;
   hasUnresolvedBlocker: boolean;
+  /** A subtask is open and not parked in the backlog; Paperclip wakes the assignee when the last one ends. */
+  hasOpenChildren?: boolean;
   hasPendingApproval: boolean;
   monitorActive: boolean;
   /** A background job of the task is queued or running; its end wakes the assignee. */
@@ -29,6 +31,7 @@ export type NextActorVia =
   | "user_owner"
   | "active_execution"
   | "blocker"
+  | "children"
   | "approval"
   | "monitor"
   | "background_job"
@@ -63,6 +66,7 @@ export function resolveNextActor(facts: NextActorFacts): NextActorResult {
   if (facts.assigneeUserId) return { ok: true, via: "user_owner" };
   if (facts.hasActiveExecution) return { ok: true, via: "active_execution" };
   if (facts.hasUnresolvedBlocker) return { ok: true, via: "blocker" };
+  if (facts.hasOpenChildren) return { ok: true, via: "children" };
   if (facts.hasPendingApproval) return { ok: true, via: "approval" };
   if (facts.monitorActive) return { ok: true, via: "monitor" };
   if (facts.hasOpenBackgroundJob) return { ok: true, via: "background_job" };
