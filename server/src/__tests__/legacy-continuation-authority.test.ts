@@ -550,6 +550,21 @@ describe("legacy continuation persisted authority", () => {
       expect(repair.contextSnapshot).toMatchObject({ nextActorMissingReason: "card_waits_on_assignee" });
     });
 
+    it("leaves a lead alone who waits on running subtasks", async () => {
+      const f = await fixture();
+      const workerId = randomUUID();
+      await db.insert(agents).values({ id: workerId, companyId: f.companyId, name: "Helper", role: "engineer", status: "idle", adapterType: "codex_local", runtimeConfig: { heartbeat: { wakeOnDemand: true } } });
+      await db.insert(issues).values({ companyId: f.companyId, parentId: f.issueId, title: "Collect numbers", status: "todo", assigneeAgentId: workerId });
+      expect(await f.createRecovery().reconcileLegacyContinuation(f.runId)).toBe("skipped");
+      expect(await f.runs()).toHaveLength(1);
+    });
+
+    it("does not count a subtask parked in the backlog as a next actor", async () => {
+      const f = await fixture();
+      await db.insert(issues).values({ companyId: f.companyId, parentId: f.issueId, title: "Later maybe", status: "backlog", assigneeAgentId: f.agentId });
+      expect(await f.createRecovery().reconcileLegacyContinuation(f.runId)).toBe("queued");
+    });
+
     it("keeps a card for someone else as the next actor", async () => {
       const f = await fixture();
       await db.insert(issueThreadInteractions).values({ companyId: f.companyId, issueId: f.issueId, kind: "request_confirmation", status: "pending", addresseeUserId: "fixture-owner", payload: { version: 1, prompt: "Continue?" } });

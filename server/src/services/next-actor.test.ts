@@ -21,6 +21,10 @@ function facts(overrides: Partial<NextActorFacts> = {}): NextActorFacts {
 }
 
 describe("resolveNextActor", () => {
+  it("counts open subtasks as the next actor: their end wakes the lead", () => {
+    expect(resolveNextActor(facts({ hasOpenChildren: true }))).toEqual({ ok: true, via: "children" });
+  });
+
   it("counts a running background job as the next actor", () => {
     expect(resolveNextActor(facts({ hasOpenBackgroundJob: true }))).toEqual({ ok: true, via: "background_job" });
   });
