@@ -22,3 +22,7 @@ Abweichungen und Entscheidungen beim Bau, nach Bauchgefühl entschieden:
 - Die Oberfläche wurde nicht im Browser angesehen; geprüft ist sie mit Komponententests.
 
 Messung: `webscale/docs/messungen/2026-12-14-verbund-v4.md`.
+
+## Nachtrag 2 (15.12.2026)
+
+Der offene Punkt aus der Messung ist erledigt: Das Postfach fragt beim Start und nach Fehlern ohne Halten ab (`?wait=0`), und Abholen wie Postfach warten nach Fehlern 2 bis 5 s statt bis 15 s. "A zu, Vermittler weg" braucht nach dem Wiederanlauf 0,9 s statt 40 s, "beide zu, Vermittler weg" 3 bis 8 s statt 16 bis 31 s. Messung: `webscale/docs/messungen/2026-12-15-verbund-postfach.md`.
