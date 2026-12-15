@@ -49,9 +49,11 @@ Hat jemand Paperclip schon per npm installiert, reicht derselbe `install`-Befehl
    ```
 3. **Aktualisieren:**
    ```bash
-   paperclipai update
+   paperclipai update --yes
    ```
    Das sichert zuerst die Datenbank (`db:backup`), baut den neuen Stand, stellt um, startet den Dienst neu und wartet, bis er gesund antwortet. Antwortet er nicht, stellt `update` selbst auf den vorigen Stand zurück.
+   Ohne `--yes` bricht `update` bei einer Git-Installation ab, weil es die Bestätigung für die Build-Skripte braucht. Auf Vincents Server (6 Kerne, 23 GB, Spareinstellungen von oben) dauerte der Bau am 2026-12-15 rund 32 Minuten; frei blieben mindestens 17 GB.
+   Ein selbst angelegter systemd-Dienst (nicht aus `paperclipai service install`) wird nicht neu gestartet: danach als root `systemctl restart paperclip` und im Log (`journalctl -u paperclip`) nachsehen, ob die Migrationen eingespielt sind.
    Läuft Paperclip nicht als Dienst (`service install`), startet `update` nichts neu: dann Paperclip selbst beenden und mit `paperclipai run` neu starten.
 4. **Prüfen:** eine Aufgabe öffnen, Tasks-Seite, eine Agenten-Seite. Dann im Banner "End maintenance mode".
 
