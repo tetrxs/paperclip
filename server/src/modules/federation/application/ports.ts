@@ -215,6 +215,8 @@ export interface FederationHost {
   workingIssues(input: { companyId: string; projectId: string; agentId: string }): Promise<IssueSnapshot[]>;
   /** Writes a comment as the stand-in and publishes `issue.comment_added`. */
   addComment(input: { companyId: string; issueId: string; body: string; authorAgentId: string; attachmentIds?: string[] }): Promise<{ id: string }>;
+  /** A note from Paperclip itself (not from a person or an agent), shown as a system notice. */
+  addNotice(input: { companyId: string; issueId: string; title: string; body: string }): Promise<{ id: string }>;
   /** A closed conversation issue gets a new message from the partner: open it again (to `todo`). */
   reopenIssue(input: { companyId: string; issueId: string }): Promise<void>;
   /** Wakes an agent to read a new comment in an issue. */

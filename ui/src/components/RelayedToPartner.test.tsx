@@ -17,4 +17,9 @@ describe("RelayedToPartnerNote", () => {
     expect(renderToStaticMarkup(<RelayedToPartnerNote partner="Nordlicht" state={{ tone: "paused", text: "Paused by them: messages to them are not delivered until they resume." }} />))
       .toContain("Not delivered to Nordlicht. Paused by them");
   });
+  it("does not claim the message was sent while Paperclip is still trying", () => {
+    const html = renderToStaticMarkup(<RelayedToPartnerNote partner="Nordlicht" state={{ tone: "retrying", text: "Trying again: fetch failed. Messages wait and go out as soon as contact is back." }} />);
+    expect(html).toContain("Not with Nordlicht yet. Trying again: fetch failed.");
+    expect(html).not.toContain("Sent to");
+  });
 });
