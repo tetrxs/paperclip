@@ -87,4 +87,4 @@ oder die alte `ExecStart`-Zeile wiederherstellen, dann `systemctl daemon-reload 
 
 ## Später: Updates
 
-Wartungsmodus an, dann `paperclipai update` (sichert, baut, stellt um; mit dem Dienst aus `paperclipai service install` auch Neustart und Gesundheitsprüfung), prüfen, Wartungsmodus aus. Einzelheiten in [RELEASE.md](RELEASE.md).
+Wartungsmodus an, dann `paperclipai update --yes` (sichert, baut, stellt um; mit dem Dienst aus `paperclipai service install` auch Neustart und Gesundheitsprüfung), prüfen, Wartungsmodus aus. Einzelheiten in [RELEASE.md](RELEASE.md).
