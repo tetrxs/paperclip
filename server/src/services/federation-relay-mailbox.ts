@@ -30,8 +30,12 @@ function sleep(ms: number, signal: AbortSignal) {
  * endpoints and posts the answer back. Requests are handled side by side,
  * since a fetch from the other side is held for up to 25 s.
  */
-export function createFederationRelayMailbox(federation: FederationUseCases, deps: { fetch?: typeof fetch } = {}) {
+export function createFederationRelayMailbox(
+  federation: FederationUseCases,
+  deps: { fetch?: typeof fetch; retryDelayMs?: (failures: number) => number } = {},
+) {
   const doFetch = deps.fetch ?? fetch;
+  const retryDelayMs = deps.retryDelayMs ?? fetchRetryDelayMs;
   const loops = new Map<string, { controller: AbortController; signature: string }>();
   let stopped = false;
   let reconciling: Promise<void> | null = null;
@@ -55,7 +59,10 @@ export function createFederationRelayMailbox(federation: FederationUseCases, dep
       while (!signal.aborted) {
         let requests: RelayedRequest[];
         try {
-          const response = await doFetch(`${mailbox.relayUrl}/relay/v1/poll/${mailbox.mailbox}`, {
+          // At start and after failures, ask without being held: the relay answers
+          // at once, so the link and the partner learn right away that it is back.
+          const quick = clear ? "" : "?wait=0";
+          const response = await doFetch(`${mailbox.relayUrl}/relay/v1/poll/${mailbox.mailbox}${quick}`, {
             method: "POST",
             headers: { [RELAY_KEY_HEADER]: mailbox.key },
             redirect: "error",
@@ -66,7 +73,7 @@ export function createFederationRelayMailbox(federation: FederationUseCases, dep
         } catch (error) {
           if (signal.aborted) break;
           failures += 1;
-          const wait = fetchRetryDelayMs(failures);
+          const wait = retryDelayMs(failures);
           const reason = error instanceof Error ? error.message : String(error);
           logger.warn({ linkId: mailbox.linkId, relay: mailbox.relayUrl, failures, waitMs: wait, reason }, "federation relay mailbox not reached");
           clear = false;

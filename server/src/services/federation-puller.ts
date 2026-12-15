@@ -6,13 +6,13 @@ const QUICK_EMPTY_MS = 1_000;
 const QUICK_EMPTY_PAUSE_MS = 5_000;
 
 /**
- * Wait after a failed fetch: 5 s, 10 s, then 15 s. Much shorter than the
+ * Wait after a failed fetch: 2 s, 4 s, then 5 s. Much shorter than the
  * delivery backoff because only this side can reconnect: when the other side
- * comes back after a restart, nothing else tells us, and a refused connection
- * costs next to nothing.
+ * or the relay comes back, nothing else tells us, and a refused connection
+ * costs next to nothing. Also used by the relay mailbox.
  */
 export function fetchRetryDelayMs(failures: number) {
-  return Math.min(5_000 * Math.max(1, failures), 15_000);
+  return Math.min(2_000 * Math.max(1, failures), 5_000);
 }
 
 function sleep(ms: number, signal: AbortSignal) {
@@ -32,7 +32,7 @@ function sleep(ms: number, signal: AbortSignal) {
  * For links on which this Paperclip cannot be reached (behind a firewall):
  * one fetch loop per link keeps a request open at the other side, which
  * answers as soon as a message is queued. Loops run only while such a link is
- * active or paused; they stop on removal. Failures wait 5 s, 10 s, then 15 s.
+ * active or paused; they stop on removal. Failures wait 2 s, 4 s, then 5 s.
  */
 export function createFederationPuller(federation: FederationUseCases) {
   const loops = new Map<string, AbortController>();
