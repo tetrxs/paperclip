@@ -196,6 +196,14 @@ export function createFederationHost(db: Db, deps: {
       return { id: comment.id };
     },
 
+    async addNotice(input) {
+      const comment = await issues.addComment(input.issueId, input.body, {}, {
+        authorType: "system",
+        presentation: { kind: "system_notice", tone: "warning", title: input.title, density: "compact", detailsDefaultOpen: true },
+      });
+      return { id: comment.id };
+    },
+
     async reopenIssue(input) {
       const issue = await issues.getById(input.issueId).catch(() => null);
       if (!issue || issue.companyId !== input.companyId || (issue.status !== "done" && issue.status !== "cancelled")) return;

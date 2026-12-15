@@ -512,10 +512,9 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
     return new Map((await store.listStandIns(companyId)).map((s) => [s.id, s]));
   }
 
-  async function noteInIssue(link: FederationLink, standIn: StandIn | undefined, issueId: string, text: string) {
-    const author = standIn ?? (await store.listStandIns(link.companyId, link.id)).find((s) => s.status !== "terminated");
-    if (!author) return;
-    await host.addComment({ companyId: link.companyId, issueId, body: text, authorAgentId: author.id });
+  /** A note from Paperclip in the issue: a system notice, never words of the partner's agent. */
+  async function noteInIssue(link: FederationLink, issueId: string, title: string, text: string) {
+    await host.addNotice({ companyId: link.companyId, issueId, title, body: text });
   }
 
   /** A new comment: if it speaks to a colleague from another Paperclip, queue the message. */
@@ -562,25 +561,25 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       const link = await store.getLink(standIn.linkId);
       if (!link || link.companyId !== event.companyId) continue;
       if (link.status !== "active" || link.peerStatus === "paused" || link.peerStatus === "removed") {
-        await noteInIssue(link, standIn, issue.id, `Not delivered: the link with ${link.name} is ${link.status === "removed" || link.peerStatus === "removed" ? "removed" : "paused"}.`);
+        await noteInIssue(link, issue.id, `Not delivered to ${link.name}`, `Not delivered: the link with ${link.name} is ${link.status === "removed" || link.peerStatus === "removed" ? "removed" : "paused"}.`);
         continue;
       }
       const fromPerson = !comment.authorAgentId;
       // In a chat the person is the party; no shared agent of ours speaks.
       const localAgentId = chat ? null : comment.authorAgentId ?? known?.localAgentId ?? issue.assigneeAgentId;
       if (!fromPerson && !link.sharedAgentIds.includes(comment.authorAgentId!)) {
-        await noteInIssue(link, standIn, issue.id, `Not delivered: this agent is not shared with ${link.name}. Share it in the project under Partners.`);
+        await noteInIssue(link, issue.id, `Not delivered to ${link.name}`, `Not delivered: this agent is not shared with ${link.name}. Share it in the project under Partners.`);
         continue;
       }
       if (!chat && (!localAgentId || !link.sharedAgentIds.includes(localAgentId))) {
-        await noteInIssue(link, standIn, issue.id, `Not delivered: no shared agent is responsible for this conversation.`);
+        await noteInIssue(link, issue.id, `Not delivered to ${link.name}`, `Not delivered: no shared agent is responsible for this conversation.`);
         continue;
       }
       const since = new Date(host.now().getTime() - 60 * 60_000);
       if ((await store.countMessagesSince(link.id, "out", since)) >= FEDERATION_MAX_MESSAGES_PER_HOUR) {
         await store.updateLink(link.id, { status: "paused", lastError: "rate_limit" });
         await queue(link, { kind: "status", body: { text: "paused" } });
-        await noteInIssue(link, standIn, issue.id, `Link with ${link.name} paused: more than ${FEDERATION_MAX_MESSAGES_PER_HOUR} messages in an hour. Resume it in the project under Partners.`);
+        await noteInIssue(link, issue.id, `Link with ${link.name} paused`, `Link with ${link.name} paused: more than ${FEDERATION_MAX_MESSAGES_PER_HOUR} messages in an hour. Resume it in the project under Partners.`);
         continue;
       }
 
@@ -603,7 +602,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       if (step.pause) {
         await store.updateConversation(link.id, conversation.id, { hops: step.hops, pausedAt: host.now() });
         await queue(link, { kind: "pause", conversationId: conversation.id, hop: step.hops, fromAgentId: localAgentId, toAgentId: standIn.remoteAgentId });
-        await noteInIssue(link, standIn, issue.id, PAUSE_NOTE(FEDERATION_MAX_HOPS));
+        await noteInIssue(link, issue.id, "Partner conversation paused", PAUSE_NOTE(FEDERATION_MAX_HOPS));
         continue;
       }
       await store.updateConversation(link.id, conversation.id, { hops: step.hops, pausedAt: null });
@@ -861,7 +860,7 @@ export function createFederationUseCases(store: FederationStore, host: Federatio
       if (!conversation?.issueId) return;
       await store.updateConversation(current.id, conversation.id, { hops: message.hop, pausedAt: host.now() });
       const standIn = await standInFor(current, message.fromAgentId, message.body?.fromName);
-      await noteInIssue(current, standIn, conversation.issueId, PAUSE_NOTE(FEDERATION_MAX_HOPS));
+      await noteInIssue(current, conversation.issueId, "Partner conversation paused", PAUSE_NOTE(FEDERATION_MAX_HOPS));
       return;
     }
 
