@@ -6,7 +6,7 @@ Dauer: etwa 30 Minuten, davon rund 15 Bauen bei laufendem Betrieb und wenige Min
 
 ## Was mit der Datenbank passiert
 
-Unsere Version bringt die Migrationen 0514 bis 0517 mit. Sie legen nur neue Tabellen an (Benachrichtigungs-Einstellungen, Discord-Nachrichten, Verbund, gemeinsame Learnings) samt Indizes. Keine vorhandene Tabelle und keine Zeile wird geändert oder gelöscht. Die alte Version ignoriert die neuen Tabellen, ein Zurückwechseln geht also ohne Wiederherstellen der Sicherung.
+Unsere Version bringt die Migrationen 0514 bis 0520 mit. Sie legen nur neue Tabellen an (Benachrichtigungs-Einstellungen, Discord-Nachrichten, Verbund, gemeinsame Learnings, Zustellung von Erwähnungen, Hintergrundjobs, Störungen von Apps) samt Indizes. Ihre Fremdschlüssel löschen mit (`cascade`) oder leeren das Feld (`set null`), wenn die alte Version eine Aufgabe, einen Agenten oder eine Firma löscht. Keine vorhandene Tabelle und keine Zeile wird geändert oder gelöscht. Die alte Version ignoriert die neuen Tabellen, ein Zurückwechseln geht also ohne Wiederherstellen der Sicherung.
 
 Der Server spielt die Migrationen beim ersten Start selbst ein, wenn er ohne Terminal läuft (systemd). Steht in der Dienst-Datei `PAPERCLIP_MIGRATION_PROMPT=never`, verweigert er den Start; dann diese Zeile entfernen.
 
