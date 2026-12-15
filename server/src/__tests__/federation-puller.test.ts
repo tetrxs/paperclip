@@ -51,6 +51,6 @@ describe("federation fetch loops", () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(calls).toEqual(["l1"]);
     puller.stop();
-    expect([1, 2, 3, 4, 5, 9].map(fetchRetryDelayMs)).toEqual([5_000, 10_000, 15_000, 15_000, 15_000, 15_000]);
+    expect([1, 2, 3, 4, 5, 9].map(fetchRetryDelayMs)).toEqual([2_000, 4_000, 5_000, 5_000, 5_000, 5_000]);
   });
 });

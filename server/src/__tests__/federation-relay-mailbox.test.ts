@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { FederationUseCases } from "../modules/federation/index.js";
-import { createFederationRelayMailbox, mailboxRetryDelayMs, type FederationRelayMailbox } from "../services/federation-relay-mailbox.js";
+import { createFederationRelayMailbox, type FederationRelayMailbox } from "../services/federation-relay-mailbox.js";
 
 const MAILBOX = { linkId: "link-1", relayUrl: "http://relay.test", mailbox: "mailbox-0000000001", key: "k".repeat(43) };
 
@@ -19,13 +19,6 @@ function waitFor(check: () => boolean, ms = 2_000) {
 describe("federation relay mailbox", () => {
   let running: FederationRelayMailbox | undefined;
   afterEach(() => running?.stop());
-
-  it("waits a few seconds at most between tries while the relay is gone", () => {
-    expect(mailboxRetryDelayMs(1)).toBe(2_000);
-    expect(mailboxRetryDelayMs(2)).toBe(4_000);
-    expect(mailboxRetryDelayMs(3)).toBe(5_000);
-    expect(mailboxRetryDelayMs(50)).toBe(5_000);
-  });
 
   it("asks without being held at start and after a failure, and reports the relay back before the next held poll", async () => {
     const events: string[] = [];
