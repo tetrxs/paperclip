@@ -7,7 +7,7 @@ import { useToastActions } from "../context/ToastContext";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { queryKeys } from "../lib/queryKeys";
 import { timeAgo } from "../lib/timeAgo";
-import { federationLinkStatus } from "../lib/federation-status";
+import { federationLinkBadge, federationLinkStatus } from "../lib/federation-status";
 import type { AgentAppearance } from "@paperclipai/shared";
 import { AgentAvatar } from "./AgentAvatar";
 import { agentAccentColor } from "../lib/agent-accent";
@@ -29,14 +29,10 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Link state in one badge: ours first, then what the other side did. */
+/** Link state in one badge, in step with the sentence under it. */
 function LinkStatus({ entry }: { entry: FederationLinkOverview }) {
-  const { link } = entry;
-  if (link.status === "invited") return <StatusBadge status="pending" label="Waiting for the other side" />;
-  if (link.status === "removed" || link.peerStatus === "removed") return <StatusBadge status="archived" label="Removed" />;
-  if (link.status === "paused") return <StatusBadge status="paused" label="Paused by you" />;
-  if (link.peerStatus === "paused") return <StatusBadge status="paused" label="Paused by them" />;
-  return <StatusBadge status="active" label="Connected" />;
+  const badge = federationLinkBadge(entry.link);
+  return <StatusBadge status={badge.status} label={badge.label} />;
 }
 
 /** Click to rename; Enter saves, Escape cancels. */
